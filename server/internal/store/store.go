@@ -137,3 +137,16 @@ func UniqueViolation(err error, name string) bool {
 	var pg *pgconn.PgError
 	return errors.As(err, &pg) && pg.Code == codeUniqueViolation && (name == "" || pg.ConstraintName == name)
 }
+
+// Querier runs statements. *pgxpool.Pool and pgx.Tx satisfy it.
+type Querier interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// DB is what a service needs from the pool. *pgxpool.Pool satisfies it.
+type DB interface {
+	Beginner
+	Querier
+}
