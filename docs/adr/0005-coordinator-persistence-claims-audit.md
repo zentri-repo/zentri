@@ -1,0 +1,85 @@
+# 0005. Coordinator persistence, file claims, and audit chain
+
+- Status: Accepted
+- Date: 2026-11-24
+
+## Context
+
+M1 builds the coordinator core: schema, auth, sessions, file claims, and the audit log. Three choices shape every later milestone:
+
+- how the schema is versioned and queried,
+- how the database guarantees one active write claim per path while claims also expire,
+- how the audit log stays tamper-evident when many requests write at once.
+
+## Decision
+
+### Schema and queries
+
+1. Migrations use **goose v3**. SQL files live in `server/migrations/` and are embedded in the binary with `embed.FS`. `zentri-server migrate up` applies them, and `zentri-server serve` applies them at start unless `--no-migrate` is set. Migrations are forward-only in production. Each file still has a `Down` section for development.
+2. Queries are hand-written SQL through **pgx v5**, in `server/internal/store`. No ORM and no code generator. Each subsystem package owns its queries and receives a `*pgxpool.Pool`.
+3. Primary keys are UUIDv7 (`github.com/google/uuid`), generated in Go, so IDs sort by creation time. Timestamps are `timestamptz`.
+4. **Time comes from Go, not from `now()` in SQL.** Every query that compares against the current time takes it as a parameter from an injected `Clock`. Tests advance a fake clock to test TTL expiry without sleeping.
+5. Enumerations (`role`, `session_status`, `claim_mode`, `notice_kind`) are Postgres `CHECK` constraints that mirror Go string types. A Go test asserts that the two lists match.
+
+### File claims
+
+1. A claim row has `project_id`, `session_id`, `path`, `mode` (`write` only in v1), `acquired_at`, `expires_at`, `released_at`, and `release_reason` (`explicit`, `session_end`, `expired`, `waiting_human`).
+2. A partial unique index on `(project_id, path) WHERE released_at IS NULL` enforces one active claim per path. The database enforces this rule, not application code.
+3. Claiming paths for a session runs in one transaction:
+   1. Mark rows for the requested paths whose `expires_at` has passed as released, with reason `expired`.
+   2. `INSERT ... ON CONFLICT (project_id, path) WHERE released_at IS NULL DO NOTHING` for each path.
+   3. When the conflicting row belongs to the same session, extend its `expires_at` (an idempotent re-claim).
+   4. For each path that conflicts with another session, return the holder: session ID, owner user, intent ID, and `acquired_at`.
+
+   Paths are processed in sorted order, so two sessions that claim overlapping sets cannot deadlock.
+4. A claim request is **partial-grant**: each path is granted or denied on its own. The caller sees both lists. A denial writes a `claim_conflict` notice to both sessions.
+5. The default TTL is 30 minutes. A session heartbeat extends every active claim of that session. `zt done`, session end, and `waiting_human` release them.
+6. A session may hold at most 500 active claims, and may make at most 60 claim requests per minute (threat T6).
+7. **Paths are normalized by `pkg/paths`, shared by the CLI and the server.** The client resolves symlinks against its worktree, because only the client sees the filesystem. The shared function then:
+   - converts separators to `/` and applies Unicode NFC,
+   - cleans `.` and `./` segments,
+   - rejects absolute paths, any path that escapes the root, empty paths, and NUL bytes,
+   - folds case when the project sets `case_insensitive_paths`.
+
+   The server normalizes again and never trusts the client's normalization. A rename claims both the old path and the new path.
+
+### Sessions
+
+Session status is a state machine defined as a table in Go:
+
+| From | Allowed next states |
+| --- | --- |
+| `starting` | `running`, `failed`, `abandoned` |
+| `running` | `waiting_human`, `idle`, `done`, `failed`, `abandoned` |
+| `waiting_human` | `running`, `done`, `failed`, `abandoned` |
+| `idle` | `running`, `done`, `failed`, `abandoned` |
+| `done`, `failed`, `abandoned` | none (terminal) |
+
+A background sweeper marks a session `abandoned` when its last heartbeat is older than 10 minutes. Entering a terminal state releases its claims and revokes its session token in the same transaction.
+
+### Audit log
+
+1. `audit_log` is append-only. The coordinator's database role has `INSERT` and `SELECT` on it, but not `UPDATE` or `DELETE`. The table grants and the docs say so, though a database superuser can still bypass them.
+2. Each row stores `prev_hash` and `hash = SHA-256(prev_hash ‖ canonical_json(row without hash))`. Canonical JSON has sorted keys and RFC 3339 UTC timestamps in nanoseconds.
+3. Appends serialize on `pg_advisory_xact_lock(<audit lock key>)` inside the transaction that makes the change. The audit row commits or rolls back together with the change it records.
+4. `zentri-server audit verify` walks the chain and reports the first broken row.
+
+### API contract and telemetry
+
+1. The OpenAPI 3.1 spec is hand-written at `server/internal/api/openapi.yaml`. A Go test loads it, validates it, and checks that every route the router registers appears in the spec, and the reverse.
+2. `/metrics` serves Prometheus metrics with `client_golang`. OpenTelemetry tracing turns on only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
+
+## Consequences
+
+- Claim correctness rests on one index. A bug in application code cannot create two active claims on one path.
+- Audit appends serialize. This is fine at self-hosted volumes (hundreds of writes per second). A sharded chain would be needed beyond that.
+- Hand-written SQL needs integration tests against real Postgres, which ADR-0001 already requires.
+- Tests cover TTL behavior through the fake clock, so they stay fast and deterministic.
+
+## Alternatives considered
+
+- **`golang-migrate`.** It works, but goose supports Go migrations for later data backfills and embeds cleanly.
+- **sqlc.** Rejected for now. It adds a generator step and a config file for a few dozen queries.
+- **Advisory locks per path instead of a unique index.** Rejected. Locks guard only callers that remember to take them. The index guards every writer.
+- **All-or-nothing claim requests.** Rejected. An agent that edits three files should learn which one is blocked and keep the other two.
+- **Redis for claims.** Rejected. It is one more service to run, and claims need to join with sessions and the audit log.

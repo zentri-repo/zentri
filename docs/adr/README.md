@@ -10,3 +10,4 @@ To propose a decision, copy `template.md` to the next free number, set the statu
 | [0002](0002-open-core-boundary.md) | Open-core boundary | Accepted (license text needs legal review) |
 | [0003](0003-auth-model-and-tokens.md) | Auth model and tokens | Accepted |
 | [0004](0004-sandbox-strategy-openshell.md) | Sandbox strategy and OpenShell version | Accepted |
+| [0005](0005-coordinator-persistence-claims-audit.md) | Coordinator persistence, file claims, and audit chain | Accepted |

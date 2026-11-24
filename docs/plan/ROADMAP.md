@@ -24,16 +24,20 @@ Goal: a repository that builds, tests, lints, and runs `docker compose up`, with
 
 Demo: `make build e2e`. The e2e script needs a local Docker engine. A remote Docker context cannot see the bind-mounted init SQL or the `127.0.0.1` ports.
 
-## M1: Coordinator core
+## M1: Coordinator core (in progress)
 
-- [ ] Schema and migrations (goose): orgs, projects, users, roles, profiles, sessions, file claims, notices, audit log, tokens. Mermaid ERD in docs.
-- [ ] Token auth per ADR-0003, the `authorize()` function, rate limiting
-- [ ] File claims: unique active write claim per (project, path) in the database, TTL, heartbeat renew, release, path normalization. Concurrency test.
-- [ ] Sessions API and state machine
-- [ ] Hash-chained audit log with a verify command
-- [ ] OpenAPI 3.1 spec, validated in CI
-- [ ] Prometheus `/metrics`, OpenTelemetry traces
-- [ ] Integration tests against real Postgres (testcontainers)
+Goal: the coordinator stores users, projects, sessions, and file claims, authenticates every caller, and records every change in a tamper-evident log. Design: [ADR-0005](../adr/0005-coordinator-persistence-claims-audit.md).
+
+- [ ] Goose migrations, embedded: orgs, projects, users, user_profiles, invites, tokens, sessions, file_claims, notices, audit_log. Mermaid ERD in `docs/architecture/schema.md`.
+- [ ] Token auth per ADR-0003: token kinds, hashed storage, bootstrap admin, invite redeem, one `authorize()` table, log redaction, per-token rate limit
+- [ ] `pkg/paths` normalization with table tests
+- [ ] File claims: partial unique index, partial grant, TTL, renew on heartbeat, release, holder info, conflict notices, per-session quota
+- [ ] Sessions: state machine table, heartbeat, abandoned-session sweeper, terminal states release claims and revoke the session token
+- [ ] Hash-chained audit log and `zentri-server audit verify`
+- [ ] OpenAPI 3.1 spec, plus a test that the spec and router match
+- [ ] `/metrics` (Prometheus) and optional OpenTelemetry traces
+- [ ] Integration tests against real Postgres: 20 sessions claim one path at once and exactly one wins. TTL expiry with a fake clock. Audit tamper detection.
+- [ ] End-to-end test `scripts/e2e-m1.sh`: compose up, bootstrap admin, create project and user, redeem invite, two sessions collide on a claim, audit verify passes
 
 ## M2: Intent dedup
 
