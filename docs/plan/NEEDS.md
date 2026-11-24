@@ -7,14 +7,14 @@ Zentri never invents these values. Each entry says what it is for and the milest
 | Item | Needed for | Status |
 | --- | --- | --- |
 | Legal review of the `ee/LICENSE` text, plus `<LEGAL_ENTITY_NAME>` ([ADR-0002](../adr/0002-open-core-boundary.md)) | Before the first release that ships `ee/` code | Owner approved the terms on 2026-11-24. Legal review is open. |
-| Create the GitHub organization `zentri-hq` (recommended, see below) in the GitHub web UI. The API cannot create organizations. | CI on GitHub, CODEOWNERS, releases, Homebrew tap | Open. Once it exists, Claude creates the `zentri` repository and pushes. |
+| GitHub organization and repository | CI on GitHub, CODEOWNERS, releases, Homebrew tap | Done. The repository is `zentri-repo/zentri` (private). The `<GITHUB_ORG>` placeholder is replaced everywhere except the historical text of ADR-0001. |
+| CodeQL code scanning | Security analysis in CI | Waiting. Code scanning is unavailable for private repositories in a free organization. `codeql.yml` skips itself while the repository is private, and runs once it is public or the organization has GitHub Code Security. |
 | Approval to publish packages (GHCR images, Homebrew tap, GitHub Releases) | M6 and M7 | Open. Publishing is disabled in `.goreleaser.yaml`. |
 
 ## Placeholders
 
 | Placeholder | Used in |
 | --- | --- |
-| `<GITHUB_ORG>` | `.github/CODEOWNERS`, `.goreleaser.yaml`, README links |
 | `<CONTACT_EMAIL>` | `CODE_OF_CONDUCT.md` |
 | `<SECURITY_EMAIL>` (planned: security@zentri.dev) | `SECURITY.md`, website security page, `security.txt` |
 | `<LEGAL_ENTITY_NAME>`, `<ADDRESS>`, `<COUNTRY_OF_INCORPORATION>` | `ee/LICENSE`, legal pages (M6) |
@@ -38,6 +38,4 @@ Never paste these into chat or commit them. Each one goes into a CI secret or a 
 
 ## GitHub organization name
 
-Checked on 2026-11-24. `zentri` is an organization created in 2014 by someone else. `zentri-dev` is an empty user account created 2026-10-24. If that account is yours, you can convert it to an organization instead.
-
-Recommendation: **`zentri-hq`**, which is free. `getzentri`, `zentrihq`, and `zentri-labs` are also free. The Go import path is `zentri.dev/zentri` ([ADR-0001](../adr/0001-languages-and-monorepo.md)), so the organization name never appears in imports and can change later at low cost.
+The owner chose `zentri-repo`. The Go import path is `zentri.dev/zentri` ([ADR-0001](../adr/0001-languages-and-monorepo.md)), so the organization name never appears in imports and can change later at low cost.

@@ -94,27 +94,24 @@ dockers_v2:
     ids: [zentri-server]
     dockerfile: server/Dockerfile
     flags: [--target=release]
-    # ghcr.io/<GITHUB_ORG>/zentri-server. "<GITHUB_ORG>" is not a valid image
-    # reference, so the org comes from GITHUB_REPOSITORY_OWNER, which GitHub
-    # Actions always sets. Local snapshots fall back to "github-org".
-    images: ['ghcr.io/{{ envOrDefault "GITHUB_REPOSITORY_OWNER" "github-org" | tolower }}/zentri-server']
+    images: [ghcr.io/zentri-repo/zentri-server]
     tags: ["{{ .Version }}", "latest"]
     platforms: [linux/amd64, linux/arm64]
     labels:
       org.opencontainers.image.title: zentri-server
-      org.opencontainers.image.source: https://github.com/<GITHUB_ORG>/zentri
+      org.opencontainers.image.source: https://github.com/zentri-repo/zentri
       org.opencontainers.image.version: "{{ .Version }}"
       org.opencontainers.image.revision: "{{ .FullCommit }}"
       org.opencontainers.image.licenses: Apache-2.0
     disable: "{{ not .IsSnapshot }}"
 
-# OWNER APPROVAL: set `skip_upload: false` once <GITHUB_ORG>/homebrew-tap exists.
+# OWNER APPROVAL: set `skip_upload: false` once zentri-repo/homebrew-tap exists.
 homebrew_casks:
   - name: zentri
     ids: [zentri]
     binaries: [zentri]
     repository:
-      owner: <GITHUB_ORG>
+      owner: zentri-repo
       name: homebrew-tap
     homepage: https://zentri.dev
     description: Coordinate parallel AI coding agents
@@ -123,7 +120,7 @@ homebrew_casks:
 
 release:
   github:
-    owner: <GITHUB_ORG>
+    owner: zentri-repo
     name: zentri
   # OWNER APPROVAL: the owner publishes the draft by hand.
   draft: true

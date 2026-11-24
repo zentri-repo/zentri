@@ -20,7 +20,7 @@ Goal: a repository that builds, tests, lints, and runs `docker compose up`, with
 - [x] End-to-end test `scripts/e2e-m0.sh`: compose up, `/readyz` ready, pgvector installed, binaries print versions
 - [~] The CI step that builds the core with `ee/` removed (ADR-0002) lands with the first `ee/` code, since `ee/` holds no code yet.
 - [~] Cosign keyless signing is configured but commented out until the owner approves publishing.
-- [~] CI runs on GitHub. It has not run yet, because no remote exists (see `NEEDS.md`). Every CI job was run locally.
+- [~] CI runs on GitHub in the private repository `zentri-repo/zentri`. The first run on `main` failed in two jobs. golangci-lint v2.15.0 needs Go 1.26, so lint now has its own job on Go 1.26. Code scanning is unavailable on a private repository, so CodeQL skips itself while the repository is private. The fixes have not run on GitHub yet.
 
 Demo: `make build e2e`. The e2e script needs a local Docker engine. A remote Docker context cannot see the bind-mounted init SQL or the `127.0.0.1` ports.
 

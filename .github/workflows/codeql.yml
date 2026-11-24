@@ -12,9 +12,27 @@ permissions:
   contents: read
 
 jobs:
+  # Code scanning is unavailable for private repositories in a free
+  # organization, so analysis runs only while the repository is public.
+  # Scheduled runs carry no repository payload, so the API answers instead
+  # of github.event.repository.private.
+  visibility:
+    runs-on: ubuntu-latest
+    outputs:
+      private: ${{ steps.check.outputs.private }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: echo "private=$(gh api "repos/$REPO" --jq .private)" >> "$GITHUB_OUTPUT"
+
   analyze:
+    needs: visibility
+    if: ${{ needs.visibility.outputs.private == 'false' }}
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
       security-events: write
     strategy:

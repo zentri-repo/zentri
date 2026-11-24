@@ -8,7 +8,7 @@ Do not open a public issue, discussion, or pull request for a security problem.
 
 Report it privately in one of two ways:
 
-- a [GitHub private vulnerability report](https://github.com/<GITHUB_ORG>/zentri/security/advisories/new), or
+- a [GitHub private vulnerability report](https://github.com/zentri-repo/zentri/security/advisories/new), or
 - email to `<SECURITY_EMAIL>`.
 
 Include what you found, the affected version or commit, steps to reproduce, and the impact you expect. A proof of concept helps.

@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Report a security vulnerability
-    url: https://github.com/<GITHUB_ORG>/zentri/security/advisories/new
+    url: https://github.com/zentri-repo/zentri/security/advisories/new
     about: Report security issues privately. Never open a public issue. See SECURITY.md.
   - name: Ask a question
-    url: https://github.com/<GITHUB_ORG>/zentri/discussions
+    url: https://github.com/zentri-repo/zentri/discussions
     about: Ask usage questions and share ideas in Discussions.
