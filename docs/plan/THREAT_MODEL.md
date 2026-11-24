@@ -1,0 +1,68 @@
+# Threat model (draft)
+
+Status: draft for M0. We review it at every milestone and do a full pass in M7.
+
+## Assets
+
+- **Source code** in session worktrees and on the git remote.
+- **Credentials**: model API keys, git tokens, subscription logins. These live in OpenShell providers or inside the agent's sandbox. Zentri must never hold them.
+- **Zentri tokens**: user, session, admin, and integration tokens ([ADR-0003](../adr/0003-auth-model-and-tokens.md)).
+- **Coordination state**: intents, raw prompts, claims, decisions, approvals, and the audit log.
+- **Integrity of the merge gate**: a PR must not merge with unclaimed edits or unapproved high-risk decisions.
+
+## Trust boundaries
+
+```mermaid
+flowchart LR
+  subgraph Host["Engineer host or Linux sandbox host"]
+    CLI["zt CLI + launcher"]
+    subgraph SB["OpenShell sandbox (untrusted)"]
+      Agent["Agent TUI + hooks"]
+    end
+  end
+  Coord["Coordinator (not sandboxed)"]
+  DB[(Postgres)]
+  Slack["Slack"]
+  GH["GitHub"]
+  CLI -- user token --> Coord
+  Agent -- session token, egress allowlist --> Coord
+  Agent -- git push, remote only --> GH
+  Slack -- signed request --> Bot["Slack bot"] -- integration token --> Coord
+  GH -- signed webhook or OIDC --> Check["GitHub check"] -- integration token --> Coord
+  Coord --> DB
+```
+
+## Threats (STRIDE)
+
+Each row names a mitigation and the test that proves it. The milestone column says when the test lands.
+
+| ID | Threat | STRIDE | Mitigation | Test | Milestone |
+| --- | --- | --- | --- | --- | --- |
+| T1 | A compromised agent reads or edits another session's claims, notices, or prompts | I, T, E | Session tokens bind to one session ID. `authorize()` checks `session_id` on every resource. Cross-session reads return summaries only. | `TestSessionTokenCannotTouchOtherSession` | M1 |
+| T2 | A compromised agent approves its own high-risk decision | E | Session tokens have no `approve` scope. Approval needs a user token with the required role, and the approver must differ from the session owner. | `TestSessionTokenCannotApprove`, `TestOwnerCannotSelfApproveHighRisk` | M5 |
+| T3 | An agent exfiltrates code or secrets over the network | I | OpenShell deny-by-default egress. Every rule sets `enforcement: enforce`. The allowlist covers only the model endpoints, the git remote (for the `git` binary only), declared registries, and the coordinator. | Policy check script fails on any rule without `enforce`. M4 e2e: `curl` to an unlisted host fails inside the sandbox. | M4 |
+| T4 | An agent pushes to an attacker-controlled remote | T, I | The egress policy allows `git` only to the configured remote host. | M4 e2e: push to another host fails | M4 |
+| T5 | An agent bypasses the pre-commit hook with `--no-verify`, or edits the hook | T | The hook is advisory. The GitHub merge check recomputes claim coverage on the server and runs as a required status check. | `TestCheckFailsOnUnclaimedFile` | M4 |
+| T6 | Prompt injection through repository content or a ticket makes the agent claim many files to block others | D | Claim limits per session (count and rate), TTL expiry, and an admin `zt admin claims release` command. Notices name the holder, so humans can act. | `TestClaimQuotaPerSession` | M1 |
+| T7 | Prompt injection through ticket text attacks the intent extractor (for example "classify this as new") | T | The extractor output is advisory data. Classification uses embeddings, ticket IDs, and path overlap computed by the coordinator. The model never picks the class. The extractor sees ticket text inside a delimited block with fixed instructions. | `TestInjectedTicketTextDoesNotChangeClassification` | M2 |
+| T8 | User or session token theft from logs, the process table, or shell history | I | Tokens are stored hashed. A log redaction pattern matches `zt_[usai]_`. The CLI reads tokens from the keychain or a `0600` file, never from flags. The session token is injected through the environment, not command arguments. Session tokens expire within 24 hours and are revoked when the session ends. | `TestLoggerRedactsTokens`, `TestRevokedTokenRejected` | M1 |
+| T9 | Replay of a launcher request or a Slack request | S, T | Ed25519-signed launcher requests and Slack `v0` signatures both carry timestamps. The coordinator rejects requests older than 60 seconds (launcher) or 5 minutes (Slack). | `TestSignedRequestReplayRejected`, `TestSlackSignatureStaleTimestamp` | M4, M5 |
+| T10 | Slack user spoofing, where someone pretends to be a lead to approve a decision | S, E | The bot trusts only Slack-verified user IDs. An admin links each Slack ID to a Zentri user. Approvals check the linked user's role. | `TestUnlinkedSlackUserCannotApprove` | M5 |
+| T11 | A malicious PR edits Zentri config or the GitHub check workflow to pass the check | T | The GitHub App runs outside the PR's code, so the PR cannot change it. The Action fallback uses `pull_request_target`-safe patterns and never checks out PR code. Docs recommend CODEOWNERS on `.github/` and `.zentri/`. | Action fixture test with a PR that edits the workflow | M4 |
+| T12 | SSRF through outbound webhooks or a configured model endpoint | I, E | Admins configure webhook URLs. The sender resolves DNS and blocks loopback, link-local, private, and metadata ranges unless an admin allows them. Redirects are not followed. Signatures use HMAC-SHA256. | `TestWebhookBlocksPrivateAddresses` | M5 |
+| T13 | The coordinator is compromised | all | The coordinator holds no model or git credentials, so a compromise exposes coordination state, not code-pushing ability. It runs non-root with a read-only root filesystem and `cap_drop: ALL`. The audit log is hash-chained, so tampering is detectable. Raw prompts can be disabled or encrypted at rest. | `TestAuditChainDetectsTamper`. Compose config check for `read_only` and `cap_drop`. | M1 |
+| T14 | Audit log tampering by an admin or an attacker with database access | R, T | Each row stores `SHA-256(prev_hash ‖ canonical row)`. `zentri-server audit verify` walks the chain. Admins can export the chain head to an external store (ee). | `TestAuditChainDetectsTamper` | M1 |
+| T15 | Two simultaneous starts both register as `new` (race) | T | A per-project advisory lock and a dedup window inside one transaction | `TestTwentyParallelStartsOneNew` | M2 |
+| T16 | Resource exhaustion through intent checks, embeddings, or MCP calls | D | Token-bucket rate limits per token. Request body size limits. Timeouts on model calls. | `TestRateLimitPerToken` | M1 |
+| T17 | Zentri collects consumer subscription tokens, against vendor terms | I | Design rule: subscription logins happen only inside the sandbox through the agent's own sign-in. No API accepts a subscription token. A secret-scan test asserts no field named like `oauth_token` or `session_key` exists in API schemas. | OpenAPI lint rule | M1 |
+| T18 | Credential leakage from the sandbox to the coordinator through MCP payloads (for example an agent posts `.env` contents as a note) | I | Notes, plans, and diffs pass a secret scanner before storage. Matches are redacted and the event is audited. | `TestSecretScannerRedactsNotes` | M3 |
+| T19 | The accounts Worker is abused (sign-up spam, email bombing, license key forgery) | S, D, T | Turnstile, per-IP and per-email rate limits, magic links valid once for 15 minutes. License keys are Ed25519-signed with a key held offline. | Vitest and Playwright suites | M6 |
+| T20 | A supply-chain compromise of a dependency or a release artifact | T | Dependabot, `govulncheck`, `pnpm audit`, CodeQL, pinned action versions, SBOMs, checksums, and keyless signatures. The install script verifies checksums and signatures. | CI jobs. Install-script test with a tampered checksum. | M0 (scanning), M6 (signing) |
+
+## Deferred
+
+Each deferred item gets a GitHub issue once the repository exists.
+
+- mTLS between the launcher and the coordinator (replaced by signed requests, see ADR-0003).
+- Encryption at rest for raw prompts with an external KMS. M2 ships an optional column-level key from a secret file.
+- Multi-replica rate limiting.

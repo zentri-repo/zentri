@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Publishing is gated by owner approval:
+#   - workflow_dispatch runs a snapshot build only. Nothing is published.
+#   - a v* tag runs the real release, which waits for a reviewer to approve
+#     the `release` environment (Settings > Environments > release > Required
+#     reviewers). The release is created as a draft, and container images,
+#     the Homebrew cask, and signing stay disabled in .goreleaser.yaml until
+#     the owner turns them on.
+name: release
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  snapshot:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: anchore/sbom-action/download-syft@v0
+      - run: make release-dry-run
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          retention-days: 7
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      # Create the draft GitHub release. When the owner enables images and
+      # signing, add `packages: write` and `id-token: write` here.
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: anchore/sbom-action/download-syft@v0
+      - name: GoReleaser (version pinned in Makefile)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(sed -n 's/^GORELEASER_VERSION *:= *//p' Makefile)
+          go run "github.com/goreleaser/goreleaser/v2@${version}" release --clean

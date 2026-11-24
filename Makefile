@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: Apache-2.0
+
+GOLANGCI_LINT_VERSION := v2.15.0
+GORELEASER_VERSION    := v2.20.3
+
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
+DATE    ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
+
+VERSION_PKG := zentri.dev/zentri/pkg/version
+LDFLAGS := -s -w -X $(VERSION_PKG).Version=$(VERSION) -X $(VERSION_PKG).Commit=$(COMMIT) -X $(VERSION_PKG).Date=$(DATE)
+GOBUILD := CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)"
+
+SHELL_SCRIPTS := $(wildcard scripts/*.sh deploy/install/*.sh)
+COMPOSE := docker compose -f deploy/docker-compose.yml
+
+.DEFAULT_GOAL := help
+.PHONY: help build test test-integration lint dev e2e release-dry-run demo clean
+
+help: ## List targets
+	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+build: ## Build bin/zentri, bin/zentri-server and the bin/zt symlink
+	$(GOBUILD) -o bin/zentri ./cli/cmd/zentri
+	$(GOBUILD) -o bin/zentri-server ./server/cmd/zentri-server
+	ln -sf zentri bin/zt
+
+test: ## Run unit tests with the race detector
+	go test -race ./...
+
+test-integration: ## Run integration tests (reads ZENTRI_TEST_DATABASE_URL)
+	go test -race -tags=integration ./...
+
+lint: ## Run golangci-lint, shellcheck and the license-header check
+	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run ./...
+ifneq ($(SHELL_SCRIPTS),)
+	shellcheck $(SHELL_SCRIPTS)
+endif
+	scripts/check-license-headers.sh
+
+dev: ## Run Postgres and the coordinator with Docker Compose
+	$(COMPOSE) up --build
+
+e2e: ## Run the end-to-end test (needs make build and Docker)
+	scripts/e2e-m0.sh
+
+release-dry-run: ## Build a GoReleaser snapshot into dist/ without publishing
+	go run github.com/goreleaser/goreleaser/v2@$(GORELEASER_VERSION) release --snapshot --clean
+
+demo: ## Run the demo
+	@echo "make demo is available from M4."
+
+clean: ## Remove build output
+	rm -rf bin dist

@@ -1,0 +1,12 @@
+# Keep the build context to what `go build` needs.
+.git
+.github
+bin
+dist
+docs
+web
+**/node_modules
+deploy
+*.md
+.env
+**/.env

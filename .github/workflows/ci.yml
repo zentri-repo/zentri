@@ -1,0 +1,121 @@
+# SPDX-License-Identifier: Apache-2.0
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: make lint test build
+
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: zentri
+          POSTGRES_DB: zentri
+          # Throwaway CI database, reachable only from this job.
+          POSTGRES_PASSWORD: zentri-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U zentri -d zentri"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      ZENTRI_TEST_DATABASE_URL: postgres://zentri:zentri-ci-only@localhost:5432/zentri?sslmode=disable
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: make test-integration
+
+  shellcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # shellcheck is preinstalled on ubuntu-latest.
+      - run: find scripts deploy -name '*.sh' -print0 | xargs -0 -r shellcheck
+
+  license-headers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: scripts/check-license-headers.sh
+
+  dco:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Every commit has Signed-off-by
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          missing=0
+          for sha in $(git rev-list --no-merges "$BASE..$HEAD"); do
+            if ! git log -1 --format=%B "$sha" | grep -qE '^Signed-off-by: .+ <.+>$'; then
+              echo "::error::commit $sha has no Signed-off-by line"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "Sign off with: git rebase --signoff $BASE && git push --force-with-lease"
+            exit 1
+          fi
+
+  # Web jobs land in M6. Until each package.json exists, the steps skip.
+  # hashFiles() works only at step level, so the guard sits on each step.
+  web:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [site, docs, accounts]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Skip until web/${{ matrix.app }}/package.json exists
+        if: hashFiles(format('web/{0}/package.json', matrix.app)) == ''
+        run: echo "web/${{ matrix.app }} has no package.json yet (M6)."
+      - name: Install, lint, test, build
+        if: hashFiles(format('web/{0}/package.json', matrix.app)) != ''
+        working-directory: web/${{ matrix.app }}
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+          pnpm run --if-present lint
+          pnpm run --if-present test
+          pnpm run --if-present build

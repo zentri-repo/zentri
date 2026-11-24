@@ -1,0 +1,10 @@
+Zentri
+Copyright 2026 <LEGAL_ENTITY_NAME> and the Zentri contributors
+
+This product includes software developed by <LEGAL_ENTITY_NAME>
+and the Zentri contributors (https://zentri.dev).
+
+Files outside the ee/ directory are licensed under the Apache License,
+Version 2.0 (see LICENSE). Files under the ee/ directory are licensed under
+the Zentri Enterprise License (see ee/LICENSE), which is a draft and not in
+force.

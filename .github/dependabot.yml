@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: Apache-2.0
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      go:
+        patterns: ["*"]
+    commit-message:
+      prefix: build(deps)
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci(deps)
+
+  - package-ecosystem: docker
+    directory: /server
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build(deps)
+
+  - package-ecosystem: docker-compose
+    directory: /deploy
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build(deps)
+
+  # Uncomment in M6, when web/site, web/docs and web/accounts get a package.json.
+  # - package-ecosystem: npm
+  #   directories: ["/web/site", "/web/docs", "/web/accounts"]
+  #   schedule:
+  #     interval: weekly
+  #   commit-message:
+  #     prefix: build(deps)

@@ -1,0 +1,41 @@
+=============================================================================
+PLACEHOLDER. NOT IN FORCE.
+
+This text is a draft. It has not been approved by the owner or reviewed by
+legal counsel, and it grants no rights and imposes no obligations until a
+final version replaces this file. See docs/adr/0002-open-core-boundary.md.
+=============================================================================
+
+Zentri Enterprise License (DRAFT, not final, requires owner and legal review)
+
+Copyright 2026 <LEGAL_ENTITY_NAME>
+
+1. Scope. This license covers every file under the ee/ directory of the
+   Zentri repository ("the Software"). Files outside ee/ are licensed under
+   the Apache License, Version 2.0, and this license does not apply to them.
+
+2. Source available. You may read, copy, and study the source code of the
+   Software.
+
+3. Production use. You may use the Software in production only while you
+   hold a valid, unexpired Zentri license key issued by <LEGAL_ENTITY_NAME>
+   that covers your use. Development and testing use without a key is
+   permitted.
+
+4. Modification. You may modify the Software for your own internal use.
+   Modified versions remain subject to this license, including section 3.
+
+5. No redistribution. You may not distribute, sublicense, sell, or make the
+   Software or any modified version available to third parties, including
+   as a hosted service, except as part of an unmodified Zentri release
+   distributed by <LEGAL_ENTITY_NAME>.
+
+6. No circumvention. You may not remove, disable, or work around the license
+   key check, or any notice of this license.
+
+7. No warranty. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+   KIND, EXPRESS OR IMPLIED. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+   HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY ARISING FROM
+   THE SOFTWARE OR ITS USE.
+
+Contact: <CONTACT_EMAIL>
