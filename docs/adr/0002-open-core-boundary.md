@@ -1,6 +1,6 @@
 # 0002. Open-core boundary
 
-- Status: Proposed. The `ee/LICENSE` wording needs owner and legal approval before it takes effect.
+- Status: Accepted (owner approved the boundary and the `ee/LICENSE` terms on 2026-11-24). The license text still needs legal review and the licensor's legal entity name before it takes effect.
 - Date: 2026-11-24
 
 ## Context
