@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package domain_test
+
+import (
+	"io/fs"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"zentri.dev/zentri/server/internal/domain"
+	"zentri.dev/zentri/server/migrations"
+)
+
+func strs[T ~string](vs []T) []string {
+	out := make([]string, len(vs))
+	for i, v := range vs {
+		out[i] = string(v)
+	}
+	return out
+}
+
+// checkIn matches `CONSTRAINT <name> CHECK (<column> IN ('a', 'b'))`.
+var checkIn = regexp.MustCompile(`CONSTRAINT (\w+_check) CHECK \(\w+ IN \(([^)]*)\)\)`)
+
+func TestEnumsMatchMigrations(t *testing.T) {
+	want := map[string][]string{
+		"users_role_check":                 strs(domain.Roles),
+		"sessions_status_check":            strs(domain.SessionStatuses),
+		"file_claims_mode_check":           strs(domain.ClaimModes),
+		"file_claims_release_reason_check": strs(domain.ReleaseReasons),
+		"notices_kind_check":               strs(domain.NoticeKinds),
+		"tokens_kind_check":                strs(domain.TokenKinds),
+		"audit_log_actor_kind_check":       strs(domain.ActorKinds),
+	}
+
+	// Later migrations may redefine a constraint, so the last definition wins.
+	got := map[string][]string{}
+	files, err := fs.Glob(migrations.FS, "*.sql")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no migrations: %v", err)
+	}
+	for _, f := range files {
+		b, err := fs.ReadFile(migrations.FS, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range checkIn.FindAllStringSubmatch(string(b), -1) {
+			var vals []string
+			for _, v := range strings.Split(m[2], ",") {
+				vals = append(vals, strings.Trim(strings.TrimSpace(v), "'"))
+			}
+			got[m[1]] = vals
+		}
+	}
+
+	for name, vals := range got {
+		w, ok := want[name]
+		if !ok {
+			t.Errorf("migration constraint %s has no Go mirror in package domain", name)
+			continue
+		}
+		a, b := slices.Clone(w), slices.Clone(vals)
+		slices.Sort(a)
+		slices.Sort(b)
+		if !slices.Equal(a, b) {
+			t.Errorf("%s: Go has %v, SQL has %v", name, w, vals)
+		}
+	}
+	for name := range want {
+		if _, ok := got[name]; !ok {
+			t.Errorf("Go enum for %s has no CHECK constraint in the migrations", name)
+		}
+	}
+}
+
+func TestRoleAtLeast(t *testing.T) {
+	cases := []struct {
+		r, floor domain.Role
+		want     bool
+	}{
+		{domain.RoleAdmin, domain.RoleViewer, true},
+		{domain.RoleEngineer, domain.RoleEngineer, true},
+		{domain.RoleEngineer, domain.RoleLead, false},
+		{domain.RoleViewer, domain.RoleRequester, false},
+		{domain.Role("root"), domain.RoleViewer, false},
+	}
+	for _, c := range cases {
+		if got := c.r.AtLeast(c.floor); got != c.want {
+			t.Errorf("%s.AtLeast(%s) = %v, want %v", c.r, c.floor, got, c.want)
+		}
+	}
+}
+
+func TestTerminal(t *testing.T) {
+	var terminal []domain.SessionStatus
+	for _, s := range domain.SessionStatuses {
+		if s.Terminal() {
+			terminal = append(terminal, s)
+		}
+	}
+	want := []domain.SessionStatus{domain.SessionDone, domain.SessionFailed, domain.SessionAbandoned}
+	if !slices.Equal(terminal, want) {
+		t.Fatalf("terminal states = %v, want %v", terminal, want)
+	}
+}
