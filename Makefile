@@ -11,7 +11,7 @@ VERSION_PKG := zentri.dev/zentri/pkg/version
 LDFLAGS := -s -w -X $(VERSION_PKG).Version=$(VERSION) -X $(VERSION_PKG).Commit=$(COMMIT) -X $(VERSION_PKG).Date=$(DATE)
 GOBUILD := CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)"
 
-SHELL_SCRIPTS := $(wildcard scripts/*.sh deploy/install/*.sh)
+SHELL_SCRIPTS := $(wildcard scripts/*.sh deploy/install/*.sh deploy/postgres/init/*.sh)
 COMPOSE := docker compose -f deploy/docker-compose.yml
 
 .DEFAULT_GOAL := help
@@ -41,8 +41,9 @@ endif
 dev: ## Run Postgres and the coordinator with Docker Compose
 	$(COMPOSE) up --build
 
-e2e: ## Run the end-to-end test (needs make build and Docker)
+e2e: ## Run the end-to-end tests (needs make build, Docker, curl and jq)
 	scripts/e2e-m0.sh
+	scripts/e2e-m1.sh
 
 release-dry-run: ## Build a GoReleaser snapshot into dist/ without publishing
 	go run github.com/goreleaser/goreleaser/v2@$(GORELEASER_VERSION) release --snapshot --clean

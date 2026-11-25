@@ -6,6 +6,15 @@
 # The defaults are for LOCAL DEVELOPMENT ONLY. Override them in deploy/.env
 # (see deploy/.env.example). Every port is bound to 127.0.0.1.
 #
+# Database roles (ADR-0005): `migrate` applies the schema as the database
+# owner and exits. `server` then serves as zentri_coordinator, a member of
+# zentri_app, which cannot DELETE anything or change audit_log. The role is
+# created when the data volume is first initialised, so a volume made before
+# M1 needs `docker compose -f deploy/docker-compose.yml down -v` once.
+#
+# The first start prints a bootstrap admin token once:
+#   docker compose -f deploy/docker-compose.yml logs server
+#
 # Optional local models: docker compose -f deploy/docker-compose.yml --profile ollama up
 
 name: zentri
@@ -16,8 +25,9 @@ services:
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-zentri}
       POSTGRES_DB: ${POSTGRES_DB:-zentri}
-      # DEV-ONLY default password. Override POSTGRES_PASSWORD in deploy/.env.
+      # DEV-ONLY default passwords. Override both in deploy/.env.
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-zentri-dev-only}
+      ZENTRI_APP_DB_PASSWORD: ${ZENTRI_APP_DB_PASSWORD:-zentri-app-dev-only}
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ./postgres/init:/docker-entrypoint-initdb.d:ro
@@ -30,21 +40,43 @@ services:
       retries: 30
     restart: unless-stopped
 
-  server:
+  migrate:
     image: ${ZENTRI_IMAGE:-zentri-server:dev}
-    build:
+    build: &server-build
       context: ..
       dockerfile: server/Dockerfile
       args:
         VERSION: ${ZENTRI_VERSION:-dev}
         COMMIT: ${ZENTRI_COMMIT:-none}
         DATE: ${ZENTRI_DATE:-unknown}
+    command: ["migrate", "up"]
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      ZENTRI_ADDR: ":8080"
       ZENTRI_DATABASE_URL: postgres://${POSTGRES_USER:-zentri}:${POSTGRES_PASSWORD:-zentri-dev-only}@postgres:5432/${POSTGRES_DB:-zentri}?sslmode=disable
+    user: nonroot
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+
+  server:
+    image: ${ZENTRI_IMAGE:-zentri-server:dev}
+    build: *server-build
+    command: ["serve", "--no-migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      ZENTRI_ADDR: ":8080"
+      ZENTRI_DATABASE_URL: postgres://zentri_coordinator:${ZENTRI_APP_DB_PASSWORD:-zentri-app-dev-only}@postgres:5432/${POSTGRES_DB:-zentri}?sslmode=disable
+      # Set to export traces, e.g. http://otel-collector:4318
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
     ports:
       - "127.0.0.1:${ZENTRI_PORT:-8080}:8080"
     user: nonroot
