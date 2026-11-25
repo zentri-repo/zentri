@@ -15,7 +15,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 if [[ -n ${ZENTRI_TEST_DATABASE_URL:-} ]]; then
-  exec go test -race -tags=integration ./...
+  exec go test -race -tags=integration -count=1 ./...
 fi
 
 image=pgvector/pgvector:pg16

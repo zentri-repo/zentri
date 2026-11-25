@@ -69,6 +69,46 @@ A background sweeper marks a session `abandoned` when its last heartbeat is olde
 1. The OpenAPI 3.1 spec is hand-written at `server/internal/api/openapi.yaml`. A Go test loads it, validates it, and checks that every route the router registers appears in the spec, and the reverse.
 2. `/metrics` serves Prometheus metrics with `client_golang`. OpenTelemetry tracing turns on only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
 
+### Database roles
+
+1. Migrations run as the database owner. The coordinator serves as a login role that is a member of `zentri_app`, a `NOLOGIN` group role the first migration creates.
+2. `zentri_app` has `SELECT` and `INSERT` on `orgs`, `projects`, `users`, `user_profiles`, and `audit_log`, and `SELECT`, `INSERT`, and `UPDATE` on `invites`, `sessions`, `tokens`, `file_claims`, and `notices`. It has no `DELETE`, `TRUNCATE`, or DDL on any table. Claims, sessions, and tokens end by setting a timestamp, never by deleting a row.
+3. Compose runs a one-shot `migrate` service as the owner, then `serve --no-migrate` as `zentri_coordinator`. `serve` without `--no-migrate` reads `ZENTRI_MIGRATE_DATABASE_URL` for the owner connection and falls back to `ZENTRI_DATABASE_URL`.
+
+## Implementation notes (M1)
+
+These record choices made while building M1 that the decision above leaves open.
+
+1. **Lock order.** A transaction locks the session row first, then claim rows in byte order of path, then the audit advisory lock. A claim request locks the session `FOR SHARE`. A status change locks it `FOR NO KEY UPDATE`, which conflicts with `FOR SHARE`, so a session cannot end while one of its claim requests is in flight. `NO KEY UPDATE` rather than `UPDATE` keeps inserts that reference the session from blocking.
+2. **Claim rate limit.** The 60 claim requests per minute per session are counted in memory, per coordinator process. A restart resets the count. One coordinator per database is the v0.1 deployment.
+3. **Truncation from the tail.** The chain detects edits, inserts, and deletions in the middle, but removing the newest rows leaves a valid shorter chain. `audit verify` prints the head hash so an operator can record it elsewhere and compare later.
+4. **Readiness.** `store.Open` pings Postgres, so `serve`, `migrate up`, and `audit verify` fail at start when the database is unreachable.
+5. **Bootstrap admin.** ADR-0003 reads the first admin token from `ZENTRI_BOOTSTRAP_ADMIN_TOKEN_FILE`. When that variable is unset, `serve` generates a token and prints it once to stdout, outside the structured log, while no admin exists. It is never printed again, and the log redaction pattern covers every other line.
+6. **User token rights.** A user token records `role:<role>` as its scope when it is issued, but each request uses the user's current role from `users`. Demoting a user takes effect on the next request.
+7. **Integration tokens.** ADR-0003 gives no lifetime. They expire after 365 days and carry exactly one of their fixed scopes.
+8. **Authorization errors.** A denied request for a resource in another org returns 404, so IDs cannot be probed across orgs. A denied request in the caller's own org returns 403. A handler that returns without calling `authorize()` answers 500, never success.
+9. **Rate limits.** Per-token buckets apply after the token authenticates. Failed authentication counts against the client IP's anonymous bucket. The IP is the TCP peer. Forwarded headers are not trusted, because v0.1 expects no proxy in front of the coordinator.
+10. **Metrics.** `/metrics` needs no token, like `/healthz` and `/readyz`. Compose publishes the port on `127.0.0.1` only. Labels use the route pattern, never the raw path.
+
+## Pinned dependencies
+
+`go.mod` declares `go 1.25.7`. The newest releases of several dependencies declare `go 1.26.0`, which would raise the module's floor. Each dependency is pinned to its newest release that builds on Go 1.25. The versions were checked against `proxy.golang.org` on 2026-11-24.
+
+| Module | Pinned | Newest upstream | Why not newest |
+| --- | --- | --- | --- |
+| `github.com/pressly/goose/v3` | v3.27.3 | v3.30.1 | v3.28.0 and later need Go 1.26 |
+| `github.com/jackc/pgx/v5` | v5.13.0 | v5.13.0 | |
+| `github.com/google/uuid` | v1.6.0 | v1.6.0 | |
+| `github.com/prometheus/client_golang` | v1.24.1 | v1.25.0 | v1.25.0 needs Go 1.26 |
+| `go.opentelemetry.io/otel`, `otel/sdk`, `otel/trace`, `otel/exporters/otlp/otlptrace/otlptracehttp` | v1.46.0 | v1.47.0 | v1.47.0 needs Go 1.26 |
+| `go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp` | v0.71.0 | v0.72.0 | v0.72.0 needs Go 1.26 |
+| `github.com/getkin/kin-openapi` (tests only) | v0.153.0 | v0.153.0 | |
+| `github.com/spf13/cobra` | v1.10.2 | v1.10.2 | |
+| `golang.org/x/text` | v0.41.0 | v0.44.0 | v0.42.0 and later need Go 1.26 |
+| `golang.org/x/time` | v0.15.0 | v0.16.0 | v0.16.0 needs Go 1.26 |
+
+Moving the module to Go 1.26 lifts every pin at once. That choice is open in `docs/plan/NEEDS.md`.
+
 ## Consequences
 
 - Claim correctness rests on one index. A bug in application code cannot create two active claims on one path.

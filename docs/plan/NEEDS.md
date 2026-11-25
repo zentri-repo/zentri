@@ -10,6 +10,8 @@ Zentri never invents these values. Each entry says what it is for and the milest
 | GitHub organization and repository | CI on GitHub, CODEOWNERS, releases, Homebrew tap | Done. The repository is `zentri-repo/zentri` (private). The `<GITHUB_ORG>` placeholder is replaced everywhere except the historical text of ADR-0001. |
 | CodeQL code scanning | Security analysis in CI | Waiting. Code scanning is unavailable for private repositories in a free organization. `codeql.yml` skips itself while the repository is private, and runs once it is public or the organization has GitHub Code Security. |
 | Approval to publish packages (GHCR images, Homebrew tap, GitHub Releases) | M6 and M7 | Open. Publishing is disabled in `.goreleaser.yaml`. |
+| Raise the Go floor in `go.mod` from 1.25.7 to 1.26 | Newest goose, client_golang, OpenTelemetry, `x/text`, and `x/time`. golangci-lint v2.15.0 already needs Go 1.26. | Open. Those modules are pinned one release behind until then ([ADR-0005](../adr/0005-coordinator-persistence-claims-audit.md#pinned-dependencies)). Raising the floor drops support for building with Go 1.25. |
+| Strong database passwords for any shared deployment: `POSTGRES_PASSWORD` and `ZENTRI_APP_DB_PASSWORD` in `deploy/.env` | Running the Compose stack anywhere another person can reach it | Open. The Compose defaults are for local development only. |
 
 ## Placeholders
 
