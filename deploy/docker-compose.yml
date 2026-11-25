@@ -16,6 +16,9 @@
 #   docker compose -f deploy/docker-compose.yml logs server
 #
 # Optional local models: docker compose -f deploy/docker-compose.yml --profile ollama up
+# then set ZENTRI_EMBEDDER=ollama and ZENTRI_EMBED_BASE_URL=http://ollama:11434
+# in deploy/.env and pull the model once:
+#   docker compose -f deploy/docker-compose.yml exec ollama ollama pull nomic-embed-text
 
 name: zentri
 
@@ -77,6 +80,18 @@ services:
       ZENTRI_DATABASE_URL: postgres://zentri_coordinator:${ZENTRI_APP_DB_PASSWORD:-zentri-app-dev-only}@postgres:5432/${POSTGRES_DB:-zentri}?sslmode=disable
       # Set to export traces, e.g. http://otel-collector:4318
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      # Intent pipeline models (ADR-0006). The defaults run offline: the hash
+      # embedder and the heuristic extractor. See deploy/.env.example.
+      ZENTRI_EMBEDDER: ${ZENTRI_EMBEDDER:-hash}
+      ZENTRI_EMBED_BASE_URL: ${ZENTRI_EMBED_BASE_URL:-}
+      ZENTRI_EMBED_MODEL: ${ZENTRI_EMBED_MODEL:-}
+      ZENTRI_EMBED_API_KEY_FILE: ${ZENTRI_EMBED_API_KEY_FILE:-}
+      ZENTRI_LLM_BASE_URL: ${ZENTRI_LLM_BASE_URL:-}
+      ZENTRI_LLM_MODEL: ${ZENTRI_LLM_MODEL:-}
+      ZENTRI_LLM_API_KEY_FILE: ${ZENTRI_LLM_API_KEY_FILE:-}
+      ZENTRI_LLM_RESPONSE_FORMAT: ${ZENTRI_LLM_RESPONSE_FORMAT:-}
+      ZENTRI_MODEL_TIMEOUT: ${ZENTRI_MODEL_TIMEOUT:-}
+      ZENTRI_DATA_KEY_FILE: ${ZENTRI_DATA_KEY_FILE:-}
     ports:
       - "127.0.0.1:${ZENTRI_PORT:-8080}:8080"
     user: nonroot
