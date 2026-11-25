@@ -14,6 +14,9 @@ import (
 // reembedBatch is how many texts one embedder call carries.
 const reembedBatch = 32
 
+// downAfter is how many single-text failures, with no success, end a pass.
+const downAfter = 3
+
 // ReembedStats count one pass.
 type ReembedStats struct {
 	Embedded int `json:"embedded"`
@@ -64,11 +67,24 @@ func (s *Service) Reembed(ctx context.Context, all bool) (ReembedStats, error) {
 		if err != nil {
 			// Retry one by one so a single poison text only skips itself.
 			vecs = make([]*string, len(batch))
+			ok, failed := false, 0
+			var last error
 			for i, t := range texts {
-				if v, err := s.embed(ctx, t); err == nil {
-					vecs[i] = &v
-				} else if ctx.Err() != nil {
+				v, err := s.embed(ctx, t)
+				switch {
+				case err == nil:
+					vecs[i], ok = &v, true
+				case ctx.Err() != nil:
 					return st, ctx.Err()
+				default:
+					last, failed = err, failed+1
+				}
+				if !ok && failed == downAfter {
+					// The first texts all failed alone too, so the embedder
+					// is down rather than one text being bad. Stop; the next
+					// pass starts over.
+					st.Failed += len(batch)
+					return st, fmt.Errorf("intents: reembed: embedder is failing: %w", last)
 				}
 			}
 		}

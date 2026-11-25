@@ -1,0 +1,176 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"zentri.dev/zentri/server/internal/intents"
+	"zentri.dev/zentri/server/internal/modelclient"
+)
+
+// Environment variables for the intent pipeline's models (ADR-0006).
+const (
+	envEmbedder      = "ZENTRI_EMBEDDER"
+	envEmbedBaseURL  = "ZENTRI_EMBED_BASE_URL"
+	envEmbedModel    = "ZENTRI_EMBED_MODEL"
+	envEmbedKeyFile  = "ZENTRI_EMBED_API_KEY_FILE" //nolint:gosec // A variable name, not a credential.
+	envLLMBaseURL    = "ZENTRI_LLM_BASE_URL"
+	envLLMModel      = "ZENTRI_LLM_MODEL"
+	envLLMKeyFile    = "ZENTRI_LLM_API_KEY_FILE" //nolint:gosec // A variable name, not a credential.
+	envLLMFormat     = "ZENTRI_LLM_RESPONSE_FORMAT"
+	envDataKeyFile   = "ZENTRI_DATA_KEY_FILE"
+	envModelTimeout  = "ZENTRI_MODEL_TIMEOUT"
+	modelEnvHelpText = `  ZENTRI_EMBEDDER                    hash (default, offline), ollama, or openai
+  ZENTRI_EMBED_BASE_URL              Embedder URL: Ollama's root, or an OpenAI-compatible URL ending in /v1
+  ZENTRI_EMBED_MODEL                 Embedding model (ollama default nomic-embed-text; required for openai)
+  ZENTRI_EMBED_API_KEY_FILE          File holding the embedder's API key (openai, optional)
+  ZENTRI_LLM_BASE_URL                OpenAI-compatible URL ending in /v1. Turns on the LLM extractor.
+  ZENTRI_LLM_MODEL                   Chat model for the LLM extractor (required with ZENTRI_LLM_BASE_URL)
+  ZENTRI_LLM_API_KEY_FILE            File holding the LLM's API key (optional)
+  ZENTRI_LLM_RESPONSE_FORMAT         json_schema (default) or json_object
+  ZENTRI_DATA_KEY_FILE               32-byte key that encrypts raw prompts. Without it, raw prompts are not kept.
+  ZENTRI_MODEL_TIMEOUT               Per-call model timeout (default 5s)`
+)
+
+// llmAdapter turns the model client's extraction into the pipeline's.
+type llmAdapter struct{ *modelclient.LLM }
+
+func (a llmAdapter) Extract(ctx context.Context, prompt string) (intents.LLMOutput, error) {
+	e, err := a.LLM.Extract(ctx, prompt)
+	if err != nil {
+		return intents.LLMOutput{}, err
+	}
+	return intents.LLMOutput{NormalizedText: e.NormalizedText, TouchedAreas: e.TouchedAreas, TicketRef: e.TicketRef}, nil
+}
+
+// modelsFromEnv builds the pipeline's models. withSealer loads the raw-prompt
+// key, which only the commands that write intents need.
+func modelsFromEnv(getenv func(string) string, withSealer bool) (intents.Config, error) {
+	var cfg intents.Config
+	if v := getenv(envModelTimeout); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d <= 0 || d > time.Minute {
+			return cfg, fmt.Errorf("%s must be a duration between 0 and 1m", envModelTimeout)
+		}
+		cfg.Timeout = d
+	}
+	timeout := cfg.Timeout
+	if timeout == 0 {
+		timeout = intents.DefaultTimeout
+	}
+
+	emb, err := embedderFromEnv(getenv, timeout)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.Embedder = emb
+
+	if base := getenv(envLLMBaseURL); base != "" {
+		key, err := secretFrom(getenv(envLLMKeyFile))
+		if err != nil {
+			return cfg, err
+		}
+		llm, err := modelclient.NewLLM(modelclient.LLMConfig{
+			BaseURL: base, Model: getenv(envLLMModel), APIKey: key,
+			ResponseFormat: getenv(envLLMFormat), Timeout: timeout,
+		})
+		if err != nil {
+			return cfg, err
+		}
+		cfg.LLM = llmAdapter{llm}
+	} else if getenv(envLLMModel) != "" {
+		return cfg, fmt.Errorf("%s is set without %s", envLLMModel, envLLMBaseURL)
+	}
+
+	if path := getenv(envDataKeyFile); path != "" && withSealer {
+		s, err := intents.LoadSealer(path)
+		if err != nil {
+			return cfg, err
+		}
+		cfg.Sealer = s
+	}
+	return cfg, nil
+}
+
+func embedderFromEnv(getenv func(string) string, timeout time.Duration) (intents.Embedder, error) {
+	switch kind := strings.ToLower(getenv(envEmbedder)); kind {
+	case "", "hash":
+		if getenv(envEmbedBaseURL) != "" {
+			return nil, fmt.Errorf("%s is set but %s is hash; set %s=ollama or openai", envEmbedBaseURL, envEmbedder, envEmbedder)
+		}
+		return intents.NewHash(), nil
+	case "ollama":
+		return modelclient.NewOllama(modelclient.OllamaConfig{
+			BaseURL: getenv(envEmbedBaseURL), Model: getenv(envEmbedModel), Timeout: timeout,
+		})
+	case "openai":
+		key, err := secretFrom(getenv(envEmbedKeyFile))
+		if err != nil {
+			return nil, err
+		}
+		return modelclient.NewOpenAIEmbedder(modelclient.OpenAIConfig{
+			BaseURL: getenv(envEmbedBaseURL), Model: getenv(envEmbedModel), APIKey: key, Timeout: timeout,
+		})
+	default:
+		return nil, fmt.Errorf("%s must be hash, ollama, or openai, not %q", envEmbedder, kind)
+	}
+}
+
+func secretFrom(path string) (modelclient.Secret, error) {
+	if path == "" {
+		return modelclient.Secret{}, nil
+	}
+	return modelclient.ReadSecretFile(path)
+}
+
+// errEmbedderConfig is a start-up check that no retry can fix.
+var errEmbedderConfig = errors.New("embedder configuration")
+
+// checkEmbedder embeds one probe text at start-up. A vector of the wrong
+// size is a configuration error. An unreachable embedder only warns: the
+// pipeline runs degraded, and the re-embed job fills in vectors later.
+func checkEmbedder(ctx context.Context, emb intents.Embedder, timeout time.Duration, log *slog.Logger) error {
+	if timeout <= 0 {
+		timeout = intents.DefaultTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	vs, err := emb.Embed(ctx, []string{"zentri start-up dimension check"})
+	switch {
+	case errors.Is(err, modelclient.ErrDimensions):
+		return fmt.Errorf("%w: %s: %w", errEmbedderConfig, emb.Model(), err)
+	case err != nil:
+		log.Warn("embedder unreachable at start-up; intents run degraded until it answers",
+			"embedding_model", emb.Model(), "reason", probeReason(err))
+		return nil
+	case len(vs) != 1 || len(vs[0]) != intents.Dimensions:
+		got := 0
+		if len(vs) == 1 {
+			got = len(vs[0])
+		}
+		return fmt.Errorf("%w: %s returned %d dimensions, want %d", errEmbedderConfig, emb.Model(), got, intents.Dimensions)
+	}
+	log.Info("embedder ready", "embedding_model", emb.Model(), "dimensions", intents.Dimensions)
+	return nil
+}
+
+// probeReason names a probe failure without echoing the server's body.
+func probeReason(err error) string {
+	var se *modelclient.StatusError
+	switch {
+	case errors.As(err, &se):
+		return fmt.Sprintf("http_%d", se.Code)
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, modelclient.ErrRedirect):
+		return "redirect"
+	default:
+		return "unreachable"
+	}
+}

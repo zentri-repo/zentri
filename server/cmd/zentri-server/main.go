@@ -24,6 +24,7 @@ import (
 	"zentri.dev/zentri/server/internal/auth"
 	"zentri.dev/zentri/server/internal/claims"
 	"zentri.dev/zentri/server/internal/clock"
+	"zentri.dev/zentri/server/internal/intents"
 	"zentri.dev/zentri/server/internal/notices"
 	"zentri.dev/zentri/server/internal/projects"
 	"zentri.dev/zentri/server/internal/sessions"
@@ -80,7 +81,7 @@ func newRootCmd(stdout io.Writer) *cobra.Command {
 		SilenceErrors: true,
 	}
 	root.CompletionOptions.DisableDefaultCmd = true
-	root.AddCommand(newServeCmd(stdout), newMigrateCmd(stdout), newAuditCmd(), newVersionCmd())
+	root.AddCommand(newServeCmd(stdout), newMigrateCmd(stdout), newAuditCmd(), newIntentsCmd(stdout), newVersionCmd())
 	return root
 }
 
@@ -97,9 +98,10 @@ func newVersionCmd() *cobra.Command {
 
 func newServeCmd(stdout io.Writer) *cobra.Command {
 	var (
-		addr          string
-		noMigrate     bool
-		sweepInterval time.Duration
+		addr            string
+		noMigrate       bool
+		sweepInterval   time.Duration
+		reembedInterval time.Duration
 	)
 	cmd := &cobra.Command{
 		Use:   "serve",
@@ -111,24 +113,27 @@ Environment:
   ZENTRI_MIGRATE_DATABASE_URL        Postgres URL of the schema owner, for migrations (default ZENTRI_DATABASE_URL)
   ZENTRI_ADDR                        Listen address (default :8080)
   ZENTRI_BOOTSTRAP_ADMIN_TOKEN_FILE  File holding the first admin token. Without it, the token is generated and printed once.
-  OTEL_EXPORTER_OTLP_ENDPOINT        Turns on OpenTelemetry trace export`,
+  OTEL_EXPORTER_OTLP_ENDPOINT        Turns on OpenTelemetry trace export
+` + modelEnvHelpText,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return serve(cmd.Context(), stdout, serveConfig{
-				addr: addr, noMigrate: noMigrate, sweepInterval: sweepInterval,
+				addr: addr, noMigrate: noMigrate, sweepInterval: sweepInterval, reembedInterval: reembedInterval,
 			})
 		},
 	}
 	cmd.Flags().StringVar(&addr, "addr", envOr(envAddr, ":8080"), "listen address (env "+envAddr+")")
 	cmd.Flags().BoolVar(&noMigrate, "no-migrate", false, "skip applying migrations at start")
 	cmd.Flags().DurationVar(&sweepInterval, "sweep-interval", time.Minute, "how often to abandon stale sessions and expire claims")
+	cmd.Flags().DurationVar(&reembedInterval, "reembed-interval", time.Minute, "how often to embed intents stored while the embedder was down")
 	return cmd
 }
 
 type serveConfig struct {
-	addr          string
-	noMigrate     bool
-	sweepInterval time.Duration
+	addr            string
+	noMigrate       bool
+	sweepInterval   time.Duration
+	reembedInterval time.Duration
 }
 
 func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
@@ -137,8 +142,12 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 	if err != nil {
 		return err
 	}
-	if cfg.sweepInterval <= 0 {
-		return errors.New("--sweep-interval must be positive")
+	if cfg.sweepInterval <= 0 || cfg.reembedInterval <= 0 {
+		return errors.New("--sweep-interval and --reembed-interval must be positive")
+	}
+	models, err := modelsFromEnv(os.Getenv, true)
+	if err != nil {
+		return err
 	}
 	if !cfg.noMigrate {
 		if err := store.Migrate(ctx, migrateURL(dsn), log); err != nil {
@@ -166,6 +175,13 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 	authSvc := auth.NewService(pool, clk, log)
 	claimSvc := claims.NewService(pool, clk, metrics)
 	sessionSvc := sessions.NewService(pool, clk, claimSvc, metrics, log)
+	if err := checkEmbedder(ctx, models.Embedder, models.Timeout, log); err != nil {
+		return err
+	}
+	if models.Sealer == nil {
+		log.Info("raw prompts are not stored", "reason", envDataKeyFile+" is unset")
+	}
+	intentSvc := intents.NewService(pool, clk, models, metrics, log)
 
 	if _, err := authSvc.Bootstrap(ctx, os.Getenv(envAdminToken), stdout); err != nil {
 		return err
@@ -180,6 +196,7 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 			Sessions: sessionSvc,
 			Claims:   claimSvc,
 			Notices:  notices.NewService(pool, clk),
+			Intents:  intentSvc,
 			Metrics:  metrics,
 			Tracing:  tracing,
 			Log:      log,
@@ -195,6 +212,7 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 	sweepCtx, stopSweep := context.WithCancel(ctx)
 	defer stopSweep()
 	go sessionSvc.Run(sweepCtx, cfg.sweepInterval)
+	go intentSvc.Run(sweepCtx, cfg.reembedInterval)
 
 	go func() {
 		<-ctx.Done()
@@ -203,7 +221,8 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 		defer cancel()
 		_ = srv.Shutdown(shutdown)
 	}()
-	log.Info("listening", "addr", cfg.addr, "version", version.Version, "tracing", tracing.Enabled())
+	log.Info("listening", "addr", cfg.addr, "version", version.Version, "tracing", tracing.Enabled(),
+		"embedding_model", intentSvc.EmbeddingModel(), "llm", models.LLM != nil)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
