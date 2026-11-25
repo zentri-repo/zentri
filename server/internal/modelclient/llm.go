@@ -65,7 +65,11 @@ type LLMConfig struct {
 	// ResponseFormat is "json_schema" (the default, strict) or
 	// "json_object" for servers without structured outputs.
 	ResponseFormat string
-	Timeout        time.Duration // per call, default 5s
+	// ReasoningEffort is sent as reasoning_effort when set. "none" turns
+	// thinking off on local reasoning models such as qwen3.
+	ReasoningEffort string
+	Timeout         time.Duration // per call, default 5s
+	Cache           Cache         // optional, for calibration
 }
 
 // Extraction is the model's reading of a task prompt.
@@ -78,9 +82,10 @@ type Extraction struct {
 // LLM extracts an intent through an OpenAI-compatible /chat/completions
 // endpoint.
 type LLM struct {
-	endpoint       endpoint
-	model          string
-	responseFormat object
+	endpoint        endpoint
+	model           string
+	responseFormat  string // "json_schema" or "json_object"
+	reasoningEffort string
 }
 
 // NewLLM returns a chat extractor.
@@ -88,20 +93,31 @@ func NewLLM(cfg LLMConfig) (*LLM, error) {
 	if cfg.Model == "" {
 		return nil, errors.New("modelclient: LLM model is required")
 	}
-	var format object
-	switch cfg.ResponseFormat {
-	case "", "json_schema":
-		format = jsonSchemaFormat
-	case "json_object":
-		format = jsonObjectFormat
+	format := cfg.ResponseFormat
+	switch format {
+	case "":
+		format = "json_schema"
+	case "json_schema", "json_object":
 	default:
 		return nil, fmt.Errorf("modelclient: ResponseFormat %q is not json_schema or json_object", cfg.ResponseFormat)
 	}
-	ep, err := newEndpoint(cfg.BaseURL, "/chat/completions", cfg.APIKey, cfg.Timeout, chatResponseLimit)
+	if len(cfg.ReasoningEffort) > 16 {
+		return nil, errors.New("modelclient: ReasoningEffort is too long")
+	}
+	ep, err := newEndpoint(cfg.BaseURL, "/chat/completions", cfg.APIKey, cfg.Timeout, chatResponseLimit, cfg.Cache)
 	if err != nil {
 		return nil, err
 	}
-	return &LLM{endpoint: ep, model: cfg.Model, responseFormat: format}, nil
+	return &LLM{endpoint: ep, model: cfg.Model, responseFormat: format, reasoningEffort: cfg.ReasoningEffort}, nil
+}
+
+// format picks the strict schema, or json_object when the server has no
+// structured outputs.
+func (l *LLM) format(schema object) object {
+	if l.responseFormat == "json_object" {
+		return jsonObjectFormat
+	}
+	return schema
 }
 
 // Model returns "openai/<model>".
@@ -118,6 +134,7 @@ type chatRequest struct {
 	Temperature         float64       `json:"temperature"`
 	MaxCompletionTokens int           `json:"max_completion_tokens"`
 	ResponseFormat      object        `json:"response_format"`
+	ReasoningEffort     string        `json:"reasoning_effort,omitempty"`
 }
 
 // Extract asks the model to read prompt. Any output outside the schema is an
@@ -132,7 +149,8 @@ func (l *LLM) Extract(ctx context.Context, prompt string) (Extraction, error) {
 		},
 		Temperature:         0,
 		MaxCompletionTokens: maxCompletionTokens,
-		ResponseFormat:      l.responseFormat,
+		ResponseFormat:      l.format(jsonSchemaFormat),
+		ReasoningEffort:     l.reasoningEffort,
 	})
 	if err != nil {
 		return Extraction{}, err
@@ -186,7 +204,7 @@ func parseExtraction(content string) (Extraction, error) {
 	if len(content) > maxContentBytes {
 		return Extraction{}, fmt.Errorf("%w: content is %d bytes, limit %d", ErrSchema, len(content), maxContentBytes)
 	}
-	fields, err := decodeObject(content)
+	fields, err := decodeObject(content, extractionKeys)
 	if err != nil {
 		return Extraction{}, err
 	}
@@ -222,22 +240,22 @@ func parseExtraction(content string) (Extraction, error) {
 
 var extractionKeys = map[string]bool{"normalized_text": true, "touched_areas": true, "ticket_ref": true}
 
-// decodeObject reads exactly one JSON object holding exactly the extraction
+// decodeObject reads exactly one JSON object holding exactly the given
 // keys. Keys match case-sensitively, and a repeated key is an error, so an
 // injected key cannot hide behind encoding/json's lenient matching.
-func decodeObject(content string) (map[string]any, error) {
+func decodeObject(content string, keys map[string]bool) (map[string]any, error) {
 	dec := json.NewDecoder(strings.NewReader(content))
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
 		return nil, fmt.Errorf("%w: content is not a JSON object", ErrSchema)
 	}
-	fields := make(map[string]any, len(extractionKeys))
+	fields := make(map[string]any, len(keys))
 	for dec.More() {
 		tok, err := dec.Token()
 		if err != nil {
 			return nil, fmt.Errorf("%w: %v", ErrSchema, err)
 		}
 		key, _ := tok.(string)
-		if !extractionKeys[key] {
+		if !keys[key] {
 			return nil, fmt.Errorf("%w: unexpected key %.40q", ErrSchema, key)
 		}
 		if _, dup := fields[key]; dup {
@@ -255,8 +273,8 @@ func decodeObject(content string) (map[string]any, error) {
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("%w: trailing data after the object", ErrSchema)
 	}
-	if len(fields) != len(extractionKeys) {
-		return nil, fmt.Errorf("%w: want keys normalized_text, touched_areas, and ticket_ref", ErrSchema)
+	if len(fields) != len(keys) {
+		return nil, fmt.Errorf("%w: want %d keys, got %d", ErrSchema, len(keys), len(fields))
 	}
 	return fields, nil
 }

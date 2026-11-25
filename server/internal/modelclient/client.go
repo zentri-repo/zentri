@@ -5,6 +5,8 @@ package modelclient
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -63,16 +65,24 @@ func noProxyTransport() *http.Transport {
 	return t
 }
 
-// endpoint is one model API URL with its key, per-call timeout, and
-// response body cap.
+// Cache keeps successful response bodies by request, so a calibration rerun
+// skips model calls it already made. The coordinator never sets one.
+type Cache interface {
+	Get(key string) ([]byte, bool)
+	Put(key string, body []byte)
+}
+
+// endpoint is one model API URL with its key, per-call timeout, response
+// body cap, and optional cache.
 type endpoint struct {
 	url     string
 	key     Secret
 	timeout time.Duration
 	limit   int64
+	cache   Cache
 }
 
-func newEndpoint(baseURL, path string, key Secret, timeout time.Duration, limit int64) (endpoint, error) {
+func newEndpoint(baseURL, path string, key Secret, timeout time.Duration, limit int64, cache Cache) (endpoint, error) {
 	base, err := parseBaseURL(baseURL)
 	if err != nil {
 		return endpoint{}, err
@@ -80,7 +90,7 @@ func newEndpoint(baseURL, path string, key Secret, timeout time.Duration, limit 
 	if timeout <= 0 {
 		timeout = defaultTimeout
 	}
-	return endpoint{url: base + path, key: key, timeout: timeout, limit: limit}, nil
+	return endpoint{url: base + path, key: key, timeout: timeout, limit: limit, cache: cache}, nil
 }
 
 // parseBaseURL never puts the URL in its errors, because a rejected URL may
@@ -108,6 +118,14 @@ func (e endpoint) post(ctx context.Context, body any) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("modelclient: encode request: %w", err)
 	}
+	var key string
+	if e.cache != nil {
+		sum := sha256.Sum256(append([]byte(e.url+"\n"), payload...))
+		key = hex.EncodeToString(sum[:])
+		if data, ok := e.cache.Get(key); ok {
+			return data, nil
+		}
+	}
 	ctx, cancel := context.WithTimeout(ctx, e.timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, e.url, bytes.NewReader(payload))
@@ -132,6 +150,9 @@ func (e endpoint) post(ctx context.Context, body any) ([]byte, error) {
 	}
 	if int64(len(data)) > e.limit {
 		return nil, fmt.Errorf("%w: limit is %d bytes", ErrResponseTooLarge, e.limit)
+	}
+	if e.cache != nil {
+		e.cache.Put(key, data)
 	}
 	return data, nil
 }

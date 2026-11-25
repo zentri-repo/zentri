@@ -180,6 +180,9 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 	}
 	if models.Sealer == nil {
 		log.Info("raw prompts are not stored", "reason", envDataKeyFile+" is unset")
+		if models.Judge != nil {
+			log.Warn("the LLM judge is off", "reason", "it reads raw prompts, and "+envDataKeyFile+" is unset")
+		}
 	}
 	intentSvc := intents.NewService(pool, clk, models, metrics, log)
 

@@ -4,9 +4,12 @@ package intents
 
 import (
 	"context"
+	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"zentri.dev/zentri/server/internal/domain"
 )
@@ -82,5 +85,195 @@ func TestLoadPairsRejectsBadRows(t *testing.T) {
 		if _, err := LoadPairs(strings.NewReader(line)); err == nil {
 			t.Errorf("accepted %s", line)
 		}
+	}
+}
+
+func TestRetrievalRanksOwnExistingTask(t *testing.T) {
+	dup := func(id, existing string, label domain.IntentClass, old, in []float32) scored {
+		p := Pair{ID: id, Label: label}
+		p.Existing.Prompt = existing
+		return scored{pair: p, vecs: [2][]float32{old, in}}
+	}
+	ps := []scored{
+		// Its own task is closest: rank 1.
+		dup("a", "ea", domain.ClassActiveDuplicate, []float32{1, 0, 0}, []float32{1, 0.1, 0}),
+		// Two other stored tasks are closer than its own: rank 3.
+		dup("b", "eb", domain.ClassAlreadyDone, []float32{0, 0, 1}, []float32{0.9, 1, 0.2}),
+		// Not a duplicate, so not counted, but its task is in the store.
+		dup("c", "ec", domain.ClassNew, []float32{0, 1, 0}, []float32{0, 1, 0}),
+	}
+	for i := range ps {
+		ps[i].rank = rankOf(ps, i)
+	}
+	if got, want := retrievalOf(ps), (Retrieval{Pairs: 2, Top1: 1, Top3: 2, Top5: 2}); got != want {
+		t.Fatalf("retrieval = %+v, want %+v", got, want)
+	}
+	// A pair that shares a ticket reaches the judge through it, so it is
+	// left out.
+	ps[1].signals.SameTicket = true
+	if got, want := retrievalOf(ps), (Retrieval{Pairs: 1, Top1: 1, Top3: 1, Top5: 1}); got != want {
+		t.Fatalf("retrieval = %+v, want %+v", got, want)
+	}
+}
+
+// vecEmbedder embeds each text as the vector it was given.
+type vecEmbedder map[string][]float32
+
+func (vecEmbedder) Model() string { return "vec-test" }
+
+func (e vecEmbedder) Embed(_ context.Context, texts []string) ([][]float32, error) {
+	out := make([][]float32, len(texts))
+	for i, t := range texts {
+		v, ok := e[t]
+		if !ok {
+			return nil, errors.New("no vector for " + t)
+		}
+		out[i] = v
+	}
+	return out, nil
+}
+
+// tableJudge answers from a table keyed by incoming and existing text, and
+// fails on a missing pair.
+type tableJudge struct {
+	answers map[[2]string]Relation
+	calls   [][2]string
+}
+
+func (*tableJudge) Model() string { return "table-judge" }
+
+func (j *tableJudge) Compare(_ context.Context, incoming, existing string) (Relation, error) {
+	j.calls = append(j.calls, [2]string{incoming, existing})
+	if r, ok := j.answers[[2]string{incoming, existing}]; ok {
+		return r, nil
+	}
+	return RelationNone, errors.New("judge down")
+}
+
+// With JudgeTop set, a check weighs the closest stored tasks of the whole
+// set, so a false same against another pair's task counts against the
+// pair, and the judge stops at its first failure as the coordinator does.
+func TestJudgeTopScoresWholeChecks(t *testing.T) {
+	pair := func(id string, label domain.IntentClass, existing, incoming string) Pair {
+		p := Pair{ID: id, Kind: "k", Label: label}
+		p.Existing.Prompt, p.Existing.Status, p.Incoming.Prompt = existing, domain.IntentActive, incoming
+		return p
+	}
+	pairs := []Pair{
+		pair("a", domain.ClassNew, "ea", "ia"),
+		pair("b", domain.ClassActiveDuplicate, "eb", "ib"),
+	}
+	// ia is closer to eb (0.8) than to its own ea (0.6). ib is 0.6 from eb
+	// and orthogonal to ea, below any judge floor.
+	emb := vecEmbedder{"ea": {1, 0, 0}, "ia": {0.6, 0.8, 0}, "eb": {0, 1, 0}, "ib": {0, 0.6, 0.8}}
+	score := func(top int, answers map[[2]string]Relation) ([]scored, ScoreStats, *tableJudge) {
+		t.Helper()
+		j := &tableJudge{answers: answers}
+		ps, st, err := ScoreWith(context.Background(), pairs, emb, ScoreOptions{Text: TextRaw, Judge: j, JudgeFloor: 0.3, JudgeTop: top})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ps, st, j
+	}
+	// A same holds only when the swapped reading agrees.
+	all := map[[2]string]Relation{
+		{"ia", "eb"}: RelationSame, {"eb", "ia"}: RelationSame,
+		{"ia", "ea"}: RelationDifferent,
+		{"ib", "eb"}: RelationSame, {"eb", "ib"}: RelationSame,
+	}
+
+	ps, st, j := score(0, all)
+	if r := Evaluate(ps, DefaultSemantic); r.Accuracy != 1 || st.Judged != 3 || len(j.calls) != 3 {
+		t.Fatalf("pairwise: %+v, %+v, calls %v; want both right from three calls", r.Misses, st, j.calls)
+	}
+
+	ps, st, j = score(3, all)
+	r := Evaluate(ps, DefaultSemantic)
+	if want := []string{"a k: want new, got active_duplicate from b"}; !slices.Equal(r.Misses, want) || st.Judged != 5 {
+		t.Fatalf("per check: misses %v, %+v; want %v from five calls", r.Misses, st, want)
+	}
+	if want := [][2]string{{"ia", "eb"}, {"eb", "ia"}, {"ia", "ea"}, {"ib", "eb"}, {"eb", "ib"}}; !slices.Equal(j.calls, want) {
+		t.Fatalf("calls %v, want closest first, each same asked again swapped, %v", j.calls, want)
+	}
+
+	// The swapped reading of a against b says overlap, and that stands.
+	all[[2]string{"eb", "ia"}] = RelationOverlap
+	ps, _, _ = score(3, all)
+	if r := Evaluate(ps, DefaultSemantic); !slices.Equal(r.Misses, []string{"a k: want new, got partial_overlap from b"}) {
+		t.Fatalf("swapped overlap: misses %v", r.Misses)
+	}
+
+	// The judge fails on eb, so the check keeps the thresholds for ea too.
+	ps, st, j = score(3, map[[2]string]Relation{{"ia", "ea"}: RelationSame, {"ib", "eb"}: RelationSame, {"eb", "ib"}: RelationSame})
+	if got := ps[0].class(DefaultSemantic); got != domain.ClassNew || ps[0].rel != RelationNone || st.CheckFailures != 1 || st.JudgeFailures != 1 || len(j.calls) != 3 {
+		t.Fatalf("after a failure: %s, rel %q, %+v, calls %v", got, ps[0].rel, st, j.calls)
+	}
+
+	// With the top 1, ia's own task ranks second and goes unjudged.
+	all[[2]string{"eb", "ia"}] = RelationSame
+	ps, _, _ = score(1, all)
+	if ps[0].rel != RelationNone || len(ps[0].others) != 1 || ps[1].rel != RelationSame {
+		t.Fatalf("top 1: %+v", ps)
+	}
+}
+
+// blockingJudge answers same, except on block, where it waits for its
+// context to end.
+type blockingJudge struct {
+	block [2]string
+	calls int
+	err   error
+}
+
+func (*blockingJudge) Model() string { return "blocking-judge" }
+
+func (j *blockingJudge) Compare(ctx context.Context, incoming, existing string) (Relation, error) {
+	j.calls++
+	if [2]string{incoming, existing} != j.block {
+		return RelationSame, nil
+	}
+	select {
+	case <-ctx.Done():
+		j.err = ctx.Err()
+	case <-time.After(5 * time.Second):
+		j.err = errors.New("no step budget")
+	}
+	return RelationNone, j.err
+}
+
+// Calibration asks the judge only what a check would: inside the band, with
+// a vector, and within the step budget.
+func TestScoringKeepsTheLimitsOfACheck(t *testing.T) {
+	pair := func(id, existing, incoming string) Pair {
+		p := Pair{ID: id, Kind: "k", Label: domain.ClassNew}
+		p.Existing.Prompt, p.Existing.Status, p.Incoming.Prompt = existing, domain.IntentActive, incoming
+		return p
+	}
+	pairs := []Pair{pair("a", "ea", "ia"), pair("b", "eb", "ib"), pair("c", "ec", "ic")}
+	// ia is 0.8 from ea and 0.6 from eb. ib is 0.96 from eb. ic has no
+	// vector.
+	emb := vecEmbedder{"ea": {1, 0, 0}, "ia": {0.8, 0.6, 0}, "eb": {0, 1, 0}, "ib": {0, 0.96, 0.28}, "ec": {0, 0, 1}}
+	j := &blockingJudge{block: [2]string{"ia", "eb"}}
+	start := time.Now()
+	ps, st, err := ScoreWith(context.Background(), pairs, emb, ScoreOptions{
+		Text: TextRaw, Judge: j, JudgeFloor: 0.4, JudgeCeiling: 0.95, JudgeTop: 3, Timeout: 50 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// a: same from ea twice, then eb blocks until the budget of three
+	// timeouts ends. b: eb is above the ceiling and ea below the floor. c:
+	// no vector, so no candidates.
+	if j.calls != 3 || !errors.Is(j.err, context.DeadlineExceeded) || st.CheckFailures != 1 || time.Since(start) < 150*time.Millisecond {
+		t.Fatalf("budget: %d calls, err %v, %+v after %v", j.calls, j.err, st, time.Since(start))
+	}
+	if ps[0].rel != RelationSame || ps[1].rel != RelationNone || len(ps[1].others) != 2 {
+		t.Fatalf("band: a %q, b %q with %d others", ps[0].rel, ps[1].rel, len(ps[1].others))
+	}
+	if st.EmbedFailures != 1 || ps[2].signals.Cosine != nil || len(ps[2].others) != 0 || ps[2].class(DefaultSemantic) != domain.ClassNew {
+		t.Fatalf("no vector: %+v, %+v", st, ps[2])
+	}
+	if _, _, err := ScoreWith(context.Background(), pairs, vecEmbedder{}, ScoreOptions{}); err == nil {
+		t.Fatal("an embedder that never answers scored a set")
 	}
 }

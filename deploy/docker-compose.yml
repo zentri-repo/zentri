@@ -19,6 +19,8 @@
 # then set ZENTRI_EMBEDDER=ollama and ZENTRI_EMBED_BASE_URL=http://ollama:11434
 # in deploy/.env and pull the model once:
 #   docker compose -f deploy/docker-compose.yml exec ollama ollama pull nomic-embed-text
+# deploy/.env.example has the setup with the LLM judge, which catches
+# reworded duplicates (ADR-0006).
 
 name: zentri
 
@@ -90,6 +92,8 @@ services:
       ZENTRI_LLM_MODEL: ${ZENTRI_LLM_MODEL:-}
       ZENTRI_LLM_API_KEY_FILE: ${ZENTRI_LLM_API_KEY_FILE:-}
       ZENTRI_LLM_RESPONSE_FORMAT: ${ZENTRI_LLM_RESPONSE_FORMAT:-}
+      ZENTRI_LLM_STEPS: ${ZENTRI_LLM_STEPS:-}
+      ZENTRI_LLM_REASONING_EFFORT: ${ZENTRI_LLM_REASONING_EFFORT:-}
       ZENTRI_MODEL_TIMEOUT: ${ZENTRI_MODEL_TIMEOUT:-}
       ZENTRI_DATA_KEY_FILE: ${ZENTRI_DATA_KEY_FILE:-}
     ports:

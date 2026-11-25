@@ -41,6 +41,7 @@ type OllamaConfig struct {
 	Model   string        // default "nomic-embed-text"
 	Prefix  *string       // nil: "clustering: " for nomic-embed-text models, else ""
 	Timeout time.Duration // per call, default 5s
+	Cache   Cache         // optional, for calibration
 }
 
 // Ollama embeds through Ollama's native /api/embed endpoint.
@@ -63,7 +64,7 @@ func NewOllama(cfg OllamaConfig) (*Ollama, error) {
 	case strings.HasPrefix(model, nomicModel):
 		prefix = "clustering: "
 	}
-	ep, err := newEndpoint(cfg.BaseURL, "/api/embed", Secret{}, cfg.Timeout, embedResponseLimit)
+	ep, err := newEndpoint(cfg.BaseURL, "/api/embed", Secret{}, cfg.Timeout, embedResponseLimit, cfg.Cache)
 	if err != nil {
 		return nil, err
 	}
@@ -73,10 +74,14 @@ func NewOllama(cfg OllamaConfig) (*Ollama, error) {
 // Model returns "ollama/<model>".
 func (o *Ollama) Model() string { return "ollama/" + o.model }
 
+// ollamaEmbedRequest always asks for Dimensions. Ollama truncates a larger
+// Matryoshka model (qwen3-embedding has 1024) and renormalizes, and a model
+// that is natively 768 answers as without the field.
 type ollamaEmbedRequest struct {
-	Model    string   `json:"model"`
-	Input    []string `json:"input"`
-	Truncate bool     `json:"truncate"`
+	Model      string   `json:"model"`
+	Input      []string `json:"input"`
+	Truncate   bool     `json:"truncate"`
+	Dimensions int      `json:"dimensions"`
 }
 
 // Embed implements Embedder.
@@ -88,7 +93,7 @@ func (o *Ollama) Embed(ctx context.Context, texts []string) ([][]float32, error)
 	for i, t := range texts {
 		input[i] = o.prefix + t
 	}
-	body, err := o.endpoint.post(ctx, ollamaEmbedRequest{Model: o.model, Input: input, Truncate: true})
+	body, err := o.endpoint.post(ctx, ollamaEmbedRequest{Model: o.model, Input: input, Truncate: true, Dimensions: Dimensions})
 	if err != nil {
 		return nil, err
 	}
@@ -110,6 +115,7 @@ type OpenAIConfig struct {
 	// text-embedding-3 models), "always", or "never".
 	SendDimensions string
 	Timeout        time.Duration // per call, default 5s
+	Cache          Cache         // optional, for calibration
 }
 
 // OpenAIEmbedder embeds through an OpenAI-compatible /embeddings endpoint.
@@ -136,7 +142,7 @@ func NewOpenAIEmbedder(cfg OpenAIConfig) (*OpenAIEmbedder, error) {
 	default:
 		return nil, fmt.Errorf("modelclient: SendDimensions %q is not auto, always, or never", cfg.SendDimensions)
 	}
-	ep, err := newEndpoint(cfg.BaseURL, "/embeddings", cfg.APIKey, cfg.Timeout, embedResponseLimit)
+	ep, err := newEndpoint(cfg.BaseURL, "/embeddings", cfg.APIKey, cfg.Timeout, embedResponseLimit, cfg.Cache)
 	if err != nil {
 		return nil, err
 	}

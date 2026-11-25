@@ -4,14 +4,20 @@
 # Scores intent classification on examples/intents/pairs.jsonl and prints
 # precision and recall for each class (ADR-0006).
 #
-# It always scores the offline hash embedder. It also scores Ollama's
-# nomic-embed-text when an Ollama server answers at OLLAMA_URL (default
-# http://127.0.0.1:11434, the Compose `ollama` profile). With
-# --ollama-container it starts a throwaway Ollama container on a random
-# 127.0.0.1 port with its own volume, pulls the model, scores, and removes
-# the container and the volume. That needs Docker and a network.
+# It always scores the offline hash embedder. It also scores an Ollama
+# embedder, ZENTRI_EMBED_MODEL or nomic-embed-text, when an Ollama server
+# answers at OLLAMA_URL (default http://127.0.0.1:11434, the Compose `ollama`
+# profile). With --ollama-container it starts a throwaway Ollama container
+# on a random 127.0.0.1 port with its own volume, pulls the models, scores,
+# and removes the container and the volume. That needs Docker and a network.
 #
-# Other arguments go to `zentri-server intents calibrate`, for example --json.
+# Other arguments go to `zentri-server intents calibrate`. For example:
+#   --heldout examples/intents/heldout/pairs.jsonl  also score the frozen test set
+#   --judge   ask the chat model in ZENTRI_LLM_MODEL (on the same Ollama unless
+#             ZENTRI_LLM_BASE_URL is set) about the closest stored tasks of
+#             each check, as the coordinator does
+#   --json    print the full report
+# ADR-0006 lists the commands behind its tables.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -41,9 +47,6 @@ trap cleanup EXIT
 
 go build -o "$bin/zentri-server" ./server/cmd/zentri-server
 
-echo "=== hash embedder (offline)"
-"$bin/zentri-server" intents calibrate --embedder hash ${args[@]+"${args[@]}"}
-
 url=${OLLAMA_URL:-http://127.0.0.1:11434}
 if $container; then
   name="zentri-calibrate-ollama-$$"
@@ -55,15 +58,28 @@ if $container; then
     curl -fsS "$url/api/version" >/dev/null 2>&1 && break
     sleep 1
   done
-  docker exec "$name" ollama pull nomic-embed-text >/dev/null
+  docker exec "$name" ollama pull "${ZENTRI_EMBED_MODEL:-nomic-embed-text}" >/dev/null
+  if [[ -n ${ZENTRI_LLM_MODEL:-} && -z ${ZENTRI_LLM_BASE_URL:-} ]]; then
+    docker exec "$name" ollama pull "$ZENTRI_LLM_MODEL" >/dev/null
+  fi
 fi
+
+# A chat model named without a URL is served by the same Ollama. The first
+# call loads a model, so model calls get 60 s unless ZENTRI_MODEL_TIMEOUT is
+# set. Latency and judge failures at the coordinator's 5 s default need it set.
+export ZENTRI_MODEL_TIMEOUT=${ZENTRI_MODEL_TIMEOUT:-60s}
+if [[ -n ${ZENTRI_LLM_MODEL:-} && -z ${ZENTRI_LLM_BASE_URL:-} ]]; then
+  export ZENTRI_LLM_BASE_URL=$url/v1
+fi
+
+echo "=== hash embedder"
+"$bin/zentri-server" intents calibrate --embedder hash ${args[@]+"${args[@]}"}
 
 if version=$(curl -fsS "$url/api/version" 2>/dev/null); then
   model=${ZENTRI_EMBED_MODEL:-nomic-embed-text}
   echo
   echo "=== ollama embedder: $model, server $version"
-  # The first call loads the model, so it gets a longer timeout.
-  ZENTRI_EMBED_BASE_URL=$url ZENTRI_EMBED_MODEL=$model ZENTRI_MODEL_TIMEOUT=60s \
+  ZENTRI_EMBED_BASE_URL=$url ZENTRI_EMBED_MODEL=$model \
     "$bin/zentri-server" intents calibrate --embedder ollama ${args[@]+"${args[@]}"}
 else
   echo

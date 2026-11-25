@@ -6,6 +6,7 @@ import (
 	"context"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 
 	"zentri.dev/zentri/server/internal/domain"
@@ -72,22 +73,25 @@ func TestAreaJaccard(t *testing.T) {
 func TestChoices(t *testing.T) {
 	r := func(rs ...domain.Resolution) []domain.Resolution { return rs }
 	for name, tc := range map[string]struct {
-		class                       domain.IntentClass
-		sameUser, requester, window bool
-		want                        []domain.Resolution
-		def                         domain.Resolution
+		class                               domain.IntentClass
+		sameUser, requester, window, judged bool
+		want                                []domain.Resolution
+		def                                 domain.Resolution
 	}{
-		"new":                      {domain.ClassNew, false, false, false, r(), ""},
-		"own duplicate":            {domain.ClassActiveDuplicate, true, false, false, r("merge", "queue", "run_anyway", "fork"), ""},
-		"own duplicate, window":    {domain.ClassActiveDuplicate, true, false, true, r("merge", "queue"), ""},
-		"other's duplicate":        {domain.ClassActiveDuplicate, false, false, false, r("join_as_watcher", "escalate"), "join_as_watcher"},
-		"done":                     {domain.ClassAlreadyDone, false, false, false, r("run_anyway", "escalate"), ""},
-		"done, requester":          {domain.ClassAlreadyDone, false, true, false, r("queue", "escalate"), ""},
-		"partial":                  {domain.ClassPartialOverlap, false, false, false, r("run_anyway", "queue"), "run_anyway"},
-		"partial, requester":       {domain.ClassPartialOverlap, false, true, false, r("queue"), "queue"},
-		"own duplicate, requester": {domain.ClassActiveDuplicate, true, true, false, r("merge", "queue"), ""},
+		"new":                      {domain.ClassNew, false, false, false, false, r(), ""},
+		"own duplicate":            {domain.ClassActiveDuplicate, true, false, false, false, r("merge", "queue", "run_anyway", "fork"), ""},
+		"own duplicate, window":    {domain.ClassActiveDuplicate, true, false, true, false, r("merge", "queue"), ""},
+		"other's duplicate":        {domain.ClassActiveDuplicate, false, false, false, false, r("join_as_watcher", "escalate"), "join_as_watcher"},
+		"done":                     {domain.ClassAlreadyDone, false, false, false, false, r("run_anyway", "escalate"), ""},
+		"done, requester":          {domain.ClassAlreadyDone, false, true, false, false, r("queue", "escalate"), ""},
+		"partial":                  {domain.ClassPartialOverlap, false, false, false, false, r("run_anyway", "queue"), "run_anyway"},
+		"partial, requester":       {domain.ClassPartialOverlap, false, true, false, false, r("queue"), "queue"},
+		"own duplicate, requester": {domain.ClassActiveDuplicate, true, true, false, false, r("merge", "queue"), ""},
+		"other's judged duplicate": {domain.ClassActiveDuplicate, false, false, false, true, r("join_as_watcher", "escalate", "run_anyway"), ""},
+		"judged, requester":        {domain.ClassActiveDuplicate, false, true, false, true, r("join_as_watcher", "escalate", "queue"), ""},
+		"own judged duplicate":     {domain.ClassActiveDuplicate, true, false, false, true, r("merge", "queue", "run_anyway", "fork"), ""},
 	} {
-		got, def := Choices(tc.class, tc.sameUser, tc.requester, tc.window)
+		got, def := Choices(tc.class, tc.sameUser, tc.requester, tc.window, tc.judged)
 		if !slices.Equal(got, tc.want) {
 			t.Errorf("%s: choices %v, want %v", name, got, tc.want)
 		}
@@ -108,17 +112,74 @@ func TestThresholdsValidate(t *testing.T) {
 	if err := DefaultHash.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	bad := []Thresholds{
-		{DuplicateCosine: 0.5, PartialCosine: 0.6, AreaJaccard: 0.5, DedupCosine: 0.9},
-		{DuplicateCosine: 1.1, PartialCosine: 0.6, AreaJaccard: 0.5, DedupCosine: 0.9},
-		{DuplicateCosine: 0.9, PartialCosine: 0, AreaJaccard: 0.5, DedupCosine: 0.9},
-		{DuplicateCosine: 0.9, PartialCosine: 0.6, AreaJaccard: math.NaN(), DedupCosine: 0.9},
-		{DuplicateCosine: 0.9, PartialCosine: 0.6, AreaJaccard: 0.5, DedupCosine: 0.9, DedupWindowMS: -1},
-		{DuplicateCosine: 0.9, PartialCosine: 0.6, AreaJaccard: 0.5, DedupCosine: 0.9, TicketPatterns: []string{"("}},
+	good := Thresholds{DuplicateCosine: 0.9, PartialCosine: 0.6, AreaJaccard: 0.5, DedupCosine: 0.9, JudgeCosine: 0.7}
+	if err := good.Validate(); err != nil {
+		t.Fatal(err)
 	}
-	for i, th := range bad {
+	bad := []func(*Thresholds){
+		func(t *Thresholds) { t.PartialCosine = 0.95 },
+		func(t *Thresholds) { t.DuplicateCosine = 1.1 },
+		func(t *Thresholds) { t.PartialCosine = 0 },
+		func(t *Thresholds) { t.AreaJaccard = math.NaN() },
+		func(t *Thresholds) { t.DedupWindowMS = -1 },
+		func(t *Thresholds) { t.TicketPatterns = []string{"("} },
+		func(t *Thresholds) { t.JudgeCosine = 0 },
+		func(t *Thresholds) { t.JudgeCosine = 1.01 },
+	}
+	for i, change := range bad {
+		th := good
+		change(&th)
 		if th.Validate() == nil {
 			t.Errorf("bad[%d] accepted", i)
+		}
+	}
+}
+
+func TestFuse(t *testing.T) {
+	th := Thresholds{DuplicateCosine: 0.95, PartialCosine: 0.95, AreaJaccard: 0.5, DedupWindowMS: 5000, DedupCosine: 0.97, JudgeCosine: 0.7}
+	for name, tc := range map[string]struct {
+		s      Signals
+		status domain.IntentStatus
+		rel    Relation
+		want   domain.IntentClass
+	}{
+		"same, active":                     {Signals{Cosine: f(0.8)}, domain.IntentActive, RelationSame, domain.ClassActiveDuplicate},
+		"same, queued":                     {Signals{Cosine: f(0.8)}, domain.IntentQueued, RelationSame, domain.ClassActiveDuplicate},
+		"same, done":                       {Signals{Cosine: f(0.7)}, domain.IntentDone, RelationSame, domain.ClassAlreadyDone},
+		"overlap":                          {Signals{Cosine: f(0.8)}, domain.IntentActive, RelationOverlap, domain.ClassPartialOverlap},
+		"different":                        {Signals{Cosine: f(0.8)}, domain.IntentActive, RelationDifferent, domain.ClassNew},
+		"different, shared areas":          {Signals{Cosine: f(0.9), AreaJaccard: 0.5, AreaOverlap: []string{"src"}}, domain.IntentDone, RelationDifferent, domain.ClassPartialOverlap},
+		"same just below duplicate cosine": {Signals{Cosine: f(0.949)}, domain.IntentActive, RelationSame, domain.ClassActiveDuplicate},
+		// Outside the judge's band the thresholds decide alone. A near copy
+		// stays a duplicate whatever the judge says.
+		"same below judge cosine":          {Signals{Cosine: f(0.69)}, domain.IntentActive, RelationSame, domain.ClassNew},
+		"different at duplicate cosine":    {Signals{Cosine: f(0.95)}, domain.IntentActive, RelationDifferent, domain.ClassActiveDuplicate},
+		"different above duplicate cosine": {Signals{Cosine: f(0.99)}, domain.IntentDone, RelationDifferent, domain.ClassAlreadyDone},
+		"overlap above duplicate cosine":   {Signals{Cosine: f(0.99)}, domain.IntentActive, RelationOverlap, domain.ClassActiveDuplicate},
+		"no vector":                        {Signals{AreaJaccard: 0.6, AreaOverlap: []string{"src"}}, domain.IntentActive, RelationSame, domain.ClassPartialOverlap},
+		"no relation":                      {Signals{Cosine: f(0.99)}, domain.IntentActive, RelationNone, domain.ClassActiveDuplicate},
+		// Tickets bound the judge: neither a model nor a prompt can talk a
+		// shared ticket out of a duplicate or two tickets into one.
+		"same ticket, judge says different":  {Signals{Cosine: f(0.9), SameTicket: true, Ticket: "A-1"}, domain.IntentActive, RelationDifferent, domain.ClassActiveDuplicate},
+		"different tickets, judge says same": {Signals{Cosine: f(0.99), DifferentTickets: true, Ticket: "A-1", OtherTicket: "A-2"}, domain.IntentActive, RelationSame, domain.ClassPartialOverlap},
+	} {
+		base := Judge(tc.s, tc.status, th)
+		v := Fuse(base, tc.s, tc.status, tc.rel, th)
+		if v.Class != tc.want {
+			t.Errorf("%s: class %s, want %s", name, v.Class, tc.want)
+		}
+		if got := classifyFused(tc.s, tc.status, tc.rel, th); got != v.Class {
+			t.Errorf("%s: classifyFused %s, Fuse %s", name, got, v.Class)
+		}
+		judged := tc.rel != RelationNone && Judgeable(tc.s, th)
+		if judged && !slices.ContainsFunc(v.Reasons, func(r string) bool { return strings.HasPrefix(r, "the judge model reads") }) {
+			t.Errorf("%s: reasons %v lack the judge's", name, v.Reasons)
+		}
+		if !judged && !slices.Equal(v.Reasons, base.Reasons) {
+			t.Errorf("%s: reasons changed without a judgement: %v", name, v.Reasons)
+		}
+		if v.Score != base.Score {
+			t.Errorf("%s: score %v, want the threshold score %v", name, v.Score, base.Score)
 		}
 	}
 }

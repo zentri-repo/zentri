@@ -244,3 +244,51 @@ func TestConstructorsRejectBadOptions(t *testing.T) {
 		t.Error("LLM accepted ResponseFormat \"text\"")
 	}
 }
+
+type mapCache map[string][]byte
+
+func (m mapCache) Get(k string) ([]byte, bool) { b, ok := m[k]; return b, ok }
+func (m mapCache) Put(k string, b []byte)      { m[k] = b }
+
+func TestCacheServesRepeatsAndSkipsFailures(t *testing.T) {
+	cache := mapCache{}
+	srv, reqs := fakeServer(t, http.StatusOK, chatBody(t, "stop", `{"verdict":"same"}`, nil))
+	l, err := modelclient.NewLLM(modelclient.LLMConfig{BaseURL: srv.URL + "/v1", Model: "gpt-test", APIKey: testKey(), Cache: cache})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if rel, err := l.Compare(t.Context(), "a", "b"); err != nil || rel != modelclient.RelationSame {
+			t.Fatalf("Compare = %q, %v", rel, err)
+		}
+	}
+	received(t, reqs)
+	if len(reqs) != 0 {
+		t.Fatal("a repeated request reached the server")
+	}
+	if len(cache) != 1 {
+		t.Fatalf("cache holds %d bodies, want 1", len(cache))
+	}
+	for k, v := range cache {
+		if strings.Contains(k, testKey().Reveal()) || strings.Contains(string(v), testKey().Reveal()) {
+			t.Fatal("cache holds the key")
+		}
+	}
+	if _, err := l.Compare(t.Context(), "a", "c"); err != nil {
+		t.Fatal(err)
+	}
+	received(t, reqs)
+
+	failing, _ := fakeServer(t, http.StatusInternalServerError, `{"error":"down"}`)
+	bad, err := modelclient.NewLLM(modelclient.LLMConfig{BaseURL: failing.URL + "/v1", Model: "gpt-test", Cache: cache})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := len(cache)
+	if _, err := bad.Compare(t.Context(), "a", "b"); err == nil {
+		t.Fatal("want an error from a failing server")
+	}
+	if len(cache) != before {
+		t.Fatal("a failed answer was cached")
+	}
+}

@@ -120,7 +120,7 @@ func (s *Service) match(ctx context.Context, tx pgx.Tx, p *prepared, caller auth
 	for i := range cands {
 		if window[cands[i].IntentID] {
 			c := &cands[i]
-			c.Class, c.Score, windowHit = domain.ClassActiveDuplicate, 1, true
+			c.Class, c.Score, c.judged, windowHit = domain.ClassActiveDuplicate, 1, false, true
 			c.Reasons = append(c.Reasons, fmt.Sprintf("registered %s ago with the same text", now.Sub(c.CreatedAt).Round(time.Millisecond)))
 		}
 	}
@@ -135,7 +135,8 @@ func (s *Service) match(ctx context.Context, tx pgx.Tx, p *prepared, caller auth
 		out.Classification = top.Class
 	}
 	requester := !caller.Role.AtLeast(domain.RoleEngineer)
-	out.Choices, out.DefaultChoice = Choices(out.Classification, top != nil && top.userID == caller.UserID, requester, windowHit)
+	out.Choices, out.DefaultChoice = Choices(out.Classification, top != nil && top.userID == caller.UserID, requester, windowHit,
+		top != nil && top.judged)
 	return out, top, nil
 }
 
@@ -174,6 +175,9 @@ func (s *Service) details(ctx context.Context, tx pgx.Tx, p *prepared, caller au
 		}
 		sig := signalsFor(p.ex, c.Cosine, c.TicketRef, areas)
 		v := Judge(sig, c.Status, p.th)
+		if rel, ok := p.judged[c.IntentID]; ok && Judgeable(sig, p.th) {
+			v, c.judged = Fuse(v, sig, c.Status, rel, p.th), true
+		}
 		c.Class, c.Score, c.Reasons = v.Class, v.Score, v.Reasons
 		c.SameTicket, c.AreaOverlap = sig.SameTicket, sig.AreaOverlap
 		if c.Reasons == nil {

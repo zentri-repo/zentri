@@ -1202,13 +1202,14 @@ components:
           type: array
           items: { $ref: "#/components/schemas/Resolution" }
         default_choice:
+          description: "The choice a caller may take without asking. Null when the user must decide: an own duplicate, already_done, or a duplicate that only the LLM judge found."
           anyOf:
             - $ref: "#/components/schemas/Resolution"
             - { type: "null" }
         degraded: { type: boolean }
         degraded_steps:
           type: array
-          items: { type: string, enum: [extract, embed] }
+          items: { type: string, enum: [extract, embed, judge] }
         extraction: { $ref: "#/components/schemas/Extraction" }
         embedding_model: { type: string }
         dedup_window_hit: { type: boolean }
@@ -1263,13 +1264,18 @@ components:
         token_info: { $ref: "#/components/schemas/TokenInfo" }
     IntentThresholds:
       type: object
-      required: [duplicate_cosine, partial_cosine, area_jaccard, dedup_window_ms, dedup_cosine, ticket_patterns]
+      required: [duplicate_cosine, partial_cosine, area_jaccard, dedup_window_ms, dedup_cosine, judge_cosine, ticket_patterns]
       properties:
         duplicate_cosine: { type: number, exclusiveMinimum: 0, maximum: 1 }
         partial_cosine: { type: number, exclusiveMinimum: 0, maximum: 1 }
         area_jaccard: { type: number, exclusiveMinimum: 0, maximum: 1 }
         dedup_window_ms: { type: integer, minimum: 0, maximum: 600000 }
         dedup_cosine: { type: number, exclusiveMinimum: 0, maximum: 1 }
+        judge_cosine:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 1
+          description: "Lowest similarity at which the LLM judge reads a candidate. Used only when an LLM is configured. A value at or above duplicate_cosine turns the judge off."
         ticket_patterns:
           type: array
           maxItems: 10
@@ -1283,6 +1289,7 @@ components:
         area_jaccard: { type: [number, "null"] }
         dedup_window_ms: { type: [integer, "null"] }
         dedup_cosine: { type: [number, "null"] }
+        judge_cosine: { type: [number, "null"] }
         ticket_patterns:
           type: [array, "null"]
           maxItems: 10

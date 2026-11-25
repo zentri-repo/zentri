@@ -69,6 +69,8 @@ func TestOllamaRequestShape(t *testing.T) {
 		"model":    "nomic-embed-text",
 		"input":    []any{"clustering: fix login", "clustering: add cache"},
 		"truncate": true,
+		// A Matryoshka model larger than 768 is truncated to fit.
+		"dimensions": float64(768),
 	}
 	if !reflect.DeepEqual(req.body, want) {
 		t.Fatalf("body = %v, want %v", req.body, want)

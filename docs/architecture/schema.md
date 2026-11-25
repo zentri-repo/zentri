@@ -2,7 +2,7 @@
 
 # Coordinator schema
 
-The coordinator's Postgres schema as of M2. The source of truth is the migrations: [`00001_coordinator_core.sql`](../../server/migrations/00001_coordinator_core.sql) and [`00002_intents.sql`](../../server/migrations/00002_intents.sql). The design is in [ADR-0005](../adr/0005-coordinator-persistence-claims-audit.md) and [ADR-0006](../adr/0006-intent-pipeline.md).
+The coordinator's Postgres schema as of M2.5. The source of truth is the migrations: [`00001_coordinator_core.sql`](../../server/migrations/00001_coordinator_core.sql), [`00002_intents.sql`](../../server/migrations/00002_intents.sql), and [`00003_judge_cosine.sql`](../../server/migrations/00003_judge_cosine.sql). The design is in [ADR-0005](../adr/0005-coordinator-persistence-claims-audit.md) and [ADR-0006](../adr/0006-intent-pipeline.md).
 
 ## Entity relationships
 
@@ -137,6 +137,7 @@ erDiagram
         double area_jaccard
         integer dedup_window_ms
         double dedup_cosine
+        double judge_cosine
         text_array ticket_patterns
         timestamptz updated_at
     }

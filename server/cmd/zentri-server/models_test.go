@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -103,12 +104,12 @@ func TestModelsFromEnvReadsKeysFromFiles(t *testing.T) {
 	cfg, err := modelsFromEnv(env(map[string]string{
 		envEmbedder: "openai", envEmbedBaseURL: srv.URL + "/v1", envEmbedModel: "text-embedding-3-small",
 		envEmbedKeyFile: keyFile, envDataKeyFile: dataKey, envModelTimeout: "2s",
-		envLLMBaseURL: srv.URL + "/v1", envLLMModel: "small",
+		envLLMBaseURL: srv.URL + "/v1", envLLMModel: "small", envLLMSteps: "extract,judge",
 	}), true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Sealer == nil || cfg.LLM == nil || cfg.Timeout != 2*time.Second {
+	if cfg.Sealer == nil || cfg.LLM == nil || cfg.Judge == nil || cfg.Timeout != 2*time.Second {
 		t.Fatalf("cfg = %+v", cfg)
 	}
 	if cfg.LLM.Model() != "openai/small" || cfg.Embedder.Model() != "openai/text-embedding-3-small@768" {
@@ -124,6 +125,43 @@ func TestModelsFromEnvReadsKeysFromFiles(t *testing.T) {
 	cfg, err = modelsFromEnv(env(map[string]string{envDataKeyFile: "/nonexistent/key"}), false)
 	if err != nil || cfg.Sealer != nil {
 		t.Fatalf("without sealer: %+v %v", cfg, err)
+	}
+}
+
+func TestModelsFromEnvLLMSteps(t *testing.T) {
+	base := map[string]string{envLLMBaseURL: "http://127.0.0.1:1/v1", envLLMModel: "small"}
+	for steps, want := range map[string]struct{ extract, judge bool }{
+		"":                  {extract: defaultExtract, judge: true},
+		"judge":             {judge: true},
+		"extract":           {extract: true},
+		"extract,judge":     {extract: true, judge: true},
+		" Judge , EXTRACT ": {extract: true, judge: true},
+	} {
+		m := maps.Clone(base)
+		m[envLLMSteps] = steps
+		cfg, err := modelsFromEnv(env(m), false)
+		if err != nil {
+			t.Fatalf("%q: %v", steps, err)
+		}
+		if (cfg.LLM != nil) != want.extract || (cfg.Judge != nil) != want.judge {
+			t.Errorf("%q: extractor %v, judge %v, want %v, %v", steps, cfg.LLM != nil, cfg.Judge != nil, want.extract, want.judge)
+		}
+	}
+	for name, m := range map[string]map[string]string{
+		"unknown step":          {envLLMSteps: "summarize"},
+		"other separator":       {envLLMSteps: "extract;judge"},
+		"empty item":            {envLLMSteps: "judge,"},
+		"steps without url":     {envLLMBaseURL: "", envLLMSteps: "judge"},
+		"reasoning without url": {envLLMBaseURL: "", envLLMReasoning: "none"},
+	} {
+		c := maps.Clone(base)
+		maps.Copy(c, m)
+		if c[envLLMBaseURL] == "" {
+			delete(c, envLLMModel)
+		}
+		if _, err := modelsFromEnv(env(c), false); err == nil {
+			t.Errorf("%s: no error", name)
+		}
 	}
 }
 

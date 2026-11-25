@@ -3,7 +3,9 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -18,6 +20,7 @@ import (
 	"zentri.dev/zentri/server/internal/clock"
 	"zentri.dev/zentri/server/internal/domain"
 	"zentri.dev/zentri/server/internal/intents"
+	"zentri.dev/zentri/server/internal/modelclient"
 	"zentri.dev/zentri/server/internal/store"
 	"zentri.dev/zentri/server/internal/telemetry"
 )
@@ -81,9 +84,11 @@ reads.`,
 
 func newCalibrateCmd() *cobra.Command {
 	var (
-		dataset  string
-		embedder string
-		asJSON   bool
+		dataset, heldout, embedder, cacheDir string
+		text, judgeExisting, embedPrefix     string
+		extract, judge, asJSON               bool
+		judgeFloor                           float64
+		judgeTop                             int
 	)
 	cmd := &cobra.Command{
 		Use:   "calibrate",
@@ -92,34 +97,67 @@ func newCalibrateCmd() *cobra.Command {
 through extraction, embedding, and classification, and print precision and
 recall for each class. It reports the shipped defaults for the embedder,
 the best thresholds a sweep finds on the set, and a two-fold held-out score
-that shows how much the sweep overfits. It needs no database.
+that shows how much the sweep overfits. With --heldout it also scores a
+separate set with the defaults and the swept thresholds, and fits nothing on
+it. It needs no database.
 
-The embedder comes from ZENTRI_EMBEDDER and its variables, or --embedder.`,
+The embedder comes from ZENTRI_EMBEDDER and its variables, or --embedder.
+--extract and --judge use the chat model from ZENTRI_LLM_BASE_URL and its
+variables. --cache keeps model answers on disk so a rerun is fast; latency
+is only meaningful without it.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			getenv := os.Getenv
-			if embedder != "" {
-				getenv = func(k string) string {
-					if k == envEmbedder {
-						return embedder
-					}
-					return os.Getenv(k)
+			getenv := func(k string) string {
+				switch {
+				case k == envEmbedder && embedder != "":
+					return embedder
+				case k == envLLMSteps && os.Getenv(envLLMBaseURL) != "":
+					return "extract,judge"
+				}
+				return os.Getenv(k)
+			}
+			var cache modelclient.Cache
+			if cacheDir != "" {
+				cache = dirCache{dir: filepath.Clean(cacheDir)}
+			}
+			models, err := modelsFromEnvCached(getenv, false, cache)
+			if err != nil {
+				return err
+			}
+			if cmd.Flags().Changed("embed-prefix") {
+				if strings.ToLower(getenv(envEmbedder)) != "ollama" {
+					return errors.New("--embed-prefix needs the ollama embedder")
+				}
+				if models.Embedder, err = modelclient.NewOllama(modelclient.OllamaConfig{
+					BaseURL: getenv(envEmbedBaseURL), Model: getenv(envEmbedModel), Prefix: &embedPrefix,
+					Timeout: models.Timeout, Cache: cache,
+				}); err != nil {
+					return err
 				}
 			}
-			models, err := modelsFromEnv(getenv, false)
+			opt := intents.CalibrateOptions{ScoreOptions: intents.ScoreOptions{
+				Text: text, JudgeFloor: judgeFloor, JudgeTop: judgeTop, JudgeExisting: judgeExisting,
+				Timeout: cmp.Or(models.Timeout, intents.DefaultTimeout),
+			}}
+			if (extract || judge) && models.Judge == nil {
+				return fmt.Errorf("--extract and --judge need %s", envLLMBaseURL)
+			}
+			if extract {
+				opt.Extractor = models.LLM
+			}
+			if judge {
+				opt.Judge = models.Judge
+			}
+			pairs, err := loadPairs(dataset)
 			if err != nil {
 				return err
 			}
-			f, err := os.Open(filepath.Clean(dataset))
-			if err != nil {
-				return err
+			if heldout != "" {
+				if opt.HeldOut, err = loadPairs(heldout); err != nil {
+					return err
+				}
 			}
-			defer func() { _ = f.Close() }()
-			pairs, err := intents.LoadPairs(f)
-			if err != nil {
-				return fmt.Errorf("%s: %w", dataset, err)
-			}
-			rep, err := intents.Calibrate(cmd.Context(), pairs, models.Embedder)
+			rep, err := intents.CalibrateWith(cmd.Context(), pairs, models.Embedder, opt)
 			if err != nil {
 				return err
 			}
@@ -133,17 +171,45 @@ The embedder comes from ZENTRI_EMBEDDER and its variables, or --embedder.`,
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&dataset, "dataset", "examples/intents/pairs.jsonl", "labeled pairs, JSON Lines")
-	cmd.Flags().StringVar(&embedder, "embedder", "", "hash, ollama, or openai (default "+envEmbedder+")")
-	cmd.Flags().BoolVar(&asJSON, "json", false, "print the full report as JSON")
+	f := cmd.Flags()
+	f.StringVar(&dataset, "dataset", "examples/intents/pairs.jsonl", "labeled pairs, JSON Lines")
+	f.StringVar(&heldout, "heldout", "", "a second labeled set to score without fitting on it")
+	f.StringVar(&embedder, "embedder", "", "hash, ollama, or openai (default "+envEmbedder+")")
+	f.StringVar(&embedPrefix, "embed-prefix", "", "text put before each prompt the ollama embedder reads (an experiment)")
+	f.StringVar(&text, "text", intents.TextNormalized, "what is embedded: normalized, raw, or summary")
+	f.BoolVar(&extract, "extract", false, "run the LLM extractor on both prompts")
+	f.BoolVar(&judge, "judge", false, "ask the LLM judge about each pair at or above --judge-floor")
+	f.Float64Var(&judgeFloor, "judge-floor", 0.3, "lowest cosine the judge reads; the sweep places judge_cosine at or above it")
+	f.IntVar(&judgeTop, "judge-top", 0, "score each pair as a check: the judge reads the closest N of the set's existing tasks and the most blocking class wins; 0 judges only the pair's own task")
+	f.StringVar(&judgeExisting, "judge-existing", intents.JudgeSeesRaw, "what the judge reads of the existing task: raw or stored")
+	f.StringVar(&cacheDir, "cache", "", "directory that keeps model answers between runs")
+	f.BoolVar(&asJSON, "json", false, "print the full report as JSON")
 	return cmd
 }
 
+func loadPairs(path string) ([]intents.Pair, error) {
+	f, err := os.Open(filepath.Clean(path))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	pairs, err := intents.LoadPairs(f)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return pairs, nil
+}
+
 func printReport(w io.Writer, rep intents.Report) {
-	fmt.Fprintf(w, "embedder %s, %d pairs\n\n", rep.Embedder, rep.Pairs)
+	fmt.Fprintf(w, "embedder %s, text %s, %d pairs\n", rep.Embedder, rep.Text, rep.Pairs)
+	if rep.Extractor != "" || rep.Judge != "" {
+		fmt.Fprintf(w, "extractor %s, judge %s\n", cmp.Or(rep.Extractor, "none"), cmp.Or(rep.Judge, "none"))
+	}
+	printStats(w, rep.Stats, rep.Latency, rep.Retrieval)
+	fmt.Fprintln(w)
 	printResult(w, "shipped defaults", rep.Defaults)
 	printResult(w, "best on this set", rep.Best)
-	fmt.Fprintf(w, "held-out macro F1 (fit on one half, scored on the other): %.3f, %.3f\n\n", rep.HeldOutF1[0], rep.HeldOutF1[1])
+	fmt.Fprintf(w, "two-fold macro F1 (fit on one half, scored on the other): %.3f, %.3f\n\n", rep.HeldOutF1[0], rep.HeldOutF1[1])
 
 	fmt.Fprintln(w, "cosine by kind (min, median, max):")
 	kinds := make([]string, 0, len(rep.CosineByKind))
@@ -161,11 +227,28 @@ func printReport(w io.Writer, rep intents.Report) {
 	for _, m := range rep.Defaults.Misses {
 		fmt.Fprintln(w, "  "+m)
 	}
+	if h := rep.HeldOut; h != nil {
+		fmt.Fprintf(w, "\nheld-out set, %d pairs, nothing fitted on it\n", h.Pairs)
+		printStats(w, h.Stats, h.Latency, h.Retrieval)
+		fmt.Fprintln(w)
+		printResult(w, "held-out at the shipped defaults", h.Defaults)
+		printResult(w, "held-out at the thresholds fitted above", h.Fitted)
+	}
+}
+
+func printStats(w io.Writer, st intents.ScoreStats, l intents.Latency, r intents.Retrieval) {
+	fmt.Fprintf(w, "model time per check: p50 %.0f ms, p95 %.0f ms, max %.0f ms over %d checks\n", l.P50MS, l.P95MS, l.MaxMS, l.Samples)
+	fmt.Fprintf(w, "duplicates without a shared ticket whose own task is the closest 1, 3, 5: %d, %d, %d of %d\n", r.Top1, r.Top3, r.Top5, r.Pairs)
+	if st.Judged > 0 || st.ExtractFailures > 0 {
+		fmt.Fprintf(w, "%d judge calls, %d judge failures (%d checks stopped), %d extractor failures\n",
+			st.Judged, st.JudgeFailures, st.CheckFailures, st.ExtractFailures)
+	}
 }
 
 func printResult(w io.Writer, title string, r intents.Result) {
 	t := r.Thresholds
-	fmt.Fprintf(w, "%s: duplicate_cosine %.2f, partial_cosine %.2f, area_jaccard %.1f\n", title, t.DuplicateCosine, t.PartialCosine, t.AreaJaccard)
+	fmt.Fprintf(w, "%s: duplicate_cosine %.2f, partial_cosine %.2f, area_jaccard %.1f, judge_cosine %.2f\n",
+		title, t.DuplicateCosine, t.PartialCosine, t.AreaJaccard, t.JudgeCosine)
 	fmt.Fprintf(w, "  accuracy %.3f, macro F1 %.3f\n", r.Accuracy, r.MacroF1)
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', tabwriter.AlignRight)
 	fmt.Fprintln(tw, "  class\tsupport\tpredicted\tprecision\trecall\tF1\t")

@@ -37,8 +37,25 @@ type LLM interface {
 	Extract(ctx context.Context, prompt string) (LLMOutput, error)
 }
 
-// ModelLLM adapts the OpenAI-compatible model client to LLM.
+// Comparer is an optional judge model. It reads the incoming task next to a
+// close candidate, and its answer moves the class only inside the bounds
+// Fuse sets.
+type Comparer interface {
+	Model() string
+	Compare(ctx context.Context, incoming, existing string) (Relation, error)
+}
+
+// ModelLLM adapts the OpenAI-compatible model client to LLM and Comparer.
 type ModelLLM struct{ *modelclient.LLM }
+
+// Compare asks the model whether two tasks are the same work.
+func (m ModelLLM) Compare(ctx context.Context, incoming, existing string) (Relation, error) {
+	r, err := m.LLM.Compare(ctx, incoming, existing)
+	if err != nil {
+		return RelationNone, err
+	}
+	return Relation(r), nil
+}
 
 // Extract asks the model to read prompt.
 func (m ModelLLM) Extract(ctx context.Context, prompt string) (LLMOutput, error) {
@@ -55,6 +72,9 @@ type Config struct {
 	Embedder Embedder
 	// LLM is optional.
 	LLM LLM
+	// Judge is optional. It reads the closest candidates next to the
+	// incoming task (ADR-0006).
+	Judge Comparer
 	// Sealer encrypts raw prompts. Without one, raw prompts are not kept.
 	Sealer *Sealer
 	// Timeout bounds each model call. Zero means DefaultTimeout.
@@ -68,6 +88,7 @@ const DefaultTimeout = 5 * time.Second
 const (
 	StepExtract = "extract"
 	StepEmbed   = "embed"
+	StepJudge   = "judge"
 )
 
 // Service checks and registers intents.
@@ -76,6 +97,7 @@ type Service struct {
 	clock   clock.Clock
 	emb     Embedder
 	llm     LLM
+	judge   Comparer
 	sealer  *Sealer
 	timeout time.Duration
 	metrics *telemetry.Metrics
@@ -93,7 +115,7 @@ func NewService(db store.DB, c clock.Clock, cfg Config, m *telemetry.Metrics, lo
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Service{db: db, clock: c, emb: cfg.Embedder, llm: cfg.LLM, sealer: cfg.Sealer,
+	return &Service{db: db, clock: c, emb: cfg.Embedder, llm: cfg.LLM, judge: cfg.Judge, sealer: cfg.Sealer,
 		timeout: cfg.Timeout, metrics: m, log: log}
 }
 
@@ -160,6 +182,8 @@ type prepared struct {
 	model    string
 	degraded []string
 	forkRoot *uuid.UUID
+	// judged holds the judge's relation for each candidate it read.
+	judged map[uuid.UUID]Relation
 }
 
 // prepare validates the prompt and runs extraction and embedding. Model
@@ -204,6 +228,9 @@ func (s *Service) prepare(ctx context.Context, project projects.Project, in Inpu
 			return nil, fmt.Errorf("intents: fork root: %w", err)
 		}
 		p.forkRoot = &root
+	}
+	if err := s.judgeClose(ctx, in.Prompt, p); err != nil {
+		return nil, err
 	}
 	return p, nil
 }

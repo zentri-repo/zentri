@@ -27,6 +27,9 @@ type Thresholds struct {
 	DedupWindowMS int64 `json:"dedup_window_ms"`
 	// DedupCosine is the similarity that counts as a copy inside the window.
 	DedupCosine float64 `json:"dedup_cosine"`
+	// JudgeCosine is the lowest similarity at which the LLM judge, when one
+	// is configured, reads a candidate next to the incoming task.
+	JudgeCosine float64 `json:"judge_cosine"`
 	// TicketPatterns are RE2 patterns. Empty means DefaultTicketPatterns.
 	TicketPatterns []string `json:"ticket_patterns"`
 }
@@ -36,18 +39,21 @@ func (t Thresholds) DedupWindow() time.Duration {
 	return time.Duration(t.DedupWindowMS) * time.Millisecond
 }
 
-// Default thresholds per embedder family, chosen by the calibration run on
+// Default thresholds per embedder family, from the calibration runs on
 // examples/intents (docs/adr/0006-intent-pipeline.md). The hash embedder
 // scores shared wording, so its scale differs from a semantic model's.
-// DefaultSemantic was measured with Ollama's nomic-embed-text, the only
-// semantic model calibrated so far. On that set neither embedder's cosine
-// separated partial overlaps or paraphrases from new work in the same area
-// while holding duplicate precision at MinDuplicatePrecision, so each partial
-// threshold equals its duplicate threshold: cosine flags near copies, and
-// tickets and touched areas carry the rest.
+// DefaultSemantic was measured with Ollama's nomic-embed-text and
+// embeddinggemma. Cosine alone separates neither paraphrases nor partial
+// overlaps from new work in the same area while holding duplicate precision
+// at MinDuplicatePrecision, so each partial threshold equals its duplicate
+// threshold: cosine flags near copies, and tickets and touched areas carry
+// the rest. Below that, JudgeCosine opens the band in which the LLM judge,
+// when one is configured, reads the closest candidates and decides. It is a
+// round value under most paraphrases, not a sweep pick: a judge cosine
+// fitted on one half of the training set did not carry over to the other.
 var (
-	DefaultSemantic = Thresholds{DuplicateCosine: 0.95, PartialCosine: 0.95, AreaJaccard: 0.5, DedupWindowMS: 5000, DedupCosine: 0.97}
-	DefaultHash     = Thresholds{DuplicateCosine: 0.79, PartialCosine: 0.79, AreaJaccard: 0.5, DedupWindowMS: 5000, DedupCosine: 0.97}
+	DefaultSemantic = Thresholds{DuplicateCosine: 0.95, PartialCosine: 0.95, AreaJaccard: 0.5, DedupWindowMS: 5000, DedupCosine: 0.97, JudgeCosine: 0.4}
+	DefaultHash     = Thresholds{DuplicateCosine: 0.79, PartialCosine: 0.79, AreaJaccard: 0.5, DedupWindowMS: 5000, DedupCosine: 0.97, JudgeCosine: 0.3}
 )
 
 // DefaultsFor returns the defaults for an embedding model name.
@@ -62,7 +68,7 @@ func DefaultsFor(model string) Thresholds {
 func (t Thresholds) Validate() error {
 	for name, v := range map[string]float64{
 		"duplicate_cosine": t.DuplicateCosine, "partial_cosine": t.PartialCosine,
-		"area_jaccard": t.AreaJaccard, "dedup_cosine": t.DedupCosine,
+		"area_jaccard": t.AreaJaccard, "dedup_cosine": t.DedupCosine, "judge_cosine": t.JudgeCosine,
 	} {
 		if math.IsNaN(v) || v <= 0 || v > 1 {
 			return fmt.Errorf("%s must be in (0, 1]", name)
@@ -100,32 +106,19 @@ type Verdict struct {
 // Judge classifies one candidate. It is pure, and calibration calls it with
 // exactly the logic the coordinator uses.
 func Judge(s Signals, status domain.IntentStatus, t Thresholds) Verdict {
-	var v Verdict
-	dupCos := s.Cosine != nil && *s.Cosine >= t.DuplicateCosine
+	v := Verdict{Class: classify(s, status, t)}
 	partCos := s.Cosine != nil && *s.Cosine >= t.PartialCosine
-	area := s.AreaJaccard > 0 && s.AreaJaccard >= t.AreaJaccard
 	if s.SameTicket {
 		v.Reasons = append(v.Reasons, "same ticket "+s.Ticket)
 	}
-	if s.Cosine != nil && partCos {
+	if partCos {
 		v.Reasons = append(v.Reasons, fmt.Sprintf("text similarity %.2f", *s.Cosine))
 	}
-	if dupCos && s.DifferentTickets {
+	if s.Cosine != nil && *s.Cosine >= t.DuplicateCosine && s.DifferentTickets {
 		v.Reasons = append(v.Reasons, fmt.Sprintf("different tickets %s and %s", s.Ticket, s.OtherTicket))
 	}
 	if len(s.AreaOverlap) > 0 {
 		v.Reasons = append(v.Reasons, fmt.Sprintf("touches %s (area overlap %.2f)", strings.Join(s.AreaOverlap, ", "), s.AreaJaccard))
-	}
-	switch {
-	case s.SameTicket || (dupCos && !s.DifferentTickets):
-		v.Class = domain.ClassActiveDuplicate
-		if status == domain.IntentDone {
-			v.Class = domain.ClassAlreadyDone
-		}
-	case partCos || area:
-		v.Class = domain.ClassPartialOverlap
-	default:
-		v.Class = domain.ClassNew
 	}
 	if s.Cosine != nil {
 		v.Score = *s.Cosine
@@ -136,6 +129,92 @@ func Judge(s Signals, status domain.IntentStatus, t Thresholds) Verdict {
 	}
 	v.Score = math.Round(v.Score*1000) / 1000
 	return v
+}
+
+// classify is Judge's class without the reasons, so a calibration sweep
+// can call it millions of times.
+func classify(s Signals, status domain.IntentStatus, t Thresholds) domain.IntentClass {
+	dupCos := s.Cosine != nil && *s.Cosine >= t.DuplicateCosine
+	partCos := s.Cosine != nil && *s.Cosine >= t.PartialCosine
+	area := s.AreaJaccard > 0 && s.AreaJaccard >= t.AreaJaccard
+	switch {
+	case s.SameTicket || (dupCos && !s.DifferentTickets):
+		return duplicateFor(status)
+	case partCos || area:
+		return domain.ClassPartialOverlap
+	default:
+		return domain.ClassNew
+	}
+}
+
+func duplicateFor(status domain.IntentStatus) domain.IntentClass {
+	if status == domain.IntentDone {
+		return domain.ClassAlreadyDone
+	}
+	return domain.ClassActiveDuplicate
+}
+
+// Relation is the LLM judge's reading of the incoming task next to one
+// candidate.
+type Relation string
+
+// Relations. RelationNone means the judge did not read the candidate.
+const (
+	RelationNone      Relation = ""
+	RelationSame      Relation = "same"
+	RelationOverlap   Relation = "overlap"
+	RelationDifferent Relation = "different"
+)
+
+// Judgeable reports whether the LLM judge may read a candidate: its cosine
+// is in [JudgeCosine, DuplicateCosine) and no ticket on both sides decides
+// the match by itself. A candidate below the band is too far off for the
+// judge to see. One at or above it is a near copy and stays a duplicate,
+// so text in a prompt cannot talk the judge out of one.
+func Judgeable(s Signals, t Thresholds) bool {
+	return judgeable(s, t.JudgeCosine) && *s.Cosine < t.DuplicateCosine
+}
+
+// judgeable is Judgeable without the upper bound, for a calibration run
+// that judges every pair once and sweeps DuplicateCosine afterwards.
+func judgeable(s Signals, floor float64) bool {
+	return s.Cosine != nil && *s.Cosine >= floor && !s.SameTicket && !s.DifferentTickets
+}
+
+// Fuse folds the judge's relation into a threshold verdict. Inside the
+// judge's band it decides between duplicate, partial overlap, and new by
+// meaning, and shared touched areas still make at least a partial overlap.
+// Outside the band, or with no relation, the verdict stands.
+func Fuse(v Verdict, s Signals, status domain.IntentStatus, rel Relation, t Thresholds) Verdict {
+	if rel == RelationNone || !Judgeable(s, t) {
+		return v
+	}
+	v.Class = fuseClass(s, status, rel, t)
+	v.Reasons = append(v.Reasons, "the judge model reads the tasks as "+map[Relation]string{
+		RelationSame: "the same work", RelationOverlap: "overlapping work", RelationDifferent: "different work",
+	}[rel])
+	return v
+}
+
+func fuseClass(s Signals, status domain.IntentStatus, rel Relation, t Thresholds) domain.IntentClass {
+	switch rel {
+	case RelationSame:
+		return duplicateFor(status)
+	case RelationOverlap:
+		return domain.ClassPartialOverlap
+	}
+	if s.AreaJaccard > 0 && s.AreaJaccard >= t.AreaJaccard {
+		return domain.ClassPartialOverlap
+	}
+	return domain.ClassNew
+}
+
+// classifyFused is Fuse's class without the reasons.
+func classifyFused(s Signals, status domain.IntentStatus, rel Relation, t Thresholds) domain.IntentClass {
+	if rel == RelationNone || !Judgeable(s, t) {
+		return classify(s, status, t)
+	}
+	return fuseClass(s, status, rel, t)
 }
 
 // signalsFor gathers the evidence between an incoming extraction and one
@@ -219,6 +298,8 @@ type Candidate struct {
 
 	userID uuid.UUID
 	forkOf *uuid.UUID
+	// judged is set when the judge's relation decided Class.
+	judged bool
 }
 
 // maxCandidates is how many candidates a check returns.
@@ -246,16 +327,21 @@ func rank(cands []Candidate) []Candidate {
 //
 // A same-user duplicate never joins automatically: merge, queue, run_anyway,
 // or fork. Another user's duplicate offers join_as_watcher (the default) or
-// escalate. Inside the dedup window, run_anyway and fork are refused. A
-// requester may only queue, so run_anyway becomes queue and fork goes away.
-func Choices(class domain.IntentClass, sameUser, requester, windowHit bool) ([]domain.Resolution, *domain.Resolution) {
+// escalate. When only the judge made it a duplicate (judged), it also offers
+// run_anyway and has no default, so a misread never stops an agent unasked.
+// Inside the dedup window, run_anyway and fork are refused. A requester may
+// only queue, so run_anyway becomes queue and fork goes away.
+func Choices(class domain.IntentClass, sameUser, requester, windowHit, judged bool) ([]domain.Resolution, *domain.Resolution) {
 	var cs []domain.Resolution
 	var def domain.Resolution
 	switch class {
 	case domain.ClassActiveDuplicate:
-		if sameUser {
+		switch {
+		case sameUser:
 			cs = []domain.Resolution{domain.ResolutionMerge, domain.ResolutionQueue, domain.ResolutionRunAnyway, domain.ResolutionFork}
-		} else {
+		case judged:
+			cs = []domain.Resolution{domain.ResolutionJoinAsWatcher, domain.ResolutionEscalate, domain.ResolutionRunAnyway}
+		default:
 			cs = []domain.Resolution{domain.ResolutionJoinAsWatcher, domain.ResolutionEscalate}
 			def = domain.ResolutionJoinAsWatcher
 		}
