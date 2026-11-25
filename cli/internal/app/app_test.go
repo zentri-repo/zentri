@@ -558,3 +558,19 @@ func TestSplitWords(t *testing.T) {
 		}
 	}
 }
+
+// /dev/null is a character device, so a mode-bit check would take it for a
+// terminal and prompt where no one can answer.
+func TestSystemDepsDoesNotTakeDevNullForATerminal(t *testing.T) {
+	devnull, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer devnull.Close()
+	saved := os.Stdin
+	os.Stdin = devnull
+	defer func() { os.Stdin = saved }()
+	if SystemDeps().IsTTY() {
+		t.Fatal("IsTTY is true for stdin from /dev/null")
+	}
+}

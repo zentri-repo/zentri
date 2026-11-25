@@ -18,6 +18,7 @@ import (
 	"unicode"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
 	"zentri.dev/zentri/cli/internal/client"
 	"zentri.dev/zentri/cli/internal/local"
@@ -52,10 +53,8 @@ func SystemDeps() Deps {
 		Stdin:  os.Stdin,
 		Stdout: os.Stdout,
 		Stderr: os.Stderr,
-		IsTTY: func() bool {
-			fi, err := os.Stdin.Stat()
-			return err == nil && fi.Mode()&os.ModeCharDevice != 0
-		},
+		// A character-device check would count /dev/null as a terminal.
+		IsTTY:             func() bool { return term.IsTerminal(int(os.Stdin.Fd())) },
 		Getenv:            os.Getenv,
 		Now:               time.Now,
 		Launcher:          launcher.NewLocalDev(),
