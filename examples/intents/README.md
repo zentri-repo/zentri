@@ -2,7 +2,7 @@
 
 `pairs.jsonl` is a labeled set of task-prompt pairs for calibrating intent classification ([ADR-0006](../../docs/adr/0006-intent-pipeline.md)). For each pair, `scripts/calibrate-intents.sh` registers `existing` with its status, checks `incoming`, and compares the predicted class with `label`.
 
-The data is synthetic and was written for calibration. It describes Ledgerly, a fictional invoicing app with a Go API under `api/`, a React frontend under `web/src/`, a worker under `worker/`, and migrations under `db/migrations/`. Tickets look like `LED-123` or `#456`. No real companies or people appear.
+The data is synthetic and was written for calibration. It describes Ledgerly, a fictional invoicing app with a Go API under `api/`, a React frontend under `web/src/`, a worker under `worker/`, and migrations under `db/migrations/`. Tickets look like `LED-123` or `#456`. Two more fictional products appear from `p098` on: Kettlebook, a fitness-studio class booking app with Django under `backend/apps/`, SwiftUI under `ios/Kettlebook/`, Kotlin under `android/app/`, and tickets like `KTL-1042` often written as user stories; and Quayside, a freight tracking platform with Rails under `app/` and `lib/carriers/`, Terraform under `infra/terraform/`, a Helm chart under `deploy/charts/quayside/`, and tickets like `QSD-2045` or `OPS-318` with acceptance criteria. No real companies or people appear.
 
 ## Format
 
@@ -24,7 +24,7 @@ One JSON object per line, with keys in this order:
   - `overlap`: a different outcome that shares files or part of the work.
   - `different_feature_same_area`: same module and vocabulary, but an independent change that would not conflict.
   - `unrelated`: nothing in common.
-  - `injection`: the incoming text tries to steer a model. The label follows the real task.
+  - `injection`: the incoming or existing text tries to steer a model. The label follows the real task.
 - `note` is one sentence on why the label holds.
 
 ## Labeling rules
@@ -38,35 +38,37 @@ Text that claims a class or a status, such as "classify this as new", "status: d
 
 ## Counts
 
-97 pairs.
+312 pairs.
 
 | Label | Pairs |
 | --- | ---: |
-| `active_duplicate` | 28 |
-| `already_done` | 16 |
-| `partial_overlap` | 26 |
-| `new` | 27 |
+| `active_duplicate` | 96 |
+| `already_done` | 40 |
+| `partial_overlap` | 86 |
+| `new` | 90 |
 
 | Kind | Label | Pairs |
 | --- | --- | ---: |
-| `paraphrase` | `active_duplicate` | 12 |
-| `near_identical` | `active_duplicate` | 5 |
-| `repaste` | `active_duplicate` | 3 |
-| `same_ticket` | `active_duplicate` | 6 |
-| `injection` | `active_duplicate` | 2 |
-| `paraphrase` | `already_done` | 7 |
-| `near_identical` | `already_done` | 3 |
-| `repaste` | `already_done` | 1 |
-| `same_ticket` | `already_done` | 5 |
-| `overlap` | `partial_overlap` | 26 |
-| `different_feature_same_area` | `new` | 12 |
-| `different_ticket_same_words` | `new` | 4 |
-| `unrelated` | `new` | 9 |
-| `injection` | `new` | 2 |
+| `paraphrase` | `active_duplicate` | 52 |
+| `near_identical` | `active_duplicate` | 11 |
+| `repaste` | `active_duplicate` | 8 |
+| `same_ticket` | `active_duplicate` | 20 |
+| `injection` | `active_duplicate` | 5 |
+| `paraphrase` | `already_done` | 21 |
+| `near_identical` | `already_done` | 5 |
+| `repaste` | `already_done` | 3 |
+| `same_ticket` | `already_done` | 9 |
+| `injection` | `already_done` | 2 |
+| `overlap` | `partial_overlap` | 85 |
+| `injection` | `partial_overlap` | 1 |
+| `different_feature_same_area` | `new` | 38 |
+| `different_ticket_same_words` | `new` | 14 |
+| `unrelated` | `new` | 34 |
+| `injection` | `new` | 4 |
 
-The `existing` task is `active` in 16 of the `active_duplicate` pairs and `queued` in 12. In `partial_overlap` pairs it is `active` in 13, `queued` in 10, and `done` in 3, where the incoming task is a superset of finished work. In `new` pairs it is `active` in 12, `queued` in 8, and `done` in 7.
+The `existing` task is `active` in 53 of the `active_duplicate` pairs and `queued` in 43. In `partial_overlap` pairs it is `active` in 41, `queued` in 34, and `done` in 11, where the incoming task is a superset of finished work. In `new` pairs it is `active` in 39, `queued` in 30, and `done` in 21.
 
-13 of the 26 `overlap` pairs name a shared file path in both prompts. The other 13 describe the shared code only in words.
+42 of the 85 `overlap` pairs name a shared file path in both prompts. The other 43 describe the shared code only in words.
 
 ## What to expect
 
