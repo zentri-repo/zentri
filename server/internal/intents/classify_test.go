@@ -14,7 +14,9 @@ import (
 func f(x float64) *float64 { return &x }
 
 func TestJudge(t *testing.T) {
-	th := DefaultSemantic
+	// A band between the partial and duplicate thresholds, which the shipped
+	// defaults do not have, so every branch of Judge runs.
+	th := Thresholds{DuplicateCosine: 0.88, PartialCosine: 0.72, AreaJaccard: 0.5, DedupWindowMS: 5000, DedupCosine: 0.97}
 	for name, tc := range map[string]struct {
 		s      Signals
 		status domain.IntentStatus

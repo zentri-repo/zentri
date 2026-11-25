@@ -37,6 +37,18 @@ type LLM interface {
 	Extract(ctx context.Context, prompt string) (LLMOutput, error)
 }
 
+// ModelLLM adapts the OpenAI-compatible model client to LLM.
+type ModelLLM struct{ *modelclient.LLM }
+
+// Extract asks the model to read prompt.
+func (m ModelLLM) Extract(ctx context.Context, prompt string) (LLMOutput, error) {
+	e, err := m.LLM.Extract(ctx, prompt)
+	if err != nil {
+		return LLMOutput{}, err
+	}
+	return LLMOutput{NormalizedText: e.NormalizedText, TouchedAreas: e.TouchedAreas, TicketRef: e.TicketRef}, nil
+}
+
 // Config wires the model side of the pipeline.
 type Config struct {
 	// Embedder is required. NewHash() needs no network.

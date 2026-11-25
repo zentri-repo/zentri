@@ -38,17 +38,6 @@ const (
   ZENTRI_MODEL_TIMEOUT               Per-call model timeout (default 5s)`
 )
 
-// llmAdapter turns the model client's extraction into the pipeline's.
-type llmAdapter struct{ *modelclient.LLM }
-
-func (a llmAdapter) Extract(ctx context.Context, prompt string) (intents.LLMOutput, error) {
-	e, err := a.LLM.Extract(ctx, prompt)
-	if err != nil {
-		return intents.LLMOutput{}, err
-	}
-	return intents.LLMOutput{NormalizedText: e.NormalizedText, TouchedAreas: e.TouchedAreas, TicketRef: e.TicketRef}, nil
-}
-
 // modelsFromEnv builds the pipeline's models. withSealer loads the raw-prompt
 // key, which only the commands that write intents need.
 func modelsFromEnv(getenv func(string) string, withSealer bool) (intents.Config, error) {
@@ -83,7 +72,7 @@ func modelsFromEnv(getenv func(string) string, withSealer bool) (intents.Config,
 		if err != nil {
 			return cfg, err
 		}
-		cfg.LLM = llmAdapter{llm}
+		cfg.LLM = intents.ModelLLM{LLM: llm}
 	} else if getenv(envLLMModel) != "" {
 		return cfg, fmt.Errorf("%s is set without %s", envLLMModel, envLLMBaseURL)
 	}

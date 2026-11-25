@@ -36,14 +36,17 @@ func (t Thresholds) DedupWindow() time.Duration {
 	return time.Duration(t.DedupWindowMS) * time.Millisecond
 }
 
-// Default thresholds per embedder family. The hash embedder scores shared
-// wording, so its scale differs from a semantic model's. The calibration run
-// on examples/intents chose DefaultHash. On that set, hash cosine between the
-// duplicate and partial thresholds did not separate partial overlaps from new
-// work, so the hash partial threshold equals its duplicate threshold and area
-// overlap carries partial_overlap alone (docs/adr/0006-intent-pipeline.md).
+// Default thresholds per embedder family, chosen by the calibration run on
+// examples/intents (docs/adr/0006-intent-pipeline.md). The hash embedder
+// scores shared wording, so its scale differs from a semantic model's.
+// DefaultSemantic was measured with Ollama's nomic-embed-text, the only
+// semantic model calibrated so far. On that set neither embedder's cosine
+// separated partial overlaps or paraphrases from new work in the same area
+// while holding duplicate precision at MinDuplicatePrecision, so each partial
+// threshold equals its duplicate threshold: cosine flags near copies, and
+// tickets and touched areas carry the rest.
 var (
-	DefaultSemantic = Thresholds{DuplicateCosine: 0.88, PartialCosine: 0.72, AreaJaccard: 0.5, DedupWindowMS: 5000, DedupCosine: 0.97}
+	DefaultSemantic = Thresholds{DuplicateCosine: 0.95, PartialCosine: 0.95, AreaJaccard: 0.5, DedupWindowMS: 5000, DedupCosine: 0.97}
 	DefaultHash     = Thresholds{DuplicateCosine: 0.79, PartialCosine: 0.79, AreaJaccard: 0.5, DedupWindowMS: 5000, DedupCosine: 0.97}
 )
 
