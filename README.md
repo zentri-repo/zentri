@@ -27,7 +27,7 @@ flowchart TB
 
 ## Quickstart (development)
 
-You need Go 1.25 or later, Docker with Compose v2, `make`, `curl`, and `jq`.
+You need Go 1.26 or later, Docker with Compose v2, `make`, `curl`, and `jq`.
 
 ```sh
 make build                 # builds bin/zentri, bin/zt, bin/zentri-server

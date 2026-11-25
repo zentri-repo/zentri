@@ -20,7 +20,7 @@ Goal: a repository that builds, tests, lints, and runs `docker compose up`, with
 - [x] End-to-end test `scripts/e2e-m0.sh`: compose up, `/readyz` ready, pgvector installed, binaries print versions
 - [~] The CI step that builds the core with `ee/` removed (ADR-0002) lands with the first `ee/` code, since `ee/` holds no code yet.
 - [~] Cosign keyless signing is configured but commented out until the owner approves publishing.
-- [~] CI runs on GitHub in the private repository `zentri-repo/zentri`. The first run on `main` failed in two jobs. golangci-lint v2.15.0 needs Go 1.26, so lint now has its own job on Go 1.26. Code scanning is unavailable on a private repository, so CodeQL skips itself while the repository is private. The fixes have not run on GitHub yet.
+- [~] CI runs on GitHub in the private repository `zentri-repo/zentri`. The first run on `main` failed in two jobs. golangci-lint v2.15.0 needs Go 1.26, so lint ran on Go 1.26 until M2 raised the floor in `go.mod` to match. Code scanning is unavailable on a private repository, so CodeQL skips itself while the repository is private. The fixes have not run on GitHub yet.
 
 Demo: `make build e2e`. The e2e script needs a local Docker engine. A remote Docker context cannot see the bind-mounted init SQL or the `127.0.0.1` ports.
 
@@ -39,7 +39,7 @@ Goal: the coordinator stores users, projects, sessions, and file claims, authent
 - [x] Integration tests against real Postgres: 20 sessions claim one path at once and exactly one wins. TTL expiry with a fake clock. Audit tamper detection. `authorize()` on every route. `make test-integration` starts a throwaway Postgres container when `ZENTRI_TEST_DATABASE_URL` is unset.
 - [x] End-to-end test `scripts/e2e-m1.sh`: compose up, bootstrap admin, create project and user, redeem invite, two sessions collide on a claim, audit verify passes and then catches a tampered row
 - [x] Least-privilege database roles: Compose migrates as the owner and serves as `zentri_coordinator`, which cannot `DELETE` or change `audit_log`
-- [~] Pinned dependencies: goose, client_golang, OpenTelemetry, `x/text`, and `x/time` are one release behind, because their newest releases need Go 1.26 ([ADR-0005](../adr/0005-coordinator-persistence-claims-audit.md#pinned-dependencies)). Moving to Go 1.26 is an open decision in `NEEDS.md`.
+- [x] Pinned dependencies: goose, client_golang, OpenTelemetry, `x/text`, and `x/time` were held one release behind on Go 1.25. M2 raised the floor to Go 1.26 and lifted every pin ([ADR-0005](../adr/0005-coordinator-persistence-claims-audit.md#pinned-dependencies)).
 - [~] The claim rate limit (60 a minute per session) is counted in memory per coordinator process. That is enough for the single-coordinator v0.1 deployment. Owner deferred a shared limiter on 2026-11-24.
 - [~] CI has not run the M1 commits on GitHub yet. They are local until the owner pushes.
 
@@ -49,7 +49,7 @@ Demo: `make build test test-integration lint e2e`, or follow the quickstart in t
 
 Goal: every task is compared with existing work before an agent runs, and two identical starts cannot both win. Design: [ADR-0006](../adr/0006-intent-pipeline.md).
 
-- [ ] Raise the Go floor to 1.26 (owner approved 2026-11-24) and lift the M1 pins that were held back
+- [x] Raise the Go floor to 1.26 (owner approved 2026-11-24) and lift the M1 pins that were held back
 - [ ] Migration: `intents` (vector(768), embedding_model, fork_of, ticket_ref, touched_areas, encrypted raw_prompt) and per-project thresholds
 - [ ] `IntentExtractor`: heuristic (always), plus an LLM extractor on an OpenAI-compatible endpoint with a strict JSON schema
 - [ ] `Embedder`: openai, ollama (`nomic-embed-text`), and hash (offline). Dimension check at start-up.

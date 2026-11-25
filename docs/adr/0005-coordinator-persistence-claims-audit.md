@@ -92,22 +92,22 @@ These record choices made while building M1 that the decision above leaves open.
 
 ## Pinned dependencies
 
-`go.mod` declares `go 1.25.7`. The newest releases of several dependencies declare `go 1.26.0`, which would raise the module's floor. Each dependency is pinned to its newest release that builds on Go 1.25. The versions were checked against `proxy.golang.org` on 2026-11-24.
+M1 shipped with `go 1.25.7` and held five modules one release behind, because their newest releases declare `go 1.26.0`. The owner approved Go 1.26 on 2026-11-24, and M2 raised `go.mod` to `go 1.26.0`. Every direct dependency is now on its newest release. The versions were checked against `proxy.golang.org` on 2026-11-24.
 
-| Module | Pinned | Newest upstream | Why not newest |
-| --- | --- | --- | --- |
-| `github.com/pressly/goose/v3` | v3.27.3 | v3.30.1 | v3.28.0 and later need Go 1.26 |
-| `github.com/jackc/pgx/v5` | v5.13.0 | v5.13.0 | |
-| `github.com/google/uuid` | v1.6.0 | v1.6.0 | |
-| `github.com/prometheus/client_golang` | v1.24.1 | v1.25.0 | v1.25.0 needs Go 1.26 |
-| `go.opentelemetry.io/otel`, `otel/sdk`, `otel/trace`, `otel/exporters/otlp/otlptrace/otlptracehttp` | v1.46.0 | v1.47.0 | v1.47.0 needs Go 1.26 |
-| `go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp` | v0.71.0 | v0.72.0 | v0.72.0 needs Go 1.26 |
-| `github.com/getkin/kin-openapi` (tests only) | v0.153.0 | v0.153.0 | |
-| `github.com/spf13/cobra` | v1.10.2 | v1.10.2 | |
-| `golang.org/x/text` | v0.41.0 | v0.44.0 | v0.42.0 and later need Go 1.26 |
-| `golang.org/x/time` | v0.15.0 | v0.16.0 | v0.16.0 needs Go 1.26 |
+| Module | Version | Held at in M1 |
+| --- | --- | --- |
+| `github.com/pressly/goose/v3` | v3.30.1 | v3.27.3 |
+| `github.com/jackc/pgx/v5` | v5.13.0 | v5.13.0 |
+| `github.com/google/uuid` | v1.6.0 | v1.6.0 |
+| `github.com/prometheus/client_golang` | v1.25.0 | v1.24.1 |
+| `go.opentelemetry.io/otel`, `otel/sdk`, `otel/trace`, `otel/exporters/otlp/otlptrace/otlptracehttp` | v1.47.0 | v1.46.0 |
+| `go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp` | v0.72.0 | v0.71.0 |
+| `github.com/getkin/kin-openapi` (tests only) | v0.153.0 | v0.153.0 |
+| `github.com/spf13/cobra` | v1.10.2 | v1.10.2 |
+| `golang.org/x/text` | v0.44.0 | v0.41.0 |
+| `golang.org/x/time` | v0.16.0 | v0.15.0 |
 
-Moving the module to Go 1.26 lifts every pin at once. That choice is open in `docs/plan/NEEDS.md`.
+Toolchains follow one rule. Tests, builds, lint, and the server image (`golang:1.26`) use the floor in `go.mod`. Only the release workflow runs Go 1.27, because GoReleaser v2.20.3 itself needs Go 1.27.4.
 
 ## Consequences
 

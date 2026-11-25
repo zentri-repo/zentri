@@ -20,7 +20,7 @@ Toolchain versions checked on 2026-11-24: Go 1.26.4 (local), Node 24.15 (local, 
 
 1. Use **Go** for `server/` and `cli/`. Use **TypeScript** for `web/*` and `integrations/slack-bot`.
 2. Use **one Go module** at the repository root, with the module path `zentri.dev/zentri`. The vanity path keeps import paths stable while the GitHub organization is still undecided. It requires `https://zentri.dev/zentri?go-get=1` to serve a `go-import` meta tag (tracked in `docs/plan/NEEDS.md`).
-3. The minimum Go version is the one `go.mod` declares (currently 1.25, forced by `pgx/v5`). This satisfies the "Go 1.23 or later" requirement.
+3. The minimum Go version is the one `go.mod` declares (1.25 when this ADR was written, forced by `pgx/v5`, and 1.26 since M2, see ADR-0005). This satisfies the "Go 1.23 or later" requirement.
 4. Add a top-level `pkg/` directory to the layout. It holds code that both binaries import: `pkg/version` now, and later the API client, wire types, path normalization, and license verification. `server/internal/...` stays private to the coordinator.
 5. Use **pnpm workspaces** for the TypeScript packages, starting in M5 (Slack bot) and M6 (web). Lint with ESLint and Prettier, and test with Vitest and Playwright.
 6. A top-level `Makefile` is the single entry point: `make dev`, `make test`, `make lint`, `make e2e`, `make release-dry-run`. Tools that contributors would otherwise install by hand (golangci-lint, GoReleaser) run through pinned `go run` invocations.
