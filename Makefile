@@ -41,9 +41,10 @@ endif
 dev: ## Run Postgres and the coordinator with Docker Compose
 	$(COMPOSE) up --build
 
-e2e: ## Run the end-to-end tests (needs make build, Docker, curl and jq)
+e2e: ## Run the end-to-end tests (needs make build, Docker, git, curl and jq)
 	scripts/e2e-m0.sh
 	scripts/e2e-m1.sh
+	scripts/e2e-m2.sh
 
 release-dry-run: ## Build a GoReleaser snapshot into dist/ without publishing
 	go run github.com/goreleaser/goreleaser/v2@$(GORELEASER_VERSION) release --snapshot --clean
