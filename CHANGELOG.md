@@ -8,6 +8,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Dedup quality (M2.5), recorded in ADR-0006:
+  - An optional LLM judge. When `ZENTRI_LLM_BASE_URL` is set, the judge reads the incoming prompt next to each of the 3 closest candidates whose cosine is in [`judge_cosine`, `duplicate_cosine`) and answers `same`, `overlap`, or `different` through a strict one-key JSON schema. A `same` is asked again with the texts swapped, and the second answer stands, which removed 4 of a small model's 10 false duplicates on the training set. A ticket on both sides and a near copy decide without it. The judge reads raw prompts, so it runs only when `ZENTRI_DATA_KEY_FILE` is set, and only on tasks stored with that key. The coordinator warns at start-up when the judge step is set without the key. Both texts are marked untrusted, look-alike tags are neutralized, and a text over 4 KiB is not judged. A failed call keeps the threshold verdict and stops the judge for that check, and the whole judge step gets at most 3 model timeouts. With no LLM configured nothing changes.
+  - A duplicate found only by the judge offers `run_anyway` and has no default choice, so `zt start --yes` never joins on a misread.
+  - Migration `00003_judge_cosine.sql`: a per-project `judge_cosine` threshold.
+  - `ZENTRI_LLM_STEPS` (`judge`, `extract`, or both) and `ZENTRI_LLM_REASONING_EFFORT`.
+  - Ollama embedders take any model with a 768-dimension output or Matryoshka truncation. `deploy/.env.example` documents `embeddinggemma:300m` with the `qwen3:4b-instruct` judge.
+  - `zentri-server intents calibrate` gains `--heldout`, `--judge`, `--judge-floor`, `--judge-top`, `--judge-existing`, `--text`, `--embed-prefix`, and `--cache`, and reports latency p50 and p95, judge calls, and how often a duplicate's own task ranks among the 1, 3, and 5 closest.
+  - A training set of 312 labeled pairs and a frozen held-out set of 164 pairs in `examples/intents/`.
+  - Measured on the held-out set, on a laptop without a GPU: `embeddinggemma:300m` with the `qwen3:4b-instruct` judge at the default 5 s timeout reached `active_duplicate` precision 0.921 and recall 0.700, against 0.250 and 0.020 without the judge. That misses the M2.5 target of 0.95 and 0.80. A check took 5.5 s at the median and 10.4 s at p95. ADR-0006 has the tables.
 - Intent dedup (M2), designed in ADR-0006:
   - Migration `00002_intents.sql`: `intents` with a 768-dimension pgvector column and HNSW index, the embedding model name, forks, ticket, touched areas, and an encrypted raw prompt. Per-project `intent_thresholds`, and notices addressed to a user.
   - A heuristic extractor that always runs, plus an optional LLM extractor on any OpenAI-compatible endpoint with a strict JSON schema. The LLM may add only a summary and touched areas, and its output is checked against the prompt.
@@ -42,6 +51,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- With an LLM configured, only the judge runs by default. The LLM extractor no longer runs unless `ZENTRI_LLM_STEPS` includes `extract`, so set `ZENTRI_LLM_STEPS=extract,judge` to keep the M2 behavior. Its effect on matching was not measured, and it adds a model call before the judge.
 - Go 1.26 or later is required.
 - Compose passes the intent model settings to the coordinator (`ZENTRI_EMBEDDER` and friends, see `deploy/.env.example`). The defaults run offline.
 - Compose runs a one-shot `migrate` service as the database owner, then serves as `zentri_coordinator`, a role without `DELETE` or `UPDATE` on the audit log. Set `ZENTRI_APP_DB_PASSWORD` in `deploy/.env`. A data volume created before this change needs `docker compose -f deploy/docker-compose.yml down -v` once.

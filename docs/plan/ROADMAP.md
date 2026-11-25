@@ -74,13 +74,13 @@ Demo: `make build e2e`, or follow the quickstart in the README with `make dev` a
 
 Goal: catch duplicates that use different words, without blocking real work. The M2 baseline (97 pairs) caught 0 of 19 paraphrases, and `active_duplicate` recall was 0.46 to 0.50. Owner approved doing this before M3 on 2026-11-25.
 
-- [ ] Frozen held-out test set, written before any tuning and never used to fit thresholds
-- [ ] Larger training set (at least 300 pairs) covering paraphrase, same area but different work, same ticket, and re-paste
-- [ ] Measure embedders that fit 768 dimensions (native or Matryoshka truncation) on Ollama, plus OpenAI `text-embedding-3-small` if a key is supplied
-- [ ] Measure what is embedded: raw prompt, normalized text, or LLM-extracted summary
-- [ ] Optional LLM judge over the top candidates, only when an LLM is configured, with a strict schema and the same injection defenses as the extractor
-- [ ] New defaults chosen on the training set, reported on the held-out set, recorded in ADR-0006
-- [ ] Target: `active_duplicate` precision ≥ 0.95 and recall ≥ 0.80 on the held-out set with a local model. If no local setup reaches it, report the best one and the gap.
+- [x] Frozen held-out test set, written before any tuning and never used to fit thresholds (164 pairs in `examples/intents/heldout/`)
+- [x] Larger training set (at least 300 pairs) covering paraphrase, same area but different work, same ticket, and re-paste (312 pairs)
+- [x] Measure embedders that fit 768 dimensions (native or Matryoshka truncation) on Ollama, plus OpenAI `text-embedding-3-small` if a key is supplied (`nomic-embed-text`, `embeddinggemma:300m`, and `qwen3-embedding:0.6b` cut to 768. No OpenAI key was supplied, so OpenAI was not measured.)
+- [~] Measure what is embedded: raw prompt, normalized text, or LLM-extracted summary (raw prompt against normalized text for `nomic-embed-text` and `embeddinggemma:300m`. Raw prompts put more duplicates among the 3 closest, but with the judge they broke the duplicate precision floor, so the embedded text stays normalized. An LLM summary was not measured, because the embedded text stays heuristic.)
+- [x] Optional LLM judge over the top candidates, only when an LLM is configured, with a strict schema and the same injection defenses as the extractor
+- [x] New defaults chosen on the training set, reported on the held-out set, recorded in ADR-0006 (`judge_cosine` 0.4 semantic and 0.3 hash, the other thresholds unchanged. The documented local setup is `embeddinggemma:300m` with the `qwen3:4b-instruct` judge. The offline default stays `hash` with no LLM. At the defaults each judge setup misses a training precision floor by one pair, and `nomic-embed-text` misses both, as ADR-0006 records.)
+- [~] Target: `active_duplicate` precision ≥ 0.95 and recall ≥ 0.80 on the held-out set with a local model. If no local setup reaches it, report the best one and the gap. Not reached. The documented setup scored 0.921 and 0.700 at the default 5 s timeout, and 0.886 and 0.780 at 60 s, from 0.250 and 0.020 without the judge. All 3 of its false duplicates at 5 s come from the shared-ticket rule, which the held-out set labels differently for a ticket named in passing. Best and gap are in ADR-0006.
 
 Owner decisions, 2026-11-25: `claude` stays the default agent. A prompt visible in local `ps` is acceptable for the `local-dev` launcher.
 

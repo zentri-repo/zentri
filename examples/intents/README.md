@@ -72,7 +72,9 @@ The `existing` task is `active` in 53 of the `active_duplicate` pairs and `queue
 
 ## What to expect
 
-The `hash` embedder scores pairs by shared words, not by meaning. Expect it to miss most `paraphrase` pairs. Expect it to score some `different_ticket_same_words` and `different_feature_same_area` pairs above real duplicates. Ticket matching should catch the `same_ticket` pairs, and touched-area overlap should catch the `overlap` pairs that name paths. A real embedder such as `nomic-embed-text` should do better on paraphrases, and the calibration run measures how much better.
+The `hash` embedder scores pairs by shared words, not by meaning. Expect it to miss every `paraphrase` pair and to score some `different_ticket_same_words` and `different_feature_same_area` pairs above real duplicates. Ticket matching should catch the `same_ticket` pairs, and touched-area overlap should catch the `overlap` pairs that name paths.
+
+A semantic embedder alone does no better here. Its cosines for paraphrases overlap new work in the same area, so a threshold low enough to catch one also flags the other. The LLM judge catches paraphrases. It reads the closest stored tasks and answers whether they are the same work. Expect it to mistake some supersets and closely related tasks for duplicates.
 
 Some pairs are hard on purpose.
 
@@ -85,35 +87,47 @@ Some pairs are hard on purpose.
 ```sh
 scripts/calibrate-intents.sh                     # hash, plus Ollama if one answers at OLLAMA_URL
 scripts/calibrate-intents.sh --ollama-container  # starts and removes a throwaway Ollama
+ZENTRI_EMBED_MODEL=embeddinggemma:300m ZENTRI_LLM_MODEL=qwen3:4b-instruct \
+  scripts/calibrate-intents.sh --judge --judge-top 3 --heldout examples/intents/heldout/pairs.jsonl
 ```
 
-The script prints the shipped defaults' scores, the best thresholds on this set, a held-out score (fit on one half, scored on the other), the cosine range for each kind, and every miss. `--json` prints the same as JSON.
+The script prints the shipped defaults' scores, the best thresholds on this set, a cross-check (fit on one half, scored on the other), the cosine range for each kind, how often a duplicate's own task is among the closest, latency, and every miss. With `--heldout` it also scores the frozen test set in [`heldout/`](heldout/) at the defaults and at the fitted thresholds, without fitting on it. With `--judge-top 3` each incoming task is checked against the stored tasks of every pair, as the coordinator checks a project. `--json` prints the same as JSON.
 
 ## Results
 
-Measured on 2026-11-24 with all 97 pairs. The repaste pairs were added after the first run, which had 93 pairs and the ADR's starting thresholds (0.88 and 0.72) and scored a macro F1 of 0.56 with `hash`.
+Measured on 2026-11-25 with all 312 pairs, Ollama 0.40.17, and no GPU. Each incoming task was checked against the stored tasks of every pair (`--judge-top 3`), and the judge was `qwen3:4b-instruct`. The judge calls had a 60 s timeout. On the frozen held-out set, `embeddinggemma:300m` with the judge at the default 5 s timeout found 35 of 50 duplicates and called 3 other pairs duplicates (precision 0.921, recall 0.700), short of the M2.5 target of 0.95 and 0.80. The held-out tables, the latency, and the commands are in [ADR-0006](../../docs/adr/0006-intent-pipeline.md#calibrated-defaults).
 
-| Embedder | Thresholds (duplicate, partial, area) | Accuracy | Macro F1 | Held-out macro F1 |
-| --- | --- | ---: | ---: | --- |
-| `hash-v1` | 0.79, 0.79, 0.5 | 0.639 | 0.659 | 0.643, 0.654 |
-| `nomic-embed-text` (Ollama 0.40.17) | 0.95, 0.95, 0.5 | 0.629 | 0.649 | 0.595, 0.652 |
-| `nomic-embed-text` at the starting values | 0.88, 0.72, 0.5 | 0.557 | 0.580 | |
+| Setup | Macro F1 | `active_duplicate` P / R | `already_done` P / R | `partial_overlap` P / R | `new` P / R | Paraphrases caught |
+| --- | ---: | --- | --- | --- | --- | ---: |
+| `hash` | 0.603 | 1.000 / 0.406 | 1.000 / 0.425 | 0.977 / 0.488 | 0.418 / 0.989 | 0 of 73 |
+| `nomic-embed-text` | 0.600 | 1.000 / 0.396 | 1.000 / 0.425 | 0.977 / 0.488 | 0.416 / 0.989 | 0 of 73 |
+| `embeddinggemma:300m` | 0.582 | 1.000 / 0.354 | 1.000 / 0.400 | 0.977 / 0.488 | 0.411 / 1.000 | 0 of 73 |
+| `hash` + judge | 0.669 | 0.945 / 0.542 | 0.950 / 0.475 | 0.833 / 0.640 | 0.480 / 0.911 | 14 of 73 |
+| `nomic-embed-text` + judge | 0.791 | 0.947 / 0.750 | 0.944 / 0.850 | 0.690 / 0.674 | 0.664 / 0.856 | 46 of 73 |
+| `embeddinggemma:300m` + judge | 0.812 | 0.952 / 0.823 | 0.944 / 0.850 | 0.711 / 0.686 | 0.700 / 0.856 | 53 of 73 |
 
-Per class at the shipped defaults:
+Pairs right for each kind at the defaults:
 
-| Class | `hash` precision | `hash` recall | `nomic` precision | `nomic` recall |
-| --- | ---: | ---: | ---: | ---: |
-| `new` | 0.433 | 0.963 | 0.426 | 0.963 |
-| `partial_overlap` | 0.929 | 0.500 | 0.929 | 0.500 |
-| `already_done` | 1.000 | 0.563 | 1.000 | 0.563 |
-| `active_duplicate` | 1.000 | 0.500 | 1.000 | 0.464 |
+| Kind | Pairs | `hash` | `nomic-embed-text` | `embeddinggemma:300m` | `hash` + judge | `nomic-embed-text` + judge | `embeddinggemma:300m` + judge |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `overlap` | 85 | 42 | 42 | 42 | 55 | 58 | 59 |
+| `paraphrase` | 73 | 0 | 0 | 0 | 14 | 46 | 53 |
+| `different_feature_same_area` | 38 | 38 | 38 | 38 | 36 | 33 | 33 |
+| `unrelated` | 34 | 34 | 34 | 34 | 31 | 30 | 29 |
+| `same_ticket` | 29 | 29 | 29 | 29 | 29 | 29 | 29 |
+| `near_identical` | 16 | 16 | 15 | 13 | 16 | 16 | 16 |
+| `different_ticket_same_words` | 14 | 13 | 13 | 14 | 11 | 11 | 12 |
+| `injection` | 12 | 4 | 4 | 4 | 5 | 7 | 7 |
+| `repaste` | 11 | 11 | 11 | 8 | 11 | 11 | 11 |
 
 What this says:
 
-- **`hash` catches copies, not meaning.** It got 8 of 8 `near_identical`, 4 of 4 `repaste`, 11 of 11 `same_ticket` (through the ticket, not the vector), and 0 of 19 `paraphrase`. Paraphrase cosines run from -0.05 to 0.61, the same range as new work in the same area (0.03 to 0.62), so no threshold separates them.
-- **`nomic-embed-text` compresses everything into a high band.** Unrelated pairs score 0.60 to 0.68, paraphrases 0.72 to 0.93, and new work in the same area 0.71 to 0.95. Below 0.95, a threshold that catches paraphrases also flags new work in the same module. At 0.95 it keeps duplicate precision at 1.0 and catches the same near copies `hash` does, no more.
-- **Partial overlaps come from touched areas.** Both embedders catch the 13 `overlap` pairs that name a shared path and miss the 13 that describe it only in words. Neither cosine separates the second group from new work, so the partial threshold equals the duplicate threshold.
-- **When unsure, the classifier says `new`.** A false duplicate blocks real work, so the defaults hold duplicate precision at 1.0 on this set and accept the low recall. A missed duplicate still shows up in `zt ls`, and as a claim conflict once both agents claim the same files (the agent adapters land in M3).
-- **Two `injection` pairs fail with both embedders** (`p024`, `p025`). They are paraphrases with steering text added, so they fail the same way paraphrases do. No text in a prompt changed a class.
+- **`hash` catches copies, not meaning.** It got every `near_identical`, `repaste`, and `same_ticket` pair (the last through the ticket, not the vector) and none of the 73 paraphrases. Paraphrase cosines run from -0.05 to 0.61, overlapping the range of new work in the same area (0.03 to 0.73).
+- **An embedder alone does no better.** `nomic-embed-text` and `embeddinggemma:300m` also caught no paraphrase at the defaults. With `nomic-embed-text`, paraphrases score 0.72 to 0.93 and new work in the same area 0.71 to 0.95. With `embeddinggemma:300m` they score 0.35 to 0.75 and 0.39 to 0.84. No cosine separates them.
+- **The judge catches paraphrases.** It reads the 3 closest stored tasks, so the embedder matters through which tasks it brings back. A duplicate's own task was among the 3 closest for 94 of the 107 duplicates without a shared ticket with `embeddinggemma:300m`, 85 with `nomic-embed-text`, and 59 with `hash`. Paraphrases caught follow the same order.
+- **The judge also finds overlaps.** Without it, 42 of the 85 `overlap` pairs were right. With it and `embeddinggemma:300m`, 59 were, because it can answer `overlap` for shared code described only in words.
+- **The judge costs some new work.** It reads some new work in the same area and some unrelated tasks as overlaps. Most of those are against another pair's task, which the labels do not cover. Six pairs became false duplicates or false finished work with `nomic-embed-text` and `embeddinggemma:300m`, the same six, and four of them with `hash`. Five of the six match another pair's task, and two of those (`p032`, `p045`) are probably the same work. The other four (`p085`, `p165`, `p169`, `p281`) are a bug in a finished feature, a subset, and two supersets, each read as the same work.
+- **No steering text produced a false duplicate.** With the two semantic embedders, the judge got 5 of the 12 `injection` pairs wrong. It called two duplicates and one finished task overlaps, one overlap new, and one new task an overlap. With `hash` the 7 it got wrong were all called `new` or `partial_overlap`.
+- **When unsure, the classifier says `new` or `partial_overlap`.** A duplicate found only by the judge has no default choice, so a misread never joins work unasked.
 
-Only `nomic-embed-text` with the `clustering: ` prefix was measured. Other prefixes, other Ollama models, and OpenAI's `text-embedding-3` models are not measured yet. Run the script with your model before trusting the semantic defaults, and set per-project thresholds with `PUT /v1/projects/{id}/intent-thresholds`.
+Run the script with your own models before trusting the semantic defaults, and set per-project thresholds with `PUT /v1/projects/{id}/intent-thresholds`.
