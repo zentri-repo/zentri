@@ -70,6 +70,20 @@ Goal: every task is compared with existing work before an agent runs, and two id
 
 Demo: `make build e2e`, or follow the quickstart in the README with `make dev` and `zt`.
 
+## M2.5: Dedup quality (in progress)
+
+Goal: catch duplicates that use different words, without blocking real work. The M2 baseline (97 pairs) caught 0 of 19 paraphrases, and `active_duplicate` recall was 0.46 to 0.50. Owner approved doing this before M3 on 2026-11-25.
+
+- [ ] Frozen held-out test set, written before any tuning and never used to fit thresholds
+- [ ] Larger training set (at least 300 pairs) covering paraphrase, same area but different work, same ticket, and re-paste
+- [ ] Measure embedders that fit 768 dimensions (native or Matryoshka truncation) on Ollama, plus OpenAI `text-embedding-3-small` if a key is supplied
+- [ ] Measure what is embedded: raw prompt, normalized text, or LLM-extracted summary
+- [ ] Optional LLM judge over the top candidates, only when an LLM is configured, with a strict schema and the same injection defenses as the extractor
+- [ ] New defaults chosen on the training set, reported on the held-out set, recorded in ADR-0006
+- [ ] Target: `active_duplicate` precision ≥ 0.95 and recall ≥ 0.80 on the held-out set with a local model. If no local setup reaches it, report the best one and the gap.
+
+Owner decisions, 2026-11-25: `claude` stays the default agent. A prompt visible in local `ps` is acceptable for the `local-dev` launcher.
+
 ## M3: MCP and agent adapters
 
 - [ ] MCP server (Streamable HTTP plus stdio shim) with every tool, and notices piggybacked on each response
