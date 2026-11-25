@@ -40,18 +40,27 @@ Goal: the coordinator stores users, projects, sessions, and file claims, authent
 - [x] End-to-end test `scripts/e2e-m1.sh`: compose up, bootstrap admin, create project and user, redeem invite, two sessions collide on a claim, audit verify passes and then catches a tampered row
 - [x] Least-privilege database roles: Compose migrates as the owner and serves as `zentri_coordinator`, which cannot `DELETE` or change `audit_log`
 - [~] Pinned dependencies: goose, client_golang, OpenTelemetry, `x/text`, and `x/time` are one release behind, because their newest releases need Go 1.26 ([ADR-0005](../adr/0005-coordinator-persistence-claims-audit.md#pinned-dependencies)). Moving to Go 1.26 is an open decision in `NEEDS.md`.
-- [~] The claim rate limit (60 a minute per session) is counted in memory per coordinator process. That is enough for the single-coordinator v0.1 deployment.
+- [~] The claim rate limit (60 a minute per session) is counted in memory per coordinator process. That is enough for the single-coordinator v0.1 deployment. Owner deferred a shared limiter on 2026-11-24.
 - [~] CI has not run the M1 commits on GitHub yet. They are local until the owner pushes.
 
 Demo: `make build test test-integration lint e2e`, or follow the quickstart in the README with `make dev` and `curl`.
 
-## M2: Intent dedup
+## M2: Intent dedup (in progress)
 
-- [ ] `IntentExtractor` (OpenAI-compatible endpoint plus offline heuristics) and `Embedder` (OpenAI-compatible plus Ollama `nomic-embed-text`, plus an offline deterministic fallback)
-- [ ] Matching (pgvector cosine, ticket ID, touched-area overlap), classification, per-project thresholds, calibration script
-- [ ] Same-user and different-user rules, forks
-- [ ] Atomic registration with a per-project advisory lock. Test: 20 parallel identical starts produce exactly one `new`.
-- [ ] CLI: `zt login`, `zt start` with the `local-dev` launcher, `zt ls`, `zt attach`, `zt status`, `zt done`
+Goal: every task is compared with existing work before an agent runs, and two identical starts cannot both win. Design: [ADR-0006](../adr/0006-intent-pipeline.md).
+
+- [ ] Raise the Go floor to 1.26 (owner approved 2026-11-24) and lift the M1 pins that were held back
+- [ ] Migration: `intents` (vector(768), embedding_model, fork_of, ticket_ref, touched_areas, encrypted raw_prompt) and per-project thresholds
+- [ ] `IntentExtractor`: heuristic (always), plus an LLM extractor on an OpenAI-compatible endpoint with a strict JSON schema
+- [ ] `Embedder`: openai, ollama (`nomic-embed-text`), and hash (offline). Dimension check at start-up.
+- [ ] Matching and classification, ranked candidates with reasons, degraded mode, background re-embed
+- [ ] Same-user and different-user resolutions, forks, escalation notice
+- [ ] Atomic registration with a per-project advisory lock and a 5 s dedup window. Test: 20 parallel identical starts produce exactly one `new`.
+- [ ] Labeled dataset `examples/intents/` and `scripts/calibrate-intents`. Defaults recorded in ADR-0006.
+- [ ] `pkg/launcher` with the `local-dev` launcher (worktree plus tmux, marked insecure)
+- [ ] CLI: `zt login`, `zt start`, `zt ls`, `zt attach`, `zt status`, `zt done`, with `--json` on read commands and flags for every prompt
+- [ ] Integration tests against real Postgres and against a fake OpenAI-compatible server. Prompt-injection test: the LLM output tries to set a status, and the schema rejects it.
+- [ ] End-to-end test `scripts/e2e-m2.sh`: two users start the same ticket, the second sees `active_duplicate` and joins as watcher. A same-user duplicate offers four choices. Offline mode works with no LLM.
 
 ## M3: MCP and agent adapters
 
@@ -64,6 +73,7 @@ Demo: `make build test test-integration lint e2e`, or follow the quickstart in t
 ## M4: Sandboxing and enforcement
 
 - [ ] `openshell` launcher (CLI first, Go SDK prototype), per-agent policies, session tokens, heartbeat
+- [ ] `/metrics` requires a token when the coordinator listens beyond localhost (owner approved 2026-11-24)
 - [ ] GitHub check (App and Action)
 - [ ] `zt doctor`
 - [ ] Section 11 collision scenario passes in CI
