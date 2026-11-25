@@ -55,6 +55,16 @@ var routes = []Route{
 	{Method: "POST", Pattern: "/v1/sessions/{session_id}/claims/release", OperationID: "releaseClaims", Action: auth.ClaimsRelease, h: releaseClaims},
 	{Method: "GET", Pattern: "/v1/sessions/{session_id}/notices", OperationID: "listNotices", Action: auth.NoticesList, h: listNotices},
 	{Method: "POST", Pattern: "/v1/sessions/{session_id}/notices/ack", OperationID: "ackNotices", Action: auth.NoticesAck, h: ackNotices},
+
+	{Method: "POST", Pattern: "/v1/projects/{project_id}/intents/check", OperationID: "checkIntent", Action: auth.IntentsCheck, h: checkIntent},
+	{Method: "POST", Pattern: "/v1/projects/{project_id}/intents", OperationID: "registerIntent", Action: auth.IntentsCreate, h: registerIntent},
+	{Method: "GET", Pattern: "/v1/projects/{project_id}/intents", OperationID: "listIntents", Action: auth.IntentsList, h: listIntents},
+	{Method: "GET", Pattern: "/v1/intents/{intent_id}", OperationID: "getIntent", Action: auth.IntentsRead, h: getIntent},
+	{Method: "POST", Pattern: "/v1/intents/{intent_id}/status", OperationID: "setIntentStatus", Action: auth.IntentsTransition, h: setIntentStatus},
+	{Method: "GET", Pattern: "/v1/projects/{project_id}/intent-thresholds", OperationID: "getIntentThresholds", Action: auth.IntentThresholdsRead, h: getIntentThresholds},
+	{Method: "PUT", Pattern: "/v1/projects/{project_id}/intent-thresholds", OperationID: "setIntentThresholds", Action: auth.IntentThresholdsUpdate, h: setIntentThresholds},
+	{Method: "GET", Pattern: "/v1/me/notices", OperationID: "listUserNotices", Action: auth.UserNoticesList, h: listUserNotices},
+	{Method: "POST", Pattern: "/v1/me/notices/ack", OperationID: "ackUserNotices", Action: auth.UserNoticesAck, h: ackUserNotices},
 }
 
 // Routes returns a copy of the route table, for tests and docs.

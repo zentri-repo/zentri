@@ -81,6 +81,15 @@ var expected = map[Action]string{
 	ProjectClaimsList:       "FFFFFFFSS...",
 	NoticesList:             "FF.F...F....",
 	NoticesAck:              "...F...F....",
+	IntentsCheck:            "FFFFFF......",
+	IntentsCreate:           "FFFFFF......",
+	IntentsList:             "FFFFFFFSS...",
+	IntentsRead:             "FFSFSSSSS...",
+	IntentsTransition:       "FFFF........",
+	IntentThresholdsRead:    "FFFFFFF.....",
+	IntentThresholdsUpdate:  "FFF.........",
+	UserNoticesList:         "FFFFFFF.....",
+	UserNoticesAck:          "FFFFFFF.....",
 }
 
 func grantLetter(g Grant) byte {

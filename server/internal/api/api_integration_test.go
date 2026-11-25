@@ -9,12 +9,14 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
 	"zentri.dev/zentri/server/internal/api"
 	"zentri.dev/zentri/server/internal/auth"
 	"zentri.dev/zentri/server/internal/domain"
+	"zentri.dev/zentri/server/internal/intents"
 	"zentri.dev/zentri/server/internal/testdb"
 )
 
@@ -28,6 +30,8 @@ type cast struct {
 	project, project2  uuid.UUID
 	session, peerSess  uuid.UUID
 	ownerTokenToRevoke uuid.UUID
+	// intent is the owner's, in project.
+	intent uuid.UUID
 }
 
 func newCast(t *testing.T) *cast {
@@ -39,7 +43,8 @@ func newCast(t *testing.T) *cast {
 	c.eng = w.User(t, "eng", domain.RoleEngineer)
 	c.requester = w.User(t, "req", domain.RoleRequester)
 	c.viewer = w.User(t, "view", domain.RoleViewer)
-	c.project = w.Project(t, "one").ID
+	one := w.Project(t, "one")
+	c.project = one.ID
 	c.project2 = w.Project(t, "two").ID
 
 	s, own := w.Session(t, c.owner, c.project)
@@ -64,6 +69,15 @@ func newCast(t *testing.T) *cast {
 		t.Fatal(err)
 	}
 	c.ownerTokenToRevoke = r.TokenInfo.ID
+
+	// The owner's intent. Registering it starts a second session of the
+	// owner's, which no path in the walk names.
+	reg, err := w.Intents.Register(testdb.Ctx(t), c.owner.P, one, intents.RegisterInput{
+		Input: intents.Input{Prompt: "walk the authorization table for intents"}})
+	if err != nil || !reg.Registered {
+		t.Fatalf("register: %+v %v", reg, err)
+	}
+	c.intent = reg.Intent.ID
 	return c
 }
 
@@ -73,6 +87,7 @@ func (c *cast) path(rt api.Route) string {
 		"{token_id}", c.ownerTokenToRevoke.String(),
 		"{project_id}", c.project.String(),
 		"{session_id}", c.session.String(),
+		"{intent_id}", c.intent.String(),
 	).Replace(rt.Pattern)
 }
 
@@ -118,6 +133,15 @@ func TestAuthorizationEveryRoute(t *testing.T) {
 		"releaseClaims":          "1 0 1 0 0 0 1 0 0 0 0",
 		"listNotices":            "1 0 1 0 0 0 1 0 0 0 0",
 		"ackNotices":             "0 0 1 0 0 0 1 0 0 0 0",
+		"checkIntent":            "1 1 1 1 1 0 0 0 0 0 0",
+		"registerIntent":         "1 1 1 1 1 0 0 0 0 0 0",
+		"listIntents":            "1 1 1 1 1 1 1 1 0 0 0",
+		"getIntent":              "1 1 1 1 1 1 1 1 0 0 0",
+		"setIntentStatus":        "1 1 1 0 0 0 0 0 0 0 0",
+		"getIntentThresholds":    "1 1 1 1 1 1 0 0 0 0 0",
+		"setIntentThresholds":    "1 1 0 0 0 0 0 0 0 0 0",
+		"listUserNotices":        "1 1 1 1 1 1 0 0 0 0 1",
+		"ackUserNotices":         "1 1 1 1 1 1 0 0 0 0 1",
 	}
 
 	seen := map[string]bool{}
@@ -126,6 +150,9 @@ func TestAuthorizationEveryRoute(t *testing.T) {
 			continue
 		}
 		seen[rt.OperationID] = true
+		// Each caller spends one request per route. A tenth of a second
+		// refills one user-token request, so the walk never trips a limit.
+		c.w.Clock.Advance(100 * time.Millisecond)
 		row, ok := expect[rt.OperationID]
 		if !ok {
 			t.Errorf("%s %s (%s) has no row in the expected table", rt.Method, rt.Pattern, rt.OperationID)
@@ -137,13 +164,13 @@ func TestAuthorizationEveryRoute(t *testing.T) {
 		}
 		for i, cl := range callers {
 			var body any
-			if rt.Method == http.MethodPost {
+			if rt.Method == http.MethodPost || rt.Method == http.MethodPut {
 				body = `{"__invalid__":1}`
 			}
 			res := c.w.Do(t, rt.Method, c.path(rt), cl.who.Token, body)
 			allowed := res.Status != 401 && res.Status != 403 && res.Status != 404 && res.Status < 500
 			switch {
-			case res.Status == 401 || res.Status >= 500:
+			case res.Status == 401 || res.Status == 429 || res.Status >= 500:
 				t.Errorf("%s as %s: status %d %s", rt.OperationID, cl.col, res.Status, res.Body)
 			case cells[i] == "1" && !allowed:
 				t.Errorf("%s as %s: status %d %s, want allowed", rt.OperationID, cl.col, res.Status, res.Body)
@@ -232,6 +259,9 @@ func TestOtherOrgsSeeNothing(t *testing.T) {
 		"/v1/sessions/" + c.session.String(),
 		"/v1/sessions/" + c.session.String() + "/claims",
 		"/v1/sessions/" + c.session.String() + "/notices",
+		"/v1/projects/" + c.project.String() + "/intents",
+		"/v1/projects/" + c.project.String() + "/intent-thresholds",
+		"/v1/intents/" + c.intent.String(),
 	} {
 		if res := c.w.Do(t, "GET", path, f, nil); res.Status != http.StatusNotFound {
 			t.Errorf("foreign GET %s: %d, want 404", path, res.Status)

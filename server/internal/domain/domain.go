@@ -84,15 +84,101 @@ const (
 // ReleaseReasons mirrors file_claims_release_reason_check.
 var ReleaseReasons = []ReleaseReason{ReleaseExplicit, ReleaseSessionEnd, ReleaseExpired, ReleaseWaitingHuman}
 
-// NoticeKind is the type of a notice delivered to a session.
+// NoticeKind is the type of a notice delivered to a session or a user.
 type NoticeKind string
 
-// NoticeClaimConflict tells a session that another session wanted a path it
-// holds, or holds a path it wanted.
-const NoticeClaimConflict NoticeKind = "claim_conflict"
+// Notice kinds.
+const (
+	// NoticeClaimConflict tells a session that another session wanted a path
+	// it holds, or holds a path it wanted.
+	NoticeClaimConflict NoticeKind = "claim_conflict"
+	// NoticeIntentEscalated tells a lead that a user escalated a duplicate.
+	NoticeIntentEscalated NoticeKind = "intent_escalated"
+	// NoticeIntentWatcher tells an intent's owner that someone joined it as a
+	// watcher instead of starting the same work.
+	NoticeIntentWatcher NoticeKind = "intent_watcher"
+)
 
 // NoticeKinds mirrors notices_kind_check.
-var NoticeKinds = []NoticeKind{NoticeClaimConflict}
+var NoticeKinds = []NoticeKind{NoticeClaimConflict, NoticeIntentEscalated, NoticeIntentWatcher}
+
+// IntentStatus is an intent's lifecycle state (ADR-0006).
+type IntentStatus string
+
+// Intent states. Merged, watching, and escalated intents never run an agent.
+const (
+	IntentActive    IntentStatus = "active"
+	IntentQueued    IntentStatus = "queued"
+	IntentDone      IntentStatus = "done"
+	IntentAbandoned IntentStatus = "abandoned"
+	IntentMerged    IntentStatus = "merged"
+	IntentWatching  IntentStatus = "watching"
+	IntentEscalated IntentStatus = "escalated"
+)
+
+// IntentStatuses mirrors intents_status_check.
+var IntentStatuses = []IntentStatus{
+	IntentActive, IntentQueued, IntentDone, IntentAbandoned,
+	IntentMerged, IntentWatching, IntentEscalated,
+}
+
+// Valid reports whether s is a known state.
+func (s IntentStatus) Valid() bool { return slices.Contains(IntentStatuses, s) }
+
+// Terminal reports whether s ends the intent.
+func (s IntentStatus) Terminal() bool {
+	return s == IntentDone || s == IntentAbandoned || s == IntentMerged
+}
+
+// Matchable reports whether new intents are compared against one in state s.
+func (s IntentStatus) Matchable() bool {
+	return s == IntentActive || s == IntentQueued || s == IntentDone
+}
+
+// IntentClass is the result of comparing a new intent with existing work.
+type IntentClass string
+
+// Classes, from least to most blocking.
+const (
+	ClassNew             IntentClass = "new"
+	ClassPartialOverlap  IntentClass = "partial_overlap"
+	ClassAlreadyDone     IntentClass = "already_done"
+	ClassActiveDuplicate IntentClass = "active_duplicate"
+)
+
+// IntentClasses mirrors intents_class_check, least blocking first.
+var IntentClasses = []IntentClass{ClassNew, ClassPartialOverlap, ClassAlreadyDone, ClassActiveDuplicate}
+
+// Valid reports whether c is a known class.
+func (c IntentClass) Valid() bool { return slices.Contains(IntentClasses, c) }
+
+// Rank orders classes: a higher rank wins when candidates disagree.
+func (c IntentClass) Rank() int { return slices.Index(IntentClasses, c) }
+
+// Resolution is what the caller chose to do about a match.
+type Resolution string
+
+// Resolutions. ResolutionNone registers a new intent and is valid only when
+// the class is new.
+const (
+	ResolutionNone          Resolution = ""
+	ResolutionMerge         Resolution = "merge"
+	ResolutionQueue         Resolution = "queue"
+	ResolutionRunAnyway     Resolution = "run_anyway"
+	ResolutionFork          Resolution = "fork"
+	ResolutionJoinAsWatcher Resolution = "join_as_watcher"
+	ResolutionEscalate      Resolution = "escalate"
+)
+
+// Resolutions mirrors intents_resolution_check. It leaves out ResolutionNone,
+// which is stored as NULL.
+var Resolutions = []Resolution{
+	ResolutionMerge, ResolutionQueue, ResolutionRunAnyway, ResolutionFork,
+	ResolutionJoinAsWatcher, ResolutionEscalate,
+}
+
+// Valid reports whether r is a known resolution or ResolutionNone.
+func (r Resolution) Valid() bool { return r == ResolutionNone || slices.Contains(Resolutions, r) }
 
 // TokenKind is the kind of a bearer token (ADR-0003).
 type TokenKind string

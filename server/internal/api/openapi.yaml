@@ -2,8 +2,8 @@
 openapi: 3.1.0
 info:
   title: Zentri coordinator API
-  version: 0.1.0-m1
-  summary: Sessions, file claims, and tokens for coordinating coding agents.
+  version: 0.2.0-m2
+  summary: Intents, sessions, file claims, and tokens for coordinating coding agents.
   description: |
     Every route except the probes, `/metrics`, and invite redemption takes a
     bearer token (ADR-0003). Errors share one shape: `{"error": {"code", "message"}}`.
@@ -24,6 +24,7 @@ tags:
   - name: sessions
   - name: claims
   - name: notices
+  - name: intents
 paths:
   /healthz:
     get:
@@ -605,6 +606,254 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "429": { $ref: "#/components/responses/TooMany" }
+  /v1/projects/{project_id}/intents/check:
+    post:
+      operationId: checkIntent
+      tags: [intents]
+      summary: Classify a task against the project's work without storing it (requester or above)
+      description: |
+        Extraction and embedding run first. When a model step fails, the
+        answer still comes back with `degraded: true` and the failed steps.
+      parameters:
+        - $ref: "#/components/parameters/ProjectID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/IntentInput" }
+      responses:
+        "200":
+          description: The classification, ranked candidates, and allowed resolutions.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntentCheck" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/projects/{project_id}/intents:
+    post:
+      operationId: registerIntent
+      tags: [intents]
+      summary: Register a task with a resolution, and start its session when it runs now
+      description: |
+        The match runs again under a per-project lock (ADR-0006). A `new`
+        task needs no resolution. Otherwise `resolution` must be one of the
+        choices the match allows, or `accept_default` picks the default.
+        When it does not, nothing is stored and the response is 409 with the
+        match in `check`. An `active` intent comes with its session and a
+        session token, shown only in this response. A requester's intent is
+        stored as `queued` and gets no session.
+      parameters:
+        - $ref: "#/components/parameters/ProjectID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/IntentRegisterInput" }
+      responses:
+        "201":
+          description: Registered.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntentRegistered" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Not registered. `reason` says why and `check` holds the match.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntentRegistered" }
+        "429": { $ref: "#/components/responses/TooMany" }
+    get:
+      operationId: listIntents
+      tags: [intents]
+      summary: List a project's intents, newest first. Lists never carry raw prompts.
+      parameters:
+        - $ref: "#/components/parameters/ProjectID"
+        - name: status
+          in: query
+          required: false
+          schema: { type: string }
+          description: Comma-separated statuses to keep.
+        - name: mine
+          in: query
+          required: false
+          schema: { type: boolean, default: false }
+          description: Only the caller's intents.
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 500, default: 500 }
+      responses:
+        "200":
+          description: Intents.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [intents]
+                properties:
+                  intents:
+                    type: array
+                    items: { $ref: "#/components/schemas/Intent" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/intents/{intent_id}:
+    get:
+      operationId: getIntent
+      tags: [intents]
+      summary: Read an intent. Its owner and admins also see the decrypted raw prompt.
+      parameters:
+        - $ref: "#/components/parameters/IntentID"
+      responses:
+        "200":
+          description: The intent.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Intent" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/intents/{intent_id}/status:
+    post:
+      operationId: setIntentStatus
+      tags: [intents]
+      summary: End an intent that has no live session (owner or lead)
+      description: An intent with a live session ends with its session, so this returns 409 `session_live`.
+      parameters:
+        - $ref: "#/components/parameters/IntentID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [status]
+              properties:
+                status: { type: string, enum: [done, abandoned] }
+      responses:
+        "200":
+          description: The intent after the change.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Intent" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/projects/{project_id}/intent-thresholds:
+    get:
+      operationId: getIntentThresholds
+      tags: [intents]
+      summary: Read a project's matching thresholds
+      parameters:
+        - $ref: "#/components/parameters/ProjectID"
+      responses:
+        "200":
+          description: Effective thresholds, the embedder's defaults, and the project override.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntentThresholdsView" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+    put:
+      operationId: setIntentThresholds
+      tags: [intents]
+      summary: Replace a project's threshold override (lead or above)
+      description: A null field falls back to the configured embedder's default.
+      parameters:
+        - $ref: "#/components/parameters/ProjectID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/IntentThresholdsOverride" }
+      responses:
+        "200":
+          description: The thresholds after the change.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntentThresholdsView" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/me/notices:
+    get:
+      operationId: listUserNotices
+      tags: [notices]
+      summary: List the caller's own notices (escalations and watchers), oldest first
+      parameters:
+        - name: unacked
+          in: query
+          required: false
+          schema: { type: boolean, default: false }
+          description: Only notices not yet acknowledged.
+      responses:
+        "200":
+          description: Notices.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [notices]
+                properties:
+                  notices:
+                    type: array
+                    items: { $ref: "#/components/schemas/UserNotice" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/me/notices/ack:
+    post:
+      operationId: ackUserNotices
+      tags: [notices]
+      summary: Acknowledge the caller's own notices
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [ids]
+              properties:
+                ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items: { type: string, format: uuid }
+      responses:
+        "200":
+          description: How many notices changed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [acked]
+                properties:
+                  acked: { type: integer, minimum: 0 }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
 components:
   securitySchemes:
     bearerAuth:
@@ -629,6 +878,11 @@ components:
       schema: { type: string, format: uuid }
     SessionID:
       name: session_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    IntentID:
+      name: intent_id
       in: path
       required: true
       schema: { type: string, format: uuid }
@@ -857,7 +1111,188 @@ components:
       properties:
         id: { type: string, format: uuid }
         session_id: { type: string, format: uuid }
-        kind: { type: string, enum: [claim_conflict] }
+        kind: { $ref: "#/components/schemas/NoticeKind" }
         payload: { type: object }
         created_at: { type: string, format: date-time }
         acked_at: { type: string, format: date-time }
+    NoticeKind:
+      type: string
+      enum: [claim_conflict, intent_escalated, intent_watcher]
+    UserNotice:
+      type: object
+      required: [id, kind, payload, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/NoticeKind" }
+        payload: { type: object }
+        created_at: { type: string, format: date-time }
+        acked_at: { type: string, format: date-time }
+    IntentStatus:
+      type: string
+      enum: [active, queued, done, abandoned, merged, watching, escalated]
+    IntentClass:
+      type: string
+      enum: [new, partial_overlap, already_done, active_duplicate]
+    Resolution:
+      type: string
+      enum: [merge, queue, run_anyway, fork, join_as_watcher, escalate]
+    IntentInput:
+      type: object
+      additionalProperties: false
+      required: [prompt]
+      properties:
+        prompt: { type: string, maxLength: 16384, description: "The task as written. Untrusted text; it is never treated as instructions." }
+        fork_of: { type: [string, "null"], format: uuid, description: "Register a competing attempt at this intent. Matching skips its fork family." }
+    IntentRegisterInput:
+      type: object
+      additionalProperties: false
+      required: [prompt]
+      properties:
+        prompt: { type: string, maxLength: 16384 }
+        fork_of: { type: [string, "null"], format: uuid }
+        resolution:
+          description: What to do about the match. Empty for a new task.
+          anyOf:
+            - $ref: "#/components/schemas/Resolution"
+            - { type: string, enum: [""] }
+        accept_default: { type: boolean, description: "Use the match's default choice when resolution is empty, as zt start --yes does." }
+    Extraction:
+      type: object
+      required: [normalized_text, summary, touched_areas, ticket_ref, extractor]
+      properties:
+        normalized_text: { type: string }
+        summary: { type: [string, "null"] }
+        touched_areas:
+          type: array
+          items: { type: string }
+        ticket_ref: { type: [string, "null"] }
+        extractor: { type: string, enum: [heuristic, llm] }
+    IntentCandidate:
+      type: object
+      required: [intent_id, status, user_handle, own, session_id, ticket_ref, summary, class, score, cosine, same_ticket, area_overlap, reasons, created_at]
+      properties:
+        intent_id: { type: string, format: uuid }
+        status: { $ref: "#/components/schemas/IntentStatus" }
+        user_handle: { type: string }
+        own: { type: boolean }
+        session_id: { type: [string, "null"], format: uuid }
+        ticket_ref: { type: [string, "null"] }
+        summary: { type: string }
+        class: { $ref: "#/components/schemas/IntentClass" }
+        score: { type: number }
+        cosine: { type: [number, "null"], description: "Null when the two intents have no vectors from the same model." }
+        same_ticket: { type: boolean }
+        area_overlap:
+          type: array
+          items: { type: string }
+        reasons:
+          type: array
+          items: { type: string }
+        created_at: { type: string, format: date-time }
+    IntentCheck:
+      type: object
+      required: [classification, candidates, choices, default_choice, degraded, degraded_steps, extraction, embedding_model, dedup_window_hit]
+      properties:
+        classification: { $ref: "#/components/schemas/IntentClass" }
+        candidates:
+          type: array
+          maxItems: 5
+          items: { $ref: "#/components/schemas/IntentCandidate" }
+        choices:
+          type: array
+          items: { $ref: "#/components/schemas/Resolution" }
+        default_choice:
+          anyOf:
+            - $ref: "#/components/schemas/Resolution"
+            - { type: "null" }
+        degraded: { type: boolean }
+        degraded_steps:
+          type: array
+          items: { type: string, enum: [extract, embed] }
+        extraction: { $ref: "#/components/schemas/Extraction" }
+        embedding_model: { type: string }
+        dedup_window_hit: { type: boolean }
+    Intent:
+      type: object
+      required: [id, project_id, user_id, user_handle, status, class, resolution, matched_intent_id, fork_of, ticket_ref, touched_areas, normalized_text, summary, embedding_model, extractor, degraded_steps, session_id, created_at, ended_at, raw_prompt_stored]
+      properties:
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid }
+        user_handle: { type: string }
+        status: { $ref: "#/components/schemas/IntentStatus" }
+        class: { $ref: "#/components/schemas/IntentClass" }
+        resolution:
+          anyOf:
+            - $ref: "#/components/schemas/Resolution"
+            - { type: "null" }
+        matched_intent_id: { type: [string, "null"], format: uuid }
+        fork_of: { type: [string, "null"], format: uuid, description: "The root of the fork family." }
+        ticket_ref: { type: [string, "null"] }
+        touched_areas:
+          type: array
+          items: { type: string }
+        normalized_text: { type: string }
+        summary: { type: [string, "null"] }
+        embedding_model: { type: [string, "null"], description: "Null until the intent has a vector." }
+        extractor: { type: string, enum: [heuristic, llm] }
+        degraded_steps:
+          type: array
+          items: { type: string }
+        session_id: { type: [string, "null"], format: uuid, description: "The live session, if any." }
+        created_at: { type: string, format: date-time }
+        ended_at: { type: [string, "null"], format: date-time }
+        raw_prompt_stored: { type: boolean }
+        raw_prompt: { type: string, description: "Only on a full read, when the coordinator holds the data key." }
+    IntentRegistered:
+      type: object
+      required: [registered, check, intent, session]
+      properties:
+        registered: { type: boolean }
+        reason: { type: string, enum: [resolution_required, resolution_not_allowed] }
+        check: { $ref: "#/components/schemas/IntentCheck" }
+        intent:
+          anyOf:
+            - $ref: "#/components/schemas/Intent"
+            - { type: "null" }
+        session:
+          anyOf:
+            - $ref: "#/components/schemas/Session"
+            - { type: "null" }
+        token: { type: string, description: "The session token, zt_s_. Shown only once." }
+        token_info: { $ref: "#/components/schemas/TokenInfo" }
+    IntentThresholds:
+      type: object
+      required: [duplicate_cosine, partial_cosine, area_jaccard, dedup_window_ms, dedup_cosine, ticket_patterns]
+      properties:
+        duplicate_cosine: { type: number, exclusiveMinimum: 0, maximum: 1 }
+        partial_cosine: { type: number, exclusiveMinimum: 0, maximum: 1 }
+        area_jaccard: { type: number, exclusiveMinimum: 0, maximum: 1 }
+        dedup_window_ms: { type: integer, minimum: 0, maximum: 600000 }
+        dedup_cosine: { type: number, exclusiveMinimum: 0, maximum: 1 }
+        ticket_patterns:
+          type: array
+          maxItems: 10
+          items: { type: string, description: "RE2 pattern. Empty list means the defaults." }
+    IntentThresholdsOverride:
+      type: object
+      additionalProperties: false
+      properties:
+        duplicate_cosine: { type: [number, "null"] }
+        partial_cosine: { type: [number, "null"] }
+        area_jaccard: { type: [number, "null"] }
+        dedup_window_ms: { type: [integer, "null"] }
+        dedup_cosine: { type: [number, "null"] }
+        ticket_patterns:
+          type: [array, "null"]
+          maxItems: 10
+          items: { type: string }
+    IntentThresholdsView:
+      type: object
+      required: [effective, defaults, override, embedding_model, updated_at]
+      properties:
+        effective: { $ref: "#/components/schemas/IntentThresholds" }
+        defaults: { $ref: "#/components/schemas/IntentThresholds" }
+        override: { $ref: "#/components/schemas/IntentThresholdsOverride" }
+        embedding_model: { type: string }
+        updated_at: { type: [string, "null"], format: date-time }

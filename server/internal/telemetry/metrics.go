@@ -22,6 +22,8 @@ type Metrics struct {
 	claims       *prometheus.CounterVec
 	abandoned    prometheus.Counter
 	rateLimited  *prometheus.CounterVec
+	intents      *prometheus.CounterVec
+	degraded     *prometheus.CounterVec
 }
 
 // NewMetrics registers the coordinator's metrics plus the Go runtime and
@@ -50,11 +52,19 @@ func NewMetrics() *Metrics {
 			Name: "zentri_rate_limited_total",
 			Help: "Requests rejected by a rate limit, by limiter.",
 		}, []string{"limiter"}),
+		intents: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "zentri_intents_registered_total",
+			Help: "Registered intents by class and resolution.",
+		}, []string{"class", "resolution"}),
+		degraded: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "zentri_intent_degraded_total",
+			Help: "Intent checks that fell back because a model step failed, by step.",
+		}, []string{"step"}),
 	}
 	m.reg.MustRegister(
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
-		m.httpRequests, m.httpDuration, m.claims, m.abandoned, m.rateLimited,
+		m.httpRequests, m.httpDuration, m.claims, m.abandoned, m.rateLimited, m.intents, m.degraded,
 	)
 	return m
 }
@@ -98,4 +108,24 @@ func (m *Metrics) RateLimited(limiter string) {
 		return
 	}
 	m.rateLimited.WithLabelValues(limiter).Inc()
+}
+
+// IntentRegistered counts one registered intent. Resolution is "none" for a
+// new intent.
+func (m *Metrics) IntentRegistered(class, resolution string) {
+	if m == nil {
+		return
+	}
+	if resolution == "" {
+		resolution = "none"
+	}
+	m.intents.WithLabelValues(class, resolution).Inc()
+}
+
+// IntentDegraded counts one check whose model step failed.
+func (m *Metrics) IntentDegraded(step string) {
+	if m == nil {
+		return
+	}
+	m.degraded.WithLabelValues(step).Inc()
 }

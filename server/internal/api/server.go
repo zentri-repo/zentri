@@ -26,6 +26,7 @@ import (
 	"zentri.dev/zentri/server/internal/claims"
 	"zentri.dev/zentri/server/internal/clock"
 	"zentri.dev/zentri/server/internal/domain"
+	"zentri.dev/zentri/server/internal/intents"
 	"zentri.dev/zentri/server/internal/notices"
 	"zentri.dev/zentri/server/internal/projects"
 	"zentri.dev/zentri/server/internal/ratelimit"
@@ -56,6 +57,7 @@ type Deps struct {
 	Sessions *sessions.Service
 	Claims   *claims.Service
 	Notices  *notices.Service
+	Intents  *intents.Service
 	Metrics  *telemetry.Metrics
 	Tracing  *telemetry.Tracing
 	Log      *slog.Logger

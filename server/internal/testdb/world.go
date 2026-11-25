@@ -25,6 +25,7 @@ import (
 	"zentri.dev/zentri/server/internal/claims"
 	"zentri.dev/zentri/server/internal/clock"
 	"zentri.dev/zentri/server/internal/domain"
+	"zentri.dev/zentri/server/internal/intents"
 	"zentri.dev/zentri/server/internal/notices"
 	"zentri.dev/zentri/server/internal/projects"
 	"zentri.dev/zentri/server/internal/sessions"
@@ -47,6 +48,9 @@ type World struct {
 	Claims   *claims.Service
 	Sessions *sessions.Service
 	Notices  *notices.Service
+	// Intents uses the offline hash embedder, no LLM, and DataKey, so raw
+	// prompts are stored. IntentsWith builds one with other models.
+	Intents *intents.Service
 
 	// Admin is the bootstrap admin of the default org.
 	Admin Caller
@@ -54,6 +58,26 @@ type World struct {
 	BootstrapOutput string
 
 	api *api.Server
+	log *slog.Logger
+}
+
+// DataKey is the raw-prompt key every World's intents service holds. It is a
+// fixed test value, not a secret.
+var DataKey = bytes.Repeat([]byte{0x5a}, 32)
+
+// IntentsWith builds an intents service on the World's database, clock,
+// metrics, and logs. A nil Embedder means the hash embedder, and a nil
+// Sealer means one holding DataKey.
+func (w *World) IntentsWith(t testing.TB, cfg intents.Config) *intents.Service {
+	t.Helper()
+	if cfg.Sealer == nil {
+		s, err := intents.NewSealer(DataKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.Sealer = s
+	}
+	return intents.NewService(w.App, w.Clock, cfg, w.Metrics, w.log)
 }
 
 // Caller is a token and the principal it authenticates as.
@@ -82,9 +106,11 @@ func NewWorld(t testing.TB) *World {
 	w.Claims = claims.NewService(db.App, w.Clock, w.Metrics)
 	w.Sessions = sessions.NewService(db.App, w.Clock, w.Claims, w.Metrics, log)
 	w.Notices = notices.NewService(db.App, w.Clock)
+	w.log = log
+	w.Intents = w.IntentsWith(t, intents.Config{})
 	w.api = api.New(api.Deps{
 		DB: db.App, Auth: w.Auth, Projects: w.Projects, Sessions: w.Sessions, Claims: w.Claims,
-		Notices: w.Notices, Metrics: w.Metrics, Log: log, Clock: w.Clock,
+		Notices: w.Notices, Intents: w.Intents, Metrics: w.Metrics, Log: log, Clock: w.Clock,
 	})
 
 	var out bytes.Buffer

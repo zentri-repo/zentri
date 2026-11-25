@@ -31,6 +31,9 @@ func TestEnumsMatchMigrations(t *testing.T) {
 		"file_claims_mode_check":           strs(domain.ClaimModes),
 		"file_claims_release_reason_check": strs(domain.ReleaseReasons),
 		"notices_kind_check":               strs(domain.NoticeKinds),
+		"intents_status_check":             strs(domain.IntentStatuses),
+		"intents_class_check":              strs(domain.IntentClasses),
+		"intents_resolution_check":         strs(domain.Resolutions),
 		"tokens_kind_check":                strs(domain.TokenKinds),
 		"audit_log_actor_kind_check":       strs(domain.ActorKinds),
 	}
@@ -46,7 +49,9 @@ func TestEnumsMatchMigrations(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, m := range checkIn.FindAllStringSubmatch(string(b), -1) {
+		// Only the Up section defines the schema. Down restores older lists.
+		up, _, _ := strings.Cut(string(b), "-- +goose Down")
+		for _, m := range checkIn.FindAllStringSubmatch(up, -1) {
 			var vals []string
 			for _, v := range strings.Split(m[2], ",") {
 				vals = append(vals, strings.Trim(strings.TrimSpace(v), "'"))

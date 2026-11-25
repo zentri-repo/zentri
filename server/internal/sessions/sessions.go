@@ -116,28 +116,41 @@ type Created struct {
 func (s *Service) Create(ctx context.Context, actor audit.Actor, orgID, userID, projectID uuid.UUID) (Created, error) {
 	var out Created
 	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
-		now := s.clock.Now()
-		id := store.NewID()
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO sessions (id, project_id, user_id, status, created_at, last_heartbeat_at)
-			VALUES ($1, $2, $3, 'starting', $4, $4)`, id, projectID, userID, now); err != nil {
-			return fmt.Errorf("sessions: insert: %w", err)
-		}
 		var l audit.Log
-		l.Add(audit.Entry{At: now, Actor: actor, Action: "session.create", ProjectID: &projectID,
-			TargetKind: "session", TargetID: id.String(), Detail: map[string]any{"user_id": userID.String()}})
-		sec, info, err := auth.IssueSessionToken(ctx, tx, &l, actor, now, orgID, userID, id, projectID)
-		if err != nil {
+		var err error
+		if out, err = CreateTx(ctx, tx, &l, actor, s.clock.Now(), orgID, userID, projectID, nil); err != nil {
 			return err
 		}
-		sess, err := scan(tx.QueryRow(ctx, `SELECT `+columns+from+`WHERE s.id = $1`, id))
-		if err != nil {
-			return fmt.Errorf("sessions: read back: %w", err)
-		}
-		out = Created{Session: sess, Token: sec.Value, TokenInfo: info}
 		return l.Flush(ctx, tx)
 	})
 	return out, err
+}
+
+// CreateTx starts a session inside tx, optionally for an intent. The intents
+// service calls it in the transaction that registers the intent, so a
+// registration that wins gets its session and one that loses gets none.
+func CreateTx(ctx context.Context, tx pgx.Tx, l *audit.Log, actor audit.Actor, now time.Time, orgID, userID, projectID uuid.UUID, intentID *uuid.UUID) (Created, error) {
+	id := store.NewID()
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO sessions (id, project_id, user_id, intent_id, status, created_at, last_heartbeat_at)
+		VALUES ($1, $2, $3, $4, 'starting', $5, $5)`, id, projectID, userID, intentID, now); err != nil {
+		return Created{}, fmt.Errorf("sessions: insert: %w", err)
+	}
+	detail := map[string]any{"user_id": userID.String()}
+	if intentID != nil {
+		detail["intent_id"] = intentID.String()
+	}
+	l.Add(audit.Entry{At: now, Actor: actor, Action: "session.create", ProjectID: &projectID,
+		TargetKind: "session", TargetID: id.String(), Detail: detail})
+	sec, info, err := auth.IssueSessionToken(ctx, tx, l, actor, now, orgID, userID, id, projectID)
+	if err != nil {
+		return Created{}, err
+	}
+	sess, err := scan(tx.QueryRow(ctx, `SELECT `+columns+from+`WHERE s.id = $1`, id))
+	if err != nil {
+		return Created{}, fmt.Errorf("sessions: read back: %w", err)
+	}
+	return Created{Session: sess, Token: sec.Value, TokenInfo: info}, nil
 }
 
 // Get returns a session from any org. Callers authorize on Resource().
@@ -218,6 +231,9 @@ func transitionTx(ctx context.Context, tx pgx.Tx, l *audit.Log, actor audit.Acto
 		if err := auth.RevokeSessionTokens(ctx, tx, l, actor, now, sess.ID, sess.ProjectID); err != nil {
 			return Session{}, err
 		}
+		if err := settleIntent(ctx, tx, l, actor, now, sess, to); err != nil {
+			return Session{}, err
+		}
 	case to == domain.SessionWaitingHuman:
 		if _, err := claims.ReleaseSessionTx(ctx, tx, l, actor, now, sess.ID, sess.ProjectID, domain.ReleaseWaitingHuman); err != nil {
 			return Session{}, err
@@ -225,6 +241,31 @@ func transitionTx(ctx context.Context, tx pgx.Tx, l *audit.Log, actor audit.Acto
 	}
 	sess.Status, sess.EndedAt = to, endedAt
 	return sess, nil
+}
+
+// settleIntent ends the active intent a session ran for when the session
+// ends: done becomes done, and failed or abandoned becomes abandoned, so a
+// dead session stops blocking duplicates of its task (ADR-0006). An intent
+// already ended some other way is left alone.
+func settleIntent(ctx context.Context, tx pgx.Tx, l *audit.Log, actor audit.Actor, now time.Time, sess Session, to domain.SessionStatus) error {
+	if sess.IntentID == nil {
+		return nil
+	}
+	status := domain.IntentAbandoned
+	if to == domain.SessionDone {
+		status = domain.IntentDone
+	}
+	tag, err := tx.Exec(ctx, `UPDATE intents SET status = $2, ended_at = $3 WHERE id = $1 AND status = 'active'`,
+		*sess.IntentID, string(status), now)
+	if err != nil {
+		return fmt.Errorf("sessions: settle intent: %w", err)
+	}
+	if tag.RowsAffected() == 1 {
+		l.Add(audit.Entry{At: now, Actor: actor, Action: "intent.transition", ProjectID: &sess.ProjectID,
+			TargetKind: "intent", TargetID: sess.IntentID.String(),
+			Detail: map[string]any{"from": string(domain.IntentActive), "to": string(status), "session_id": sess.ID.String()}})
+	}
+	return nil
 }
 
 // Heartbeat records that a session's agent is alive and extends its live

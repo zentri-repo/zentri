@@ -41,6 +41,16 @@ const (
 	ProjectClaimsList Action = "project_claims.list"
 	NoticesList       Action = "notices.list"
 	NoticesAck        Action = "notices.ack"
+
+	IntentsCheck           Action = "intents.check"
+	IntentsCreate          Action = "intents.create"
+	IntentsList            Action = "intents.list"
+	IntentsRead            Action = "intents.read"
+	IntentsTransition      Action = "intents.transition"
+	IntentThresholdsRead   Action = "intent_thresholds.read"
+	IntentThresholdsUpdate Action = "intent_thresholds.update"
+	UserNoticesList        Action = "user_notices.list"
+	UserNoticesAck         Action = "user_notices.ack"
 )
 
 // Resource is what an action touches. Zero IDs mean "not applicable".
@@ -105,6 +115,19 @@ var rules = map[Action][]rule{
 	ProjectClaimsList: {role(domain.RoleViewer), sessionInProject(ScopeSessionsRead, Summary)},
 	NoticesList:       {ownSession(ScopeNoticesOwn), resourceOwner, role(domain.RoleAdmin)},
 	NoticesAck:        {ownSession(ScopeNoticesOwn), resourceOwner},
+
+	// A requester may check and register, but the intents service registers
+	// a requester's intent only as queued (ADR-0006).
+	IntentsCheck:  {role(domain.RoleRequester)},
+	IntentsCreate: {role(domain.RoleRequester)},
+	IntentsList:   {role(domain.RoleViewer), sessionInProject(ScopeSessionsRead, Summary)},
+	// Full shows the decrypted raw prompt, so only its owner and admins get it.
+	IntentsRead:            {resourceOwner, role(domain.RoleAdmin), roleAt(domain.RoleViewer, Summary), sessionInProject(ScopeSessionsRead, Summary)},
+	IntentsTransition:      {resourceOwner, role(domain.RoleLead)},
+	IntentThresholdsRead:   {role(domain.RoleViewer)},
+	IntentThresholdsUpdate: {role(domain.RoleLead)},
+	UserNoticesList:        {human},
+	UserNoticesAck:         {human},
 }
 
 // Actions lists every action in the table, for tests and route checks.
@@ -145,6 +168,17 @@ func role(floor domain.Role) rule {
 	return func(p Principal, _ Resource) Grant {
 		if p.Human() && p.Role.AtLeast(floor) {
 			return Full
+		}
+		return Deny
+	}
+}
+
+// roleAt is role with a weaker grant.
+func roleAt(floor domain.Role, g Grant) rule {
+	full := role(floor)
+	return func(p Principal, r Resource) Grant {
+		if full(p, r) == Full {
+			return g
 		}
 		return Deny
 	}
