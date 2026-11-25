@@ -1166,7 +1166,7 @@ components:
           type: array
           items: { type: string }
         ticket_ref: { type: [string, "null"] }
-        extractor: { type: string, enum: [heuristic, llm] }
+        extractor: { type: string, enum: [heuristic, "heuristic+llm"], description: "heuristic+llm when the LLM extractor added a summary or areas." }
     IntentCandidate:
       type: object
       required: [intent_id, status, user_handle, own, session_id, ticket_ref, summary, class, score, cosine, same_ticket, area_overlap, reasons, created_at]
@@ -1235,7 +1235,7 @@ components:
         normalized_text: { type: string }
         summary: { type: [string, "null"] }
         embedding_model: { type: [string, "null"], description: "Null until the intent has a vector." }
-        extractor: { type: string, enum: [heuristic, llm] }
+        extractor: { type: string, enum: [heuristic, "heuristic+llm"], description: "heuristic+llm when the LLM extractor added a summary or areas." }
         degraded_steps:
           type: array
           items: { type: string }
