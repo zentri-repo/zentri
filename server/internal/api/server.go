@@ -1,0 +1,380 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package api serves the coordinator's HTTP surface. Every route is a row
+// in the table in routes.go, and openapi.yaml documents the same table. A
+// test fails when the two drift.
+package api
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"go.opentelemetry.io/otel/trace"
+
+	"zentri.dev/zentri/server/internal/apperr"
+	"zentri.dev/zentri/server/internal/auth"
+	"zentri.dev/zentri/server/internal/claims"
+	"zentri.dev/zentri/server/internal/clock"
+	"zentri.dev/zentri/server/internal/domain"
+	"zentri.dev/zentri/server/internal/notices"
+	"zentri.dev/zentri/server/internal/projects"
+	"zentri.dev/zentri/server/internal/ratelimit"
+	"zentri.dev/zentri/server/internal/sessions"
+	"zentri.dev/zentri/server/internal/telemetry"
+)
+
+// MaxBodyBytes bounds every request body (threat T16).
+const MaxBodyBytes = 1 << 20
+
+// Pinger is the readiness dependency. *pgxpool.Pool satisfies it.
+type Pinger interface {
+	Ping(ctx context.Context) error
+}
+
+// Authenticator turns a bearer token into a principal. *auth.Service
+// satisfies it.
+type Authenticator interface {
+	Authenticate(ctx context.Context, bearer string) (auth.Principal, error)
+}
+
+// Deps are the services the API calls.
+type Deps struct {
+	DB       Pinger
+	Authn    Authenticator
+	Auth     *auth.Service
+	Projects *projects.Service
+	Sessions *sessions.Service
+	Claims   *claims.Service
+	Notices  *notices.Service
+	Metrics  *telemetry.Metrics
+	Tracing  *telemetry.Tracing
+	Log      *slog.Logger
+	Clock    clock.Clock
+}
+
+// Server is the HTTP handler.
+type Server struct {
+	d       Deps
+	handler http.Handler
+
+	sessionLimit, userLimit, anonLimit *ratelimit.Keyed
+}
+
+// New builds the handler from the route table.
+func New(d Deps) *Server { return newServer(d, routes) }
+
+func newServer(d Deps, table []Route) *Server {
+	if d.Log == nil {
+		d.Log = slog.New(slog.DiscardHandler)
+	}
+	if d.Clock == nil {
+		d.Clock = clock.Real{}
+	}
+	if d.Authn == nil && d.Auth != nil {
+		d.Authn = d.Auth
+	}
+	s := &Server{
+		d:            d,
+		sessionLimit: ratelimit.New(ratelimit.SessionToken, d.Clock),
+		userLimit:    ratelimit.New(ratelimit.UserToken, d.Clock),
+		anonLimit:    ratelimit.New(ratelimit.Anonymous, d.Clock),
+	}
+	mux := http.NewServeMux()
+	for _, rt := range table {
+		mux.Handle(rt.Method+" "+rt.Pattern, s.route(rt))
+	}
+	s.handler = d.Tracing.Wrap(s.observe(mux))
+	return s
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.ServeHTTP(w, r) }
+
+// reqInfo carries what the matched route learned back to the outer
+// middleware, which logs and counts the request.
+type reqInfo struct {
+	route string
+	err   error
+}
+
+type infoKey struct{}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	if w.status == 0 {
+		w.status = code
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusWriter) Write(b []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// observe logs and counts every request by route pattern, never by raw
+// path, so metric labels stay bounded.
+func (s *Server) observe(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		info := &reqInfo{route: "unmatched"}
+		sw := &statusWriter{ResponseWriter: w}
+		next.ServeHTTP(sw, r.WithContext(context.WithValue(r.Context(), infoKey{}, info)))
+		if sw.status == 0 {
+			sw.status = http.StatusOK
+		}
+		d := time.Since(start)
+		s.d.Metrics.ObserveHTTP(info.route, r.Method, sw.status, d)
+		attrs := []any{"method", r.Method, "route", info.route, "status", sw.status, "duration_ms", d.Milliseconds()}
+		switch {
+		case info.err != nil:
+			s.d.Log.Error("request failed", append(attrs, "error", info.err)...)
+		case info.route != "/healthz" && info.route != "/readyz" && info.route != "/metrics":
+			s.d.Log.Info("request", attrs...)
+		}
+	})
+}
+
+// call is one request to a route handler.
+type call struct {
+	s          *Server
+	w          http.ResponseWriter
+	r          *http.Request
+	route      Route
+	p          auth.Principal
+	authorized bool
+}
+
+// authorize asks the single authorization table whether the caller may do
+// this route's action on res. A resource in another org reads as not found,
+// so callers cannot probe IDs across orgs.
+func (c *call) authorize(res auth.Resource) (auth.Grant, error) {
+	c.authorized = true
+	g := auth.Authorize(c.p, c.route.Action, res)
+	if g != auth.Deny {
+		return g, nil
+	}
+	if res.OrgID != c.p.OrgID {
+		return g, apperr.NotFound("resource")
+	}
+	return g, apperr.Forbidden()
+}
+
+// orgResource is the resource for actions on the caller's org as a whole.
+func (c *call) orgResource() auth.Resource { return auth.Resource{OrgID: c.p.OrgID} }
+
+func (s *Server) route(rt Route) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		info, _ := r.Context().Value(infoKey{}).(*reqInfo)
+		if info == nil {
+			info = &reqInfo{}
+		}
+		info.route = rt.Pattern
+		trace.SpanFromContext(r.Context()).SetName(rt.Method + " " + rt.Pattern)
+
+		if rt.raw != nil {
+			rt.raw(s).ServeHTTP(w, r)
+			return
+		}
+		if r.ContentLength > MaxBodyBytes {
+			s.writeError(w, info, apperr.TooLarge())
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, MaxBodyBytes)
+
+		c := &call{s: s, w: w, r: r, route: rt}
+		if rt.Action != "" {
+			p, err := s.authenticate(r)
+			if err != nil {
+				s.writeError(w, info, err)
+				return
+			}
+			c.p = p
+		} else if err := s.limitAnonymous(w, r); err != nil {
+			s.writeError(w, info, err)
+			return
+		}
+
+		status, body, err := s.safeHandle(c)
+		if err == nil && rt.Action != "" && !c.authorized {
+			// Fail closed: a handler that never asked authorize() must not
+			// answer, even with success.
+			err = fmt.Errorf("api: %s %s returned without calling authorize", rt.Method, rt.Pattern)
+		}
+		if err != nil {
+			s.writeError(w, info, err)
+			return
+		}
+		writeJSON(w, status, body)
+	})
+}
+
+func (s *Server) safeHandle(c *call) (status int, body any, err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			status, body, err = 0, nil, fmt.Errorf("api: panic: %v", v)
+		}
+	}()
+	return c.route.h(c)
+}
+
+// authenticate reads the bearer token, rate limits by token, and returns
+// the principal. Failed attempts count against the client IP's anonymous
+// bucket, so guessing tokens is throttled.
+func (s *Server) authenticate(r *http.Request) (auth.Principal, error) {
+	bearer, ok := bearerToken(r)
+	if !ok {
+		if err := s.limitIP(r); err != nil {
+			return auth.Principal{}, err
+		}
+		return auth.Principal{}, apperr.Unauthenticated()
+	}
+	p, err := s.d.Authn.Authenticate(r.Context(), bearer)
+	if err != nil {
+		if _, isApp := apperr.As(err); !isApp {
+			return auth.Principal{}, err
+		}
+		if lerr := s.limitIP(r); lerr != nil {
+			return auth.Principal{}, lerr
+		}
+		return auth.Principal{}, err
+	}
+	lim, name := s.userLimit, "user_token"
+	if p.Kind == domain.TokenSession {
+		lim, name = s.sessionLimit, "session_token"
+	}
+	if ok, wait := lim.Allow(hex.EncodeToString(p.TokenHash)); !ok {
+		s.d.Metrics.RateLimited(name)
+		return auth.Principal{}, retryAfter(wait)
+	}
+	return p, nil
+}
+
+func (s *Server) limitAnonymous(_ http.ResponseWriter, r *http.Request) error {
+	if strings.HasPrefix(r.URL.Path, "/v1/") {
+		return s.limitIP(r)
+	}
+	return nil // Probes and metrics are not limited.
+}
+
+func (s *Server) limitIP(r *http.Request) error {
+	if ok, wait := s.anonLimit.Allow(clientIP(r)); !ok {
+		s.d.Metrics.RateLimited("anonymous")
+		return retryAfter(wait)
+	}
+	return nil
+}
+
+// rateLimited is a 429 that carries Retry-After.
+type rateLimited struct {
+	err  *apperr.Error
+	wait time.Duration
+}
+
+func (e rateLimited) Error() string { return e.err.Error() }
+func (e rateLimited) Unwrap() error { return e.err }
+
+func retryAfter(wait time.Duration) error {
+	return rateLimited{err: apperr.TooMany("rate_limited", "too many requests"), wait: wait}
+}
+
+func bearerToken(r *http.Request) (string, bool) {
+	h := r.Header.Get("Authorization")
+	tok, ok := strings.CutPrefix(h, "Bearer ")
+	if !ok || tok == "" {
+		return "", false
+	}
+	return strings.TrimSpace(tok), true
+}
+
+// clientIP is the TCP peer. Forwarded headers are not trusted, because v0.1
+// expects no proxy in front of the coordinator.
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+type errorBody struct {
+	Error errorDetail `json:"error"`
+}
+
+type errorDetail struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// writeError answers with the error's status and code. Errors that are not
+// apperr values are internal: the client sees a generic 500 and the log
+// gets the detail.
+func (s *Server) writeError(w http.ResponseWriter, info *reqInfo, err error) {
+	var rl rateLimited
+	if errors.As(err, &rl) {
+		secs := int(rl.wait/time.Second) + 1
+		w.Header().Set("Retry-After", strconv.Itoa(secs))
+	}
+	var tooBig *http.MaxBytesError
+	if errors.As(err, &tooBig) {
+		err = apperr.TooLarge()
+	}
+	ae, ok := apperr.As(err)
+	if !ok {
+		info.err = err
+		ae = &apperr.Error{Status: http.StatusInternalServerError, Code: "internal", Message: "internal error"}
+	}
+	if ae.Status == http.StatusUnauthorized {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="zentri"`)
+	}
+	writeJSON(w, ae.Status, errorBody{Error: errorDetail{Code: ae.Code, Message: ae.Message}})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	if status == http.StatusNoContent {
+		w.WriteHeader(status)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// decode reads one JSON object and rejects unknown fields and trailing
+// data. An empty body decodes as the zero value.
+func (c *call) decode(v any) error {
+	dec := json.NewDecoder(c.r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			return err
+		}
+		return apperr.Invalid("request body: " + err.Error())
+	}
+	if dec.More() {
+		return apperr.Invalid("request body: one JSON object expected")
+	}
+	return nil
+}

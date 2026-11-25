@@ -1,0 +1,863 @@
+# SPDX-License-Identifier: Apache-2.0
+openapi: 3.1.0
+info:
+  title: Zentri coordinator API
+  version: 0.1.0-m1
+  summary: Sessions, file claims, and tokens for coordinating coding agents.
+  description: |
+    Every route except the probes, `/metrics`, and invite redemption takes a
+    bearer token (ADR-0003). Errors share one shape: `{"error": {"code", "message"}}`.
+    Requests are limited per token and request bodies to 1 MiB.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+  - url: http://127.0.0.1:8080
+security:
+  - bearerAuth: []
+tags:
+  - name: probes
+  - name: auth
+  - name: users
+  - name: tokens
+  - name: projects
+  - name: sessions
+  - name: claims
+  - name: notices
+paths:
+  /healthz:
+    get:
+      operationId: getHealth
+      tags: [probes]
+      summary: Liveness probe
+      security: []
+      responses:
+        "200":
+          description: The process is up.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Status" }
+  /readyz:
+    get:
+      operationId: getReady
+      tags: [probes]
+      summary: Readiness probe. Ready when the database answers.
+      security: []
+      responses:
+        "200":
+          description: Ready.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Status" }
+        "503":
+          description: The database is unreachable.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Status" }
+  /metrics:
+    get:
+      operationId: getMetrics
+      tags: [probes]
+      summary: Prometheus metrics in the text exposition format
+      security: []
+      responses:
+        "200":
+          description: Metrics.
+          content:
+            text/plain:
+              schema: { type: string }
+  /v1/auth/redeem:
+    post:
+      operationId: redeemInvite
+      tags: [auth]
+      summary: Exchange a one-time invite code for a user token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code]
+              properties:
+                code: { type: string, description: "Invite code, ztinv_ followed by 43 base62 characters." }
+                label: { type: string, maxLength: 100, description: "Where the token will live, for example a laptop name." }
+      responses:
+        "201":
+          description: The user token. It is shown only in this response.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Redeemed" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/me:
+    get:
+      operationId: getMe
+      tags: [auth]
+      summary: Describe the caller's token
+      responses:
+        "200":
+          description: The caller.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/users:
+    post:
+      operationId: createUser
+      tags: [users]
+      summary: Create a user (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewUser" }
+      responses:
+        "201":
+          description: The user.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooMany" }
+    get:
+      operationId: listUsers
+      tags: [users]
+      summary: List the org's users (lead or admin)
+      responses:
+        "200":
+          description: Users by handle.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [users]
+                properties:
+                  users:
+                    type: array
+                    items: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/users/{user_id}/invites:
+    post:
+      operationId: createInvite
+      tags: [users]
+      summary: Issue a one-time invite code for a user (admin). It expires after 15 minutes.
+      parameters:
+        - $ref: "#/components/parameters/UserID"
+      responses:
+        "201":
+          description: The invite. The code is shown only in this response.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Invite" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/tokens:
+    get:
+      operationId: listTokens
+      tags: [tokens]
+      summary: List the caller's tokens. Admins see every token in the org.
+      responses:
+        "200":
+          description: Tokens, newest first. Secrets are never returned.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tokens]
+                properties:
+                  tokens:
+                    type: array
+                    items: { $ref: "#/components/schemas/TokenInfo" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/tokens/{token_id}/revoke:
+    post:
+      operationId: revokeToken
+      tags: [tokens]
+      summary: Revoke a token (its owner, or an admin). Revoking twice changes nothing.
+      parameters:
+        - $ref: "#/components/parameters/TokenID"
+      responses:
+        "200":
+          description: The revoked token.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TokenInfo" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/integration-tokens:
+    post:
+      operationId: createIntegrationToken
+      tags: [tokens]
+      summary: Issue a token for the Slack bot or the GitHub App service (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [label, scope]
+              properties:
+                label: { type: string, minLength: 1, maxLength: 100 }
+                scope: { type: string, enum: ["slack:act-as-verified-user", "checks:read"] }
+      responses:
+        "201":
+          description: The token. It is shown only in this response.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IssuedToken" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/projects:
+    post:
+      operationId: createProject
+      tags: [projects]
+      summary: Create a project (lead or admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$" }
+                case_insensitive_paths:
+                  type: boolean
+                  default: false
+                  description: Fold path case before comparing claims, for repositories on case-insensitive filesystems.
+      responses:
+        "201":
+          description: The project.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooMany" }
+    get:
+      operationId: listProjects
+      tags: [projects]
+      summary: List the org's projects
+      responses:
+        "200":
+          description: Projects by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [projects]
+                properties:
+                  projects:
+                    type: array
+                    items: { $ref: "#/components/schemas/Project" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/projects/{project_id}:
+    get:
+      operationId: getProject
+      tags: [projects]
+      summary: Read a project
+      parameters:
+        - $ref: "#/components/parameters/ProjectID"
+      responses:
+        "200":
+          description: The project.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/projects/{project_id}/sessions:
+    post:
+      operationId: createSession
+      tags: [sessions]
+      summary: Start a session for the caller (engineer or above) and issue its session token
+      parameters:
+        - $ref: "#/components/parameters/ProjectID"
+      responses:
+        "201":
+          description: The session and its token. The token is shown only in this response.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionCreated" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+    get:
+      operationId: listSessions
+      tags: [sessions]
+      summary: List a project's sessions, newest first. Session tokens see summaries.
+      parameters:
+        - $ref: "#/components/parameters/ProjectID"
+      responses:
+        "200":
+          description: Sessions.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sessions]
+                properties:
+                  sessions:
+                    type: array
+                    items: { $ref: "#/components/schemas/SessionOrSummary" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/projects/{project_id}/claims:
+    get:
+      operationId: listProjectClaims
+      tags: [claims]
+      summary: List every live claim in a project
+      parameters:
+        - $ref: "#/components/parameters/ProjectID"
+      responses:
+        "200":
+          description: Claims by path.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClaimList" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/sessions/{session_id}:
+    get:
+      operationId: getSession
+      tags: [sessions]
+      summary: Read a session. Other sessions in the project see a summary.
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+      responses:
+        "200":
+          description: The session.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionOrSummary" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/sessions/{session_id}/status:
+    post:
+      operationId: setSessionStatus
+      tags: [sessions]
+      summary: Move a session through its state machine
+      description: |
+        Allowed moves: starting to running, failed, or abandoned. running to
+        waiting_human, idle, done, failed, or abandoned. waiting_human and idle
+        to running, done, failed, or abandoned. done, failed, and abandoned are
+        terminal: they release every claim and revoke the session token.
+        waiting_human releases every claim. Setting the current state again
+        changes nothing.
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [status]
+              properties:
+                status: { $ref: "#/components/schemas/SessionStatus" }
+      responses:
+        "200":
+          description: The session after the move.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/sessions/{session_id}/heartbeat:
+    post:
+      operationId: heartbeatSession
+      tags: [sessions]
+      summary: Report that the agent is alive and extend its live claims by 30 minutes
+      description: A session without a heartbeat for 10 minutes is abandoned by the sweeper.
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+      responses:
+        "200":
+          description: The session and how many claims were extended.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [session, claims_extended]
+                properties:
+                  session: { $ref: "#/components/schemas/Session" }
+                  claims_extended: { type: integer, minimum: 0 }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/session/refresh:
+    post:
+      operationId: refreshSessionToken
+      tags: [sessions]
+      summary: Extend the calling session token by 8 hours, up to 24 hours after it was issued
+      responses:
+        "200":
+          description: The refreshed token.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TokenInfo" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/sessions/{session_id}/claims:
+    post:
+      operationId: requestClaims
+      tags: [claims]
+      summary: Claim paths for writing (the session's own token)
+      description: |
+        Each path is granted or denied on its own. A denied path names the
+        session that holds it, and both sessions get a claim_conflict notice.
+        Claims expire after 30 minutes unless a heartbeat extends them. A
+        session holds at most 500 claims and makes at most 60 claim requests a
+        minute.
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [paths]
+              properties:
+                paths:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items: { type: string, maxLength: 1024, description: "Repository-relative path." }
+      responses:
+        "200":
+          description: Granted and denied paths.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClaimResult" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooMany" }
+    get:
+      operationId: listSessionClaims
+      tags: [claims]
+      summary: List a session's live claims
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+      responses:
+        "200":
+          description: Claims by path.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClaimList" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/sessions/{session_id}/claims/release:
+    post:
+      operationId: releaseClaims
+      tags: [claims]
+      summary: Release some or all of a session's claims
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              description: Give either paths or all set to true.
+              properties:
+                paths:
+                  type: array
+                  maxItems: 500
+                  items: { type: string, maxLength: 1024 }
+                all: { type: boolean }
+      responses:
+        "200":
+          description: The released paths.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [released]
+                properties:
+                  released:
+                    type: array
+                    items: { type: string }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/sessions/{session_id}/notices:
+    get:
+      operationId: listNotices
+      tags: [notices]
+      summary: List a session's notices, oldest first
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+        - name: unacked
+          in: query
+          required: false
+          schema: { type: boolean, default: false }
+          description: Only notices not yet acknowledged.
+      responses:
+        "200":
+          description: Notices.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [notices]
+                properties:
+                  notices:
+                    type: array
+                    items: { $ref: "#/components/schemas/Notice" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/sessions/{session_id}/notices/ack:
+    post:
+      operationId: ackNotices
+      tags: [notices]
+      summary: Acknowledge notices
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [ids]
+              properties:
+                ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items: { type: string, format: uuid }
+      responses:
+        "200":
+          description: How many notices changed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [acked]
+                properties:
+                  acked: { type: integer, minimum: 0 }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: A zt_u_, zt_s_, zt_a_, or zt_i_ token (ADR-0003).
+  parameters:
+    UserID:
+      name: user_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    TokenID:
+      name: token_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ProjectID:
+      name: project_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    SessionID:
+      name: session_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    Invalid:
+      description: The request is malformed.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthenticated:
+      description: No valid bearer token.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: The token may not do this.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: No such resource in the caller's org.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Conflict:
+      description: The request clashes with current state.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    TooMany:
+      description: A rate limit or quota stopped the request. Retry-After gives seconds to wait.
+      headers:
+        Retry-After:
+          schema: { type: integer }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Status:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string }
+        reason: { type: string }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+    Role:
+      type: string
+      enum: [viewer, requester, engineer, lead, admin]
+    TokenKind:
+      type: string
+      enum: [user, session, admin, integration]
+    SessionStatus:
+      type: string
+      enum: [starting, running, waiting_human, idle, done, failed, abandoned]
+    NewUser:
+      type: object
+      additionalProperties: false
+      required: [handle, role]
+      properties:
+        handle: { type: string, pattern: "^[a-z0-9][a-z0-9._-]{0,62}$" }
+        role: { $ref: "#/components/schemas/Role" }
+        display_name: { type: string }
+        email: { type: string }
+    User:
+      type: object
+      required: [id, org_id, handle, role, display_name, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        org_id: { type: string, format: uuid }
+        handle: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        display_name: { type: string }
+        email: { type: string }
+        created_at: { type: string, format: date-time }
+    Invite:
+      type: object
+      required: [id, user_id, code, expires_at]
+      properties:
+        id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid }
+        code: { type: string, description: "One-time code. Shown only once." }
+        expires_at: { type: string, format: date-time }
+    TokenInfo:
+      type: object
+      required: [id, kind, display_prefix, label, scopes, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/TokenKind" }
+        display_prefix: { type: string, description: "The first characters of the token, safe to show." }
+        label: { type: string }
+        user_id: { type: string, format: uuid }
+        session_id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        scopes:
+          type: array
+          items: { type: string }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        last_used_at: { type: string, format: date-time }
+        revoked_at: { type: string, format: date-time }
+    IssuedToken:
+      type: object
+      required: [token, token_info]
+      properties:
+        token: { type: string, description: "The bearer token. Shown only once." }
+        token_info: { $ref: "#/components/schemas/TokenInfo" }
+    Redeemed:
+      type: object
+      required: [token, token_info, user]
+      properties:
+        token: { type: string, description: "The user token. Shown only once." }
+        token_info: { $ref: "#/components/schemas/TokenInfo" }
+        user: { $ref: "#/components/schemas/User" }
+    Me:
+      type: object
+      required: [token_id, kind, org_id, scopes]
+      properties:
+        token_id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/TokenKind" }
+        org_id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid }
+        handle: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        session_id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        scopes:
+          type: array
+          items: { type: string }
+    Project:
+      type: object
+      required: [id, org_id, name, case_insensitive_paths, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        org_id: { type: string, format: uuid }
+        name: { type: string }
+        case_insensitive_paths: { type: boolean }
+        created_at: { type: string, format: date-time }
+    Session:
+      type: object
+      required: [id, project_id, user_id, user_handle, intent_id, status, created_at, last_heartbeat_at, ended_at]
+      properties:
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid }
+        user_handle: { type: string }
+        intent_id: { type: [string, "null"], format: uuid, description: "Set from M2." }
+        status: { $ref: "#/components/schemas/SessionStatus" }
+        created_at: { type: string, format: date-time }
+        last_heartbeat_at: { type: string, format: date-time }
+        ended_at: { type: [string, "null"], format: date-time }
+    SessionSummary:
+      type: object
+      required: [id, project_id, user_handle, status]
+      properties:
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        user_handle: { type: string }
+        status: { $ref: "#/components/schemas/SessionStatus" }
+    SessionOrSummary:
+      anyOf:
+        - $ref: "#/components/schemas/Session"
+        - $ref: "#/components/schemas/SessionSummary"
+    SessionCreated:
+      type: object
+      required: [session, token, token_info]
+      properties:
+        session: { $ref: "#/components/schemas/Session" }
+        token: { type: string, description: "The session token, zt_s_. Shown only once." }
+        token_info: { $ref: "#/components/schemas/TokenInfo" }
+    Claim:
+      type: object
+      required: [id, project_id, session_id, path, mode, acquired_at, expires_at]
+      properties:
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        session_id: { type: string, format: uuid }
+        path: { type: string }
+        mode: { type: string, enum: [write] }
+        acquired_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        user_handle: { type: string }
+    ClaimList:
+      type: object
+      required: [claims]
+      properties:
+        claims:
+          type: array
+          items: { $ref: "#/components/schemas/Claim" }
+    Holder:
+      type: object
+      required: [session_id, user_id, user_handle, acquired_at, expires_at]
+      properties:
+        session_id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid }
+        user_handle: { type: string }
+        intent_id: { type: string, format: uuid }
+        acquired_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+    ClaimResult:
+      type: object
+      required: [granted, denied]
+      properties:
+        granted:
+          type: array
+          items: { $ref: "#/components/schemas/Claim" }
+        denied:
+          type: array
+          items:
+            type: object
+            required: [path, holder]
+            properties:
+              path: { type: string }
+              holder: { $ref: "#/components/schemas/Holder" }
+    Notice:
+      type: object
+      required: [id, session_id, kind, payload, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        session_id: { type: string, format: uuid }
+        kind: { type: string, enum: [claim_conflict] }
+        payload: { type: object }
+        created_at: { type: string, format: date-time }
+        acked_at: { type: string, format: date-time }

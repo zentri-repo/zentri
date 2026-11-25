@@ -50,12 +50,12 @@ func (t *Tracing) Wrap(h http.Handler) http.Handler {
 	if !t.Enabled() {
 		return h
 	}
+	// The span starts before routing, so it is named by method here. The
+	// API renames it to "METHOD /pattern" once a route matches, which keeps
+	// raw IDs out of span names.
 	return otelhttp.NewHandler(h, "zentri-server",
 		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string {
-			if r.Pattern != "" {
-				return r.Pattern
-			}
-			return r.Method
+			return "HTTP " + r.Method
 		}))
 }
 

@@ -30,7 +30,9 @@ func As(err error) (*Error, bool) {
 	return e, ok
 }
 
-func newErr(status int, code, msg string) *Error { return &Error{Status: status, Code: code, Message: msg} }
+func newErr(status int, code, msg string) *Error {
+	return &Error{Status: status, Code: code, Message: msg}
+}
 
 // Unauthenticated means the request had no valid credential.
 func Unauthenticated() *Error {
@@ -53,3 +55,8 @@ func Conflict(code, msg string) *Error { return newErr(http.StatusConflict, code
 
 // TooMany means a rate limit or quota stopped the request.
 func TooMany(code, msg string) *Error { return newErr(http.StatusTooManyRequests, code, msg) }
+
+// TooLarge is a request body over the size limit.
+func TooLarge() *Error {
+	return newErr(http.StatusRequestEntityTooLarge, "body_too_large", "the request body is too large")
+}

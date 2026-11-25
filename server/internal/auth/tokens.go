@@ -45,6 +45,7 @@ type TokenInfo struct {
 	RevokedAt     *time.Time       `json:"revoked_at,omitempty"`
 }
 
+//nolint:gosec // Column names, not a credential.
 const tokenColumns = `id, kind, display_prefix, label, user_id, session_id, project_id, scopes,
 	created_at, expires_at, last_used_at, revoked_at`
 

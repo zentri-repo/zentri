@@ -5,9 +5,10 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
-	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -15,62 +16,280 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/spf13/cobra"
 
 	"zentri.dev/zentri/pkg/version"
 	"zentri.dev/zentri/server/internal/api"
+	"zentri.dev/zentri/server/internal/audit"
+	"zentri.dev/zentri/server/internal/auth"
+	"zentri.dev/zentri/server/internal/claims"
+	"zentri.dev/zentri/server/internal/clock"
+	"zentri.dev/zentri/server/internal/notices"
+	"zentri.dev/zentri/server/internal/projects"
+	"zentri.dev/zentri/server/internal/sessions"
+	"zentri.dev/zentri/server/internal/store"
+	"zentri.dev/zentri/server/internal/telemetry"
 )
 
+// Environment variables the coordinator reads.
+const (
+	envAddr        = "ZENTRI_ADDR"
+	envDatabaseURL = "ZENTRI_DATABASE_URL"
+	envMigrateURL  = "ZENTRI_MIGRATE_DATABASE_URL"
+	envAdminToken  = "ZENTRI_BOOTSTRAP_ADMIN_TOKEN_FILE" //nolint:gosec // A variable name, not a credential.
+)
+
+// exitError ends the process with code after printing nothing more.
+type exitError struct{ code int }
+
+func (e exitError) Error() string { return fmt.Sprintf("exit %d", e.code) }
+
 func main() {
-	if err := run(os.Args[1:]); err != nil {
+	err := run(os.Args[1:], os.Stdout, os.Stderr)
+	var ee exitError
+	switch {
+	case err == nil:
+	case errors.As(err, &ee):
+		os.Exit(ee.code)
+	default:
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
 	}
 }
 
-func run(args []string) error {
-	fs := flag.NewFlagSet("zentri-server", flag.ContinueOnError)
-	showVersion := fs.Bool("version", false, "print version and exit")
-	addr := fs.String("addr", envOr("ZENTRI_ADDR", ":8080"), "listen address (env ZENTRI_ADDR)")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if *showVersion {
-		fmt.Println(version.String("zentri-server"))
+func run(args []string, stdout, stderr io.Writer) error {
+	// M0 shipped -version as a flag. Keep it working next to the subcommand.
+	if len(args) == 1 && (args[0] == "-version" || args[0] == "--version") {
+		fmt.Fprintln(stdout, version.String("zentri-server"))
 		return nil
 	}
-
-	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	root := newRootCmd(stdout)
+	root.SetArgs(args)
+	root.SetOut(stdout)
+	root.SetErr(stderr)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	return root.ExecuteContext(ctx)
+}
 
-	dsn := os.Getenv("ZENTRI_DATABASE_URL")
-	if dsn == "" {
-		return errors.New("ZENTRI_DATABASE_URL is required")
+func newRootCmd(stdout io.Writer) *cobra.Command {
+	root := &cobra.Command{
+		Use:           "zentri-server",
+		Short:         "The Zentri coordinator",
+		SilenceUsage:  true,
+		SilenceErrors: true,
 	}
-	pool, err := pgxpool.New(ctx, dsn)
+	root.CompletionOptions.DisableDefaultCmd = true
+	root.AddCommand(newServeCmd(stdout), newMigrateCmd(stdout), newAuditCmd(), newVersionCmd())
+	return root
+}
+
+func newVersionCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "version",
+		Short: "Print version information",
+		Args:  cobra.NoArgs,
+		Run: func(cmd *cobra.Command, _ []string) {
+			fmt.Fprintln(cmd.OutOrStdout(), version.String("zentri-server"))
+		},
+	}
+}
+
+func newServeCmd(stdout io.Writer) *cobra.Command {
+	var (
+		addr          string
+		noMigrate     bool
+		sweepInterval time.Duration
+	)
+	cmd := &cobra.Command{
+		Use:   "serve",
+		Short: "Run the coordinator HTTP API",
+		Long: `Run the coordinator HTTP API.
+
+Environment:
+  ZENTRI_DATABASE_URL                Postgres URL the coordinator serves with (required)
+  ZENTRI_MIGRATE_DATABASE_URL        Postgres URL of the schema owner, for migrations (default ZENTRI_DATABASE_URL)
+  ZENTRI_ADDR                        Listen address (default :8080)
+  ZENTRI_BOOTSTRAP_ADMIN_TOKEN_FILE  File holding the first admin token. Without it, the token is generated and printed once.
+  OTEL_EXPORTER_OTLP_ENDPOINT        Turns on OpenTelemetry trace export`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return serve(cmd.Context(), stdout, serveConfig{
+				addr: addr, noMigrate: noMigrate, sweepInterval: sweepInterval,
+			})
+		},
+	}
+	cmd.Flags().StringVar(&addr, "addr", envOr(envAddr, ":8080"), "listen address (env "+envAddr+")")
+	cmd.Flags().BoolVar(&noMigrate, "no-migrate", false, "skip applying migrations at start")
+	cmd.Flags().DurationVar(&sweepInterval, "sweep-interval", time.Minute, "how often to abandon stale sessions and expire claims")
+	return cmd
+}
+
+type serveConfig struct {
+	addr          string
+	noMigrate     bool
+	sweepInterval time.Duration
+}
+
+func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
+	log := telemetry.NewLogger(stdout, slog.LevelInfo)
+	dsn, err := databaseURL()
 	if err != nil {
-		return fmt.Errorf("database config: %w", err)
+		return err
+	}
+	if cfg.sweepInterval <= 0 {
+		return errors.New("--sweep-interval must be positive")
+	}
+	if !cfg.noMigrate {
+		if err := store.Migrate(ctx, migrateURL(dsn), log); err != nil {
+			return err
+		}
+	}
+	pool, err := store.Open(ctx, dsn)
+	if err != nil {
+		return err
 	}
 	defer pool.Close()
 
-	srv := &http.Server{
-		Addr:              *addr,
-		Handler:           api.NewRouter(pool),
-		ReadHeaderTimeout: 5 * time.Second,
+	tracing, err := telemetry.SetupTracing(ctx, version.Version)
+	if err != nil {
+		return fmt.Errorf("tracing: %w", err)
 	}
+	defer func() {
+		shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_ = tracing.Shutdown(shutdown)
+	}()
+
+	clk := clock.Real{}
+	metrics := telemetry.NewMetrics()
+	authSvc := auth.NewService(pool, clk, log)
+	claimSvc := claims.NewService(pool, clk, metrics)
+	sessionSvc := sessions.NewService(pool, clk, claimSvc, metrics, log)
+
+	if _, err := authSvc.Bootstrap(ctx, os.Getenv(envAdminToken), stdout); err != nil {
+		return err
+	}
+
+	srv := &http.Server{
+		Addr: cfg.addr,
+		Handler: api.New(api.Deps{
+			DB:       pool,
+			Auth:     authSvc,
+			Projects: projects.NewService(pool, clk),
+			Sessions: sessionSvc,
+			Claims:   claimSvc,
+			Notices:  notices.NewService(pool, clk),
+			Metrics:  metrics,
+			Tracing:  tracing,
+			Log:      log,
+			Clock:    clk,
+		}),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    64 << 10,
+	}
+
+	sweepCtx, stopSweep := context.WithCancel(ctx)
+	defer stopSweep()
+	go sessionSvc.Run(sweepCtx, cfg.sweepInterval)
+
 	go func() {
 		<-ctx.Done()
-		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		// ctx is already done, so the drain gets its own deadline.
+		shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(shutdown)
 	}()
-	log.Info("listening", "addr", *addr, "version", version.Version)
+	log.Info("listening", "addr", cfg.addr, "version", version.Version, "tracing", tracing.Enabled())
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
+	log.Info("stopped")
 	return nil
 }
+
+func newMigrateCmd(stdout io.Writer) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "migrate",
+		Short: "Manage the database schema",
+	}
+	cmd.AddCommand(&cobra.Command{
+		Use:   "up",
+		Short: "Apply every pending migration",
+		Long: `Apply every pending migration.
+
+Connects with ZENTRI_MIGRATE_DATABASE_URL, or ZENTRI_DATABASE_URL when that is unset.
+Migrations are forward-only.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			dsn, err := databaseURL()
+			if err != nil {
+				return err
+			}
+			log := telemetry.NewLogger(stdout, slog.LevelInfo)
+			if err := store.Migrate(cmd.Context(), migrateURL(dsn), log); err != nil {
+				return err
+			}
+			log.Info("migrations up to date")
+			return nil
+		},
+	})
+	return cmd
+}
+
+func newAuditCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "audit",
+		Short: "Inspect the audit log",
+	}
+	cmd.AddCommand(&cobra.Command{
+		Use:   "verify",
+		Short: "Check the audit log's hash chain",
+		Long: `Walk the audit log in order and recompute every hash.
+
+Prints the number of rows checked and the hash of the last one. Keep that
+head hash somewhere else: comparing it later shows whether rows were removed
+from the end, which the chain alone cannot show. Exits 1 when the chain is
+broken. Connects with ZENTRI_DATABASE_URL.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			dsn, err := databaseURL()
+			if err != nil {
+				return err
+			}
+			pool, err := store.Open(cmd.Context(), dsn)
+			if err != nil {
+				return err
+			}
+			defer pool.Close()
+			rep, err := audit.Verify(cmd.Context(), pool)
+			if err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			if !rep.OK() {
+				fmt.Fprintf(out, "audit chain BROKEN at seq %d: %s (%d rows verified before it)\n", rep.BrokenSeq, rep.Reason, rep.Rows)
+				return exitError{code: 1}
+			}
+			fmt.Fprintf(out, "audit chain ok: %d rows, head %s\n", rep.Rows, hex.EncodeToString(rep.Head))
+			return nil
+		},
+	})
+	return cmd
+}
+
+func databaseURL() (string, error) {
+	dsn := os.Getenv(envDatabaseURL)
+	if dsn == "" {
+		return "", errors.New(envDatabaseURL + " is required")
+	}
+	return dsn, nil
+}
+
+func migrateURL(fallback string) string { return envOr(envMigrateURL, fallback) }
 
 func envOr(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {

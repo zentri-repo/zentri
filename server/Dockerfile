@@ -7,6 +7,9 @@
 #   - from binaries GoReleaser already built (.goreleaser.yaml, --target=release).
 #     GoReleaser puts each binary at $TARGETPLATFORM/zentri-server in the context.
 #
+# The image runs `zentri-server serve` unless given other arguments, for
+# example `migrate up` or `audit verify`.
+#
 # distroless has no shell, so a HEALTHCHECK cannot run inside the image.
 # deploy/docker-compose.yml probes /readyz from outside instead.
 
@@ -33,9 +36,11 @@ COPY $TARGETPLATFORM/zentri-server /zentri-server
 USER nonroot:nonroot
 EXPOSE 8080
 ENTRYPOINT ["/zentri-server"]
+CMD ["serve"]
 
 FROM ${RUNTIME_IMAGE}
 COPY --from=build /out/zentri-server /zentri-server
 USER nonroot:nonroot
 EXPOSE 8080
 ENTRYPOINT ["/zentri-server"]
+CMD ["serve"]

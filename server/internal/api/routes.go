@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package api
+
+import (
+	"net/http"
+
+	"zentri.dev/zentri/server/internal/auth"
+)
+
+// Route is one row of the route table.
+type Route struct {
+	Method  string
+	Pattern string
+	// OperationID names the operation in openapi.yaml.
+	OperationID string
+	// Action is what authorize() decides on. Empty means the route is
+	// public and takes no token.
+	Action auth.Action
+
+	h   func(c *call) (int, any, error)
+	raw func(s *Server) http.Handler
+}
+
+// routes is every HTTP route the coordinator serves.
+var routes = []Route{
+	{Method: "GET", Pattern: "/healthz", OperationID: "getHealth", raw: (*Server).healthz},
+	{Method: "GET", Pattern: "/readyz", OperationID: "getReady", raw: (*Server).readyz},
+	{Method: "GET", Pattern: "/metrics", OperationID: "getMetrics", raw: (*Server).metrics},
+
+	{Method: "POST", Pattern: "/v1/auth/redeem", OperationID: "redeemInvite", h: redeemInvite},
+	{Method: "GET", Pattern: "/v1/me", OperationID: "getMe", Action: auth.MeRead, h: getMe},
+
+	{Method: "POST", Pattern: "/v1/users", OperationID: "createUser", Action: auth.UsersCreate, h: createUser},
+	{Method: "GET", Pattern: "/v1/users", OperationID: "listUsers", Action: auth.UsersList, h: listUsers},
+	{Method: "POST", Pattern: "/v1/users/{user_id}/invites", OperationID: "createInvite", Action: auth.InvitesCreate, h: createInvite},
+
+	{Method: "GET", Pattern: "/v1/tokens", OperationID: "listTokens", Action: auth.TokensList, h: listTokens},
+	{Method: "POST", Pattern: "/v1/tokens/{token_id}/revoke", OperationID: "revokeToken", Action: auth.TokensRevoke, h: revokeToken},
+	{Method: "POST", Pattern: "/v1/integration-tokens", OperationID: "createIntegrationToken", Action: auth.IntegrationTokensCreate, h: createIntegrationToken},
+
+	{Method: "POST", Pattern: "/v1/projects", OperationID: "createProject", Action: auth.ProjectsCreate, h: createProject},
+	{Method: "GET", Pattern: "/v1/projects", OperationID: "listProjects", Action: auth.ProjectsList, h: listProjects},
+	{Method: "GET", Pattern: "/v1/projects/{project_id}", OperationID: "getProject", Action: auth.ProjectsRead, h: getProject},
+	{Method: "POST", Pattern: "/v1/projects/{project_id}/sessions", OperationID: "createSession", Action: auth.SessionsCreate, h: createSession},
+	{Method: "GET", Pattern: "/v1/projects/{project_id}/sessions", OperationID: "listSessions", Action: auth.SessionsList, h: listSessions},
+	{Method: "GET", Pattern: "/v1/projects/{project_id}/claims", OperationID: "listProjectClaims", Action: auth.ProjectClaimsList, h: listProjectClaims},
+
+	{Method: "GET", Pattern: "/v1/sessions/{session_id}", OperationID: "getSession", Action: auth.SessionsRead, h: getSession},
+	{Method: "POST", Pattern: "/v1/sessions/{session_id}/status", OperationID: "setSessionStatus", Action: auth.SessionsTransition, h: setSessionStatus},
+	{Method: "POST", Pattern: "/v1/sessions/{session_id}/heartbeat", OperationID: "heartbeatSession", Action: auth.SessionsHeartbeat, h: heartbeatSession},
+	{Method: "POST", Pattern: "/v1/session/refresh", OperationID: "refreshSessionToken", Action: auth.SessionRefresh, h: refreshSessionToken},
+	{Method: "POST", Pattern: "/v1/sessions/{session_id}/claims", OperationID: "requestClaims", Action: auth.ClaimsCreate, h: requestClaims},
+	{Method: "GET", Pattern: "/v1/sessions/{session_id}/claims", OperationID: "listSessionClaims", Action: auth.ClaimsList, h: listSessionClaims},
+	{Method: "POST", Pattern: "/v1/sessions/{session_id}/claims/release", OperationID: "releaseClaims", Action: auth.ClaimsRelease, h: releaseClaims},
+	{Method: "GET", Pattern: "/v1/sessions/{session_id}/notices", OperationID: "listNotices", Action: auth.NoticesList, h: listNotices},
+	{Method: "POST", Pattern: "/v1/sessions/{session_id}/notices/ack", OperationID: "ackNotices", Action: auth.NoticesAck, h: ackNotices},
+}
+
+// Routes returns a copy of the route table, for tests and docs.
+func Routes() []Route { return append([]Route(nil), routes...) }
