@@ -2,7 +2,7 @@
 
 # Coordinator schema
 
-The coordinator's Postgres schema as of M1. The source of truth is [`server/migrations/00001_coordinator_core.sql`](../../server/migrations/00001_coordinator_core.sql). The design is in [ADR-0005](../adr/0005-coordinator-persistence-claims-audit.md).
+The coordinator's Postgres schema as of M2. The source of truth is the migrations: [`00001_coordinator_core.sql`](../../server/migrations/00001_coordinator_core.sql) and [`00002_intents.sql`](../../server/migrations/00002_intents.sql). The design is in [ADR-0005](../adr/0005-coordinator-persistence-claims-audit.md) and [ADR-0006](../adr/0006-intent-pipeline.md).
 
 ## Entity relationships
 
@@ -22,6 +22,12 @@ erDiagram
     sessions ||--o{ file_claims : holds
     sessions ||--o{ notices : receives
     sessions ||--o| tokens : "bound to"
+    projects ||--o{ intents : "work in"
+    users ||--o{ intents : starts
+    users ||--o{ notices : receives
+    intents ||--o{ sessions : "run by"
+    intents ||--o{ intents : "matched or forked from"
+    projects ||--o| intent_thresholds : overrides
 
     orgs {
         uuid id PK
@@ -61,7 +67,7 @@ erDiagram
         uuid id PK
         uuid project_id FK
         uuid user_id FK
-        uuid intent_id "nullable, FK from M2"
+        uuid intent_id FK "nullable"
         text status "starting ... abandoned"
         timestamptz created_at
         timestamptz last_heartbeat_at
@@ -96,11 +102,43 @@ erDiagram
     }
     notices {
         uuid id PK
-        uuid session_id FK
-        text kind "claim_conflict"
+        uuid session_id FK "exactly one of session_id, user_id"
+        uuid user_id FK
+        text kind "claim_conflict, intent_watcher, intent_escalated"
         jsonb payload
         timestamptz created_at
         timestamptz acked_at "nullable"
+    }
+    intents {
+        uuid id PK
+        uuid project_id FK
+        uuid user_id FK
+        text status "active, queued, watching, escalated, done, abandoned, merged"
+        text class "new, active_duplicate, already_done, partial_overlap"
+        text resolution "nullable"
+        uuid matched_intent_id FK "nullable"
+        uuid fork_of FK "nullable, the root of the fork family"
+        text ticket_ref "nullable"
+        text_array touched_areas "normalized by pkg/paths"
+        text normalized_text
+        text summary "nullable, from the LLM"
+        vector embedding "768 dimensions, nullable"
+        text embedding_model "set whenever embedding is"
+        bytea raw_prompt "nullable, AES-256-GCM"
+        text extractor "heuristic, heuristic+llm"
+        text_array degraded_steps
+        timestamptz created_at
+        timestamptz ended_at "set only in a terminal state"
+    }
+    intent_thresholds {
+        uuid project_id PK, FK
+        double duplicate_cosine "NULL means the default"
+        double partial_cosine
+        double area_jaccard
+        integer dedup_window_ms
+        double dedup_cosine
+        text_array ticket_patterns
+        timestamptz updated_at
     }
     audit_log {
         bigint seq PK
@@ -132,6 +170,10 @@ erDiagram
 | Token and invite hashes are 32 bytes | `tokens_hash_length`, `invites_code_hash_length` |
 | Enumerations match the Go types in `server/internal/domain` | `*_check` constraints, compared by `TestEnumsMatchMigrations` |
 | Handles and project names are lowercase slugs | `users_handle_format`, `projects_name_format` |
+| `ended_at` is set exactly when the intent is `done`, `abandoned`, or `merged` | `intents_ended_at_terminal` |
+| A vector always names its model | `intents_embedding_has_model` |
+| An intent is not its own fork | `intents_fork_not_self` |
+| A notice goes to one session or one user, never both | `notices_one_recipient` |
 
 No column defaults to `now()`. Every timestamp comes from the coordinator's injected clock, so tests can move time.
 
@@ -140,7 +182,7 @@ No column defaults to `now()`. Every timestamp comes from the coordinator's inje
 | Role | Login | Used by | Privileges |
 | --- | --- | --- | --- |
 | Database owner (`POSTGRES_USER` in Compose) | yes | `zentri-server migrate up` | Owns every table. Runs migrations. |
-| `zentri_app` | no | A group role, created by the migration | `SELECT, INSERT` on `orgs`, `projects`, `users`, `user_profiles`, `audit_log`. `SELECT, INSERT, UPDATE` on `invites`, `sessions`, `tokens`, `file_claims`, `notices`. No `DELETE`, `TRUNCATE`, or DDL anywhere. |
+| `zentri_app` | no | A group role, created by the migration | `SELECT, INSERT` on `orgs`, `projects`, `users`, `user_profiles`, `audit_log`. `SELECT, INSERT, UPDATE` on `invites`, `sessions`, `tokens`, `file_claims`, `notices`, `intents`, `intent_thresholds`. No `DELETE`, `TRUNCATE`, or DDL anywhere. |
 | `zentri_coordinator` | yes | `zentri-server serve --no-migrate` in Compose | Member of `zentri_app`. Created by `deploy/postgres/init/002-coordinator-role.sh`. |
 
 The coordinator never deletes rows. Claims, sessions, and tokens end by setting `released_at`, `ended_at`, or `revoked_at`. A database superuser can still bypass the grants, which is why `zentri-server audit verify` exists.
@@ -149,6 +191,7 @@ The coordinator never deletes rows. Claims, sessions, and tokens end by setting 
 
 Writers take locks in one order, so no two transactions wait on each other in a cycle:
 
-1. The session row. A claim request takes `FOR SHARE`. A status change takes `FOR NO KEY UPDATE`, so it waits for in-flight claim requests and they wait for it.
-2. Claim rows, in byte order of path.
-3. The audit advisory lock (`pg_advisory_xact_lock`), always last, so it is held only for the final statements of a transaction.
+1. The intent registration advisory lock, keyed by project (`pg_advisory_xact_lock(0x7a656e74, hash of the project ID)`). Only registration takes it, before any row lock, so registrations in one project run one at a time.
+2. The session row. A claim request takes `FOR SHARE`. A status change takes `FOR NO KEY UPDATE`, so it waits for in-flight claim requests and they wait for it.
+3. Claim rows, in byte order of path.
+4. The audit advisory lock (`pg_advisory_xact_lock`), always last, so it is held only for the final statements of a transaction.

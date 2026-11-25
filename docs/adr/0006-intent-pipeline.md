@@ -30,7 +30,7 @@ The prompt is untrusted input. It may come from a non-technical user in Slack, a
    - Jaccard overlap of the normalized touched areas.
 
    The result lists the top 5 candidates. Each has a score and the reasons for it.
-4. **Classify.** The output is `new`, `active_duplicate`, `already_done`, or `partial_overlap`. Thresholds live per project, and the defaults are:
+4. **Classify.** The output is `new`, `active_duplicate`, `already_done`, or `partial_overlap`. Thresholds live per project. The starting values were:
 
    | Class | Rule |
    | --- | --- |
@@ -39,7 +39,7 @@ The prompt is untrusted input. It may come from a non-technical user in Slack, a
    | `partial_overlap` | Cosine ≥ 0.72, or touched-area Jaccard ≥ 0.5 |
    | `new` | Anything else |
 
-   `scripts/calibrate-intents` replays the labeled dataset in `examples/intents/` and prints precision and recall for each class at a sweep of thresholds. The defaults above are starting values. The calibration run is the source of the final defaults, and they are recorded in this ADR.
+   `scripts/calibrate-intents.sh` replays the labeled dataset in `examples/intents/` and prints precision and recall for each class at a sweep of thresholds. The calibration run replaced the starting cosines. See [Calibrated defaults](#calibrated-defaults).
 5. **Resolutions.**
    - When the best match belongs to the same user, Zentri never joins it automatically. The choices are `merge`, `queue`, `run_anyway`, and `fork`.
    - When the best match belongs to another user and is an `active_duplicate`, the choices are `join_as_watcher` (the default) and `escalate`. Escalation writes a notice to the project's leads.
@@ -92,7 +92,63 @@ The CLI stores its config in `$XDG_CONFIG_HOME/zentri/` (or the OS equivalent) w
 
 ### Versions targeted
 
-To be filled with what was verified during implementation: Ollama version, `nomic-embed-text` dimension, pgvector version and index type, OpenAI-compatible API fields used.
+Verified during M2 on 2026-11-24.
+
+| Component | Version or shape | How it was checked |
+| --- | --- | --- |
+| Postgres | 16.16, image `pgvector/pgvector:pg16` | Integration tests and e2e |
+| pgvector | 0.8.7. One HNSW index with `vector_cosine_ops` on `vector(768)`. Filtered searches set `hnsw.iterative_scan = strict_order`, which needs 0.8.0 or later. | `pg_available_extensions` in the test container, integration tests |
+| Ollama | 0.40.17 (`ollama/ollama:0.40.17`, the Compose `ollama` profile). Native `POST /api/embed` with `model`, `input[]`, and `truncate: true`. Reads `embeddings[][]`. | The calibration run against a throwaway container |
+| `nomic-embed-text` | 768 dimensions, checked at start-up. Inputs get the `clustering: ` task prefix. | The start-up dimension check and the calibration run |
+| OpenAI-compatible embeddings | `POST {base}/embeddings` with `model`, `input[]`, and `encoding_format: "float"`. `dimensions: 768` is sent for `text-embedding-3*` models only. Reads `data[].index` and `data[].embedding`. | Fake HTTP server tests only. No real key was used. |
+| OpenAI-compatible chat | `POST {base}/chat/completions` with `model`, a system and a user message, `temperature: 0`, `max_completion_tokens: 1024`, and `response_format` of `json_schema` with `strict: true` (default) or `json_object` (`ZENTRI_LLM_RESPONSE_FORMAT`). Reads `choices[0].message.content`, `refusal`, and `finish_reason`. | Fake HTTP server tests only |
+
+### Calibrated defaults
+
+Measured with `scripts/calibrate-intents.sh` on the 97 pairs in `examples/intents/`. The per-kind results and what they mean are in [`examples/intents/README.md`](../../examples/intents/README.md#results).
+
+The hash embedder and a semantic model score on different scales, so the defaults depend on the embedding model. A model whose name starts with `hash-` gets the hash defaults. Every other model gets the semantic defaults.
+
+| Threshold | Hash (`hash-v1`) | Semantic | Starting value |
+| --- | ---: | ---: | ---: |
+| `duplicate_cosine` | 0.79 | 0.95 | 0.88 |
+| `partial_cosine` | 0.79 | 0.95 | 0.72 |
+| `area_jaccard` | 0.5 | 0.5 | 0.5 |
+| `dedup_window_ms` | 5000 | 5000 | 5000 |
+| `dedup_cosine` | 0.97 | 0.97 | 0.97 |
+
+| Embedder | Accuracy | Macro F1 | `active_duplicate` P / R | `already_done` P / R | `partial_overlap` P / R | `new` P / R |
+| --- | ---: | ---: | --- | --- | --- | --- |
+| `hash-v1` | 0.639 | 0.659 | 1.000 / 0.500 | 1.000 / 0.563 | 0.929 / 0.500 | 0.433 / 0.963 |
+| `nomic-embed-text` | 0.629 | 0.649 | 1.000 / 0.464 | 1.000 / 0.563 | 0.929 / 0.500 | 0.426 / 0.963 |
+
+The selection rule was the best macro F1 while duplicate precision stays at 1.0 on this set, because a false duplicate blocks real work. Held-out macro F1 (fit on one half, scored on the other) was 0.643 and 0.654 for hash, and 0.595 and 0.652 for `nomic-embed-text`.
+
+What the numbers say:
+
+- **Hash catches copies only.** It found every near-identical, repasted, and same-ticket pair and none of the 19 paraphrases. Paraphrases and new work in the same area share the same cosine range, so no hash threshold separates them.
+- **`nomic-embed-text` did not do better on this set.** Its cosines are compressed: unrelated pairs score 0.60 to 0.68, paraphrases 0.72 to 0.93, and new work in the same area 0.71 to 0.95. Any threshold low enough to catch paraphrases also flags new work, so the semantic default sits at 0.95 and catches near copies. At the starting values it scored a macro F1 of 0.580.
+- **Partial overlap comes from touched areas.** Neither cosine separated overlaps from new work, so `partial_cosine` equals `duplicate_cosine` for both families. Overlaps that name shared paths are caught. Overlaps described only in words are not.
+- **Tickets do the heavy lifting.** Every same-ticket pair was caught by the ticket signal, whatever the cosine.
+
+Not measured: other `nomic-embed-text` prefixes, other Ollama models, and OpenAI's `text-embedding-3` models. The semantic defaults are a measured floor for `nomic-embed-text` and a guess for everything else. Operators should run the calibration script against their own model and set per-project thresholds.
+
+### Implementation notes and deviations (M2)
+
+The design above holds. These details changed or were settled while building it.
+
+- **Routes are project-scoped.** Check, register, list, and thresholds live under `/v1/projects/{project_id}/...`. Reading one intent and moving its status use `/v1/intents/{intent_id}`.
+- **Thresholds per embedder family.** See above. `GET /v1/projects/{id}/intent-thresholds` returns `effective`, `defaults`, and the project's `override`, so a caller can tell a default from a setting. An override may set `dedup_window_ms` to 0, which turns the window off.
+- **Hash embedder details.** `hash-v1` lowercases, applies a small English stemmer, and weights bigrams at 0.5 against unigrams. Calibration chose both. Changing the scheme needs a new model name, so old and new vectors never mix.
+- **The LLM adds a summary and areas only.** The ticket and the embedded text stay heuristic. A model's `ticket_ref` must appear in the prompt and is otherwise ignored, and each area must pass `pkg/paths`. Any violation discards the whole model output.
+- **Raw prompt associated data.** AES-256-GCM binds both the project ID and the intent ID, so a ciphertext copied to another intent does not open.
+- **Escalation recipients.** An escalation notices the org's leads, or its admins when it has no leads, capped at 50 recipients.
+- **Queued and watching intents do not start an agent.** `queue` and `join_as_watcher` register the intent with no session. Starting a queued intent when the blocking one ends lands with the agent adapters (M3).
+- **Requesters.** A requester may check and register, and every registration of theirs is `queued`. The resolution choices they see replace `run_anyway` with `queue` and drop `fork`.
+- **Inside the dedup window, `run_anyway` and `fork` are refused** with `resolution_not_allowed`, and the response offers the remaining choices.
+- **Configuration.** `ZENTRI_EMBEDDER` selects `hash` (default), `ollama`, or `openai`, with `ZENTRI_EMBED_BASE_URL`, `ZENTRI_EMBED_MODEL`, and `ZENTRI_EMBED_API_KEY_FILE`. `ZENTRI_MODEL_TIMEOUT` sets the per-call timeout (default 5 s). `serve --reembed-interval` (default 1 minute) sets how often the background job embeds intents stored without a vector. A pass stops after 3 failures in a row, so a down embedder costs at most three timeouts per pass.
+- **Bounds.** The chat response body is capped at 64 KiB, and its message content at 8 KiB.
+- **`zt doctor`** lands in M4. Until then the coordinator logs a warning at start-up when the hash embedder is in use, and the docs say what it misses.
 
 ## Consequences
 
