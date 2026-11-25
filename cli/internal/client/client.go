@@ -1,0 +1,324 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package client is the CLI's HTTP client for the coordinator API
+// (server/internal/api/openapi.yaml). It never follows redirects, because a
+// redirect could carry the bearer token to another host, and no error it
+// returns contains the token.
+package client
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+)
+
+// Timeout bounds every request.
+const Timeout = 30 * time.Second
+
+// maxBody bounds a response body. The largest answer, a 500-intent list,
+// stays well under it.
+const maxBody = 8 << 20
+
+// ErrInsecureServer means a plain http:// URL names a host that is not this
+// machine, so the token would cross the network in clear text.
+var ErrInsecureServer = errors.New("plain http is allowed only for a loopback host (127.0.0.0/8, ::1, localhost); use https")
+
+// Error is a non-2xx answer from the coordinator.
+type Error struct {
+	Status  int
+	Code    string // from the error envelope; "redirect" for a 3xx
+	Message string
+}
+
+func (e *Error) Error() string {
+	if e.Message == "" {
+		return fmt.Sprintf("coordinator answered %d %s", e.Status, e.Code)
+	}
+	return fmt.Sprintf("coordinator answered %d %s: %s", e.Status, e.Code, e.Message)
+}
+
+// HasStatus reports whether err is an *Error with one of the given statuses.
+func HasStatus(err error, statuses ...int) bool {
+	var e *Error
+	if !errors.As(err, &e) {
+		return false
+	}
+	for _, s := range statuses {
+		if e.Status == s {
+			return true
+		}
+	}
+	return false
+}
+
+// CheckServer validates a coordinator URL and returns it without a trailing
+// slash. It refuses plain http unless the host is loopback.
+func CheckServer(raw string) (string, error) {
+	// Until the URL is known to hold no userinfo, errors must not echo it:
+	// someone may have pasted a token into it.
+	const shape = "server URL must look like https://host[:port][/path], with no user, query or fragment"
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.User != nil {
+		return "", errors.New(shape)
+	}
+	if u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+		return "", fmt.Errorf("%s; got %q", shape, raw)
+	}
+	switch u.Scheme {
+	case "https":
+	case "http":
+		if !loopback(u.Hostname()) {
+			return "", fmt.Errorf("server URL %q: %w", raw, ErrInsecureServer)
+		}
+	default:
+		return "", fmt.Errorf("server URL %q must start with https://", raw)
+	}
+	u.Path = strings.TrimRight(u.Path, "/")
+	u.RawPath = ""
+	return u.String(), nil
+}
+
+func loopback(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// Client calls one coordinator with one token.
+type Client struct {
+	base  string
+	token string
+	hc    *http.Client
+}
+
+// New returns a client for server. An empty token sends no Authorization
+// header, for invite redemption.
+func New(server, token string) (*Client, error) {
+	base, err := CheckServer(server)
+	if err != nil {
+		return nil, err
+	}
+	hc := &http.Client{
+		Timeout: Timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	return &Client{base: base, token: token, hc: hc}, nil
+}
+
+// errorEnvelope is the shared error shape.
+type errorEnvelope struct {
+	Error *struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+// send makes one request and returns the status and body. Only transport
+// failures are errors here.
+func (c *Client) send(ctx context.Context, method, path string, query url.Values, in any) (int, []byte, error) {
+	var body io.Reader
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return 0, nil, fmt.Errorf("%s %s: %w", method, path, err)
+		}
+		body = bytes.NewReader(b)
+	}
+	target := c.base + path
+	if len(query) > 0 {
+		target += "?" + query.Encode()
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target, body)
+	if err != nil {
+		return 0, nil, fmt.Errorf("%s %s: %w", method, path, err)
+	}
+	req.Header.Set("Accept", "application/json")
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+	resp, err := c.hc.Do(req)
+	if err != nil {
+		// *url.Error names the URL, which holds no secret.
+		return 0, nil, fmt.Errorf("%s %s: %w", method, path, err)
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
+	if err != nil {
+		return 0, nil, fmt.Errorf("%s %s: read body: %w", method, path, err)
+	}
+	return resp.StatusCode, b, nil
+}
+
+// apiError turns a non-2xx answer into an *Error. Messages come from the
+// server and reach a terminal, so control characters are dropped.
+func apiError(status int, body []byte) error {
+	e := &Error{Status: status}
+	if status/100 == 3 {
+		e.Code = "redirect"
+		e.Message = "the coordinator redirected; zt does not follow redirects, so check the server URL"
+		return e
+	}
+	var env errorEnvelope
+	if json.Unmarshal(body, &env) == nil && env.Error != nil {
+		e.Code, e.Message = Clean(env.Error.Code), Clean(env.Error.Message)
+	} else {
+		e.Code = strings.ToLower(strings.ReplaceAll(http.StatusText(status), " ", "_"))
+	}
+	return e
+}
+
+func (c *Client) do(ctx context.Context, method, path string, query url.Values, in, out any) error {
+	status, body, err := c.send(ctx, method, path, query, in)
+	if err != nil {
+		return err
+	}
+	if status/100 != 2 {
+		return apiError(status, body)
+	}
+	if out == nil {
+		return nil
+	}
+	if err := json.Unmarshal(body, out); err != nil {
+		return fmt.Errorf("%s %s: decode answer: %w", method, path, err)
+	}
+	return nil
+}
+
+// Clean makes server-supplied text safe to print: control characters, which
+// could drive the terminal, become spaces.
+func Clean(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, s)
+}
+
+// Redeem exchanges an invite code for a user token.
+func (c *Client) Redeem(ctx context.Context, code, label string) (Redeemed, error) {
+	var out Redeemed
+	in := map[string]string{"code": code}
+	if label != "" {
+		in["label"] = label
+	}
+	err := c.do(ctx, http.MethodPost, "/v1/auth/redeem", nil, in, &out)
+	if err == nil && out.Token == "" {
+		err = errors.New("POST /v1/auth/redeem: the answer holds no token")
+	}
+	return out, err
+}
+
+// Me describes the caller's token.
+func (c *Client) Me(ctx context.Context) (Me, error) {
+	var out Me
+	return out, c.do(ctx, http.MethodGet, "/v1/me", nil, nil, &out)
+}
+
+// Projects lists the org's projects.
+func (c *Client) Projects(ctx context.Context) ([]Project, error) {
+	var out struct {
+		Projects []Project `json:"projects"`
+	}
+	return out.Projects, c.do(ctx, http.MethodGet, "/v1/projects", nil, nil, &out)
+}
+
+// RegisterIntent registers a task. A 409 that carries a match is not an
+// error: the result then has Registered false, a Reason, and the Check to
+// answer.
+func (c *Client) RegisterIntent(ctx context.Context, projectID string, in RegisterInput) (IntentRegistered, error) {
+	path := "/v1/projects/" + url.PathEscape(projectID) + "/intents"
+	status, body, err := c.send(ctx, http.MethodPost, path, nil, in)
+	if err != nil {
+		return IntentRegistered{}, err
+	}
+	var env errorEnvelope
+	switch {
+	case status == http.StatusConflict && (json.Unmarshal(body, &env) != nil || env.Error == nil):
+	case status/100 != 2:
+		return IntentRegistered{}, apiError(status, body)
+	}
+	var out IntentRegistered
+	if err := json.Unmarshal(body, &out); err != nil {
+		return IntentRegistered{}, fmt.Errorf("POST %s: decode answer: %w", path, err)
+	}
+	if out.Registered && out.Intent == nil {
+		return IntentRegistered{}, fmt.Errorf("POST %s: a registered answer holds no intent", path)
+	}
+	return out, nil
+}
+
+// Intents lists a project's intents, newest first. Empty statuses means
+// every status.
+func (c *Client) Intents(ctx context.Context, projectID string, statuses []string, mine bool) ([]Intent, error) {
+	q := url.Values{}
+	if len(statuses) > 0 {
+		q.Set("status", strings.Join(statuses, ","))
+	}
+	if mine {
+		q.Set("mine", strconv.FormatBool(mine))
+	}
+	var out struct {
+		Intents []Intent `json:"intents"`
+	}
+	return out.Intents, c.do(ctx, http.MethodGet, "/v1/projects/"+url.PathEscape(projectID)+"/intents", q, nil, &out)
+}
+
+// Intent reads one intent.
+func (c *Client) Intent(ctx context.Context, id string) (Intent, error) {
+	var out Intent
+	return out, c.do(ctx, http.MethodGet, "/v1/intents/"+url.PathEscape(id), nil, nil, &out)
+}
+
+// Session reads one session.
+func (c *Client) Session(ctx context.Context, id string) (Session, error) {
+	var out Session
+	return out, c.do(ctx, http.MethodGet, "/v1/sessions/"+url.PathEscape(id), nil, nil, &out)
+}
+
+// SetSessionStatus moves a session through its state machine.
+func (c *Client) SetSessionStatus(ctx context.Context, id, status string) (Session, error) {
+	var out Session
+	in := map[string]string{"status": status}
+	return out, c.do(ctx, http.MethodPost, "/v1/sessions/"+url.PathEscape(id)+"/status", nil, in, &out)
+}
+
+// Heartbeat reports that the session's agent is alive.
+func (c *Client) Heartbeat(ctx context.Context, id string) error {
+	return c.do(ctx, http.MethodPost, "/v1/sessions/"+url.PathEscape(id)+"/heartbeat", nil, nil, nil)
+}
+
+// RefreshSession extends the calling session token.
+func (c *Client) RefreshSession(ctx context.Context) (TokenInfo, error) {
+	var out TokenInfo
+	return out, c.do(ctx, http.MethodPost, "/v1/session/refresh", nil, nil, &out)
+}
+
+// UserNotices lists the caller's own notices, oldest first.
+func (c *Client) UserNotices(ctx context.Context, unacked bool) ([]UserNotice, error) {
+	q := url.Values{}
+	if unacked {
+		q.Set("unacked", "true")
+	}
+	var out struct {
+		Notices []UserNotice `json:"notices"`
+	}
+	return out.Notices, c.do(ctx, http.MethodGet, "/v1/me/notices", q, nil, &out)
+}

@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+
+	"github.com/spf13/cobra"
+
+	"zentri.dev/zentri/cli/internal/client"
+	"zentri.dev/zentri/cli/internal/local"
+)
+
+func optionalArg(args []string) string {
+	if len(args) == 1 {
+		return args[0]
+	}
+	return ""
+}
+
+func newAttachCmd(d Deps) *cobra.Command {
+	return &cobra.Command{
+		Use:   "attach [SESSION]",
+		Short: "Attach your terminal to a session started on this machine",
+		Long: `Attach your terminal to an agent session started on this machine. SESSION is
+the full ID or its last 4 or more characters. Without SESSION, zt picks the
+only live session, or lists them when there are several.`,
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return d.attach(cmd.Context(), optionalArg(args))
+		},
+	}
+}
+
+func (d Deps) attach(ctx context.Context, arg string) error {
+	store, err := local.NewStore(d.Getenv)
+	if err != nil {
+		return err
+	}
+	recs, err := store.List()
+	if err != nil {
+		return err
+	}
+	running := func(r local.Record) bool {
+		if !live(r) {
+			return false
+		}
+		ok, err := d.Launcher.Alive(ctx, r.Launcher)
+		return err == nil && ok
+	}
+	rec, err := pickRecord(recs, arg, running, "attach")
+	if err != nil {
+		return err
+	}
+	if !running(rec) {
+		return fmt.Errorf("session %s is not running on this machine", short(rec.SessionID))
+	}
+	return d.Launcher.Attach(ctx, rec.Launcher)
+}
+
+func newStatusCmd(d Deps) *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "status [SESSION]",
+		Short: "Show who you are, your sessions on this machine, and your notices",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return d.status(cmd.Context(), optionalArg(args), asJSON)
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print everything as one JSON object")
+	return cmd
+}
+
+// sessionStatus is one local session with what the coordinator and the
+// launcher say about it.
+type sessionStatus struct {
+	Local  local.Record    `json:"local"`
+	Server *client.Session `json:"server,omitempty"`
+	Alive  bool            `json:"alive"`
+	Error  string          `json:"error,omitempty"`
+}
+
+type statusReport struct {
+	Server   string              `json:"server"`
+	Me       client.Me           `json:"me"`
+	Sessions []sessionStatus     `json:"sessions"`
+	Notices  []client.UserNotice `json:"notices"`
+}
+
+func (d Deps) status(ctx context.Context, arg string, asJSON bool) error {
+	c, err := d.connect()
+	if err != nil {
+		return err
+	}
+	me, err := c.api.Me(ctx)
+	if err != nil {
+		return err
+	}
+	store, err := local.NewStore(d.Getenv)
+	if err != nil {
+		return err
+	}
+	recs, err := store.List()
+	if err != nil {
+		return err
+	}
+	if arg != "" {
+		rec, err := pickRecord(recs, arg, nil, "status")
+		if err != nil {
+			return err
+		}
+		recs = []local.Record{rec}
+	}
+	rep := statusReport{Server: c.cfg.Server, Me: me, Sessions: []sessionStatus{}}
+	for _, r := range recs {
+		if arg == "" && !live(r) {
+			continue
+		}
+		st := sessionStatus{Local: r}
+		if s, err := c.api.Session(ctx, r.SessionID); err != nil {
+			st.Error = err.Error()
+		} else {
+			st.Server = &s
+		}
+		if ok, err := d.Launcher.Alive(ctx, r.Launcher); err != nil {
+			st.Error = err.Error()
+		} else {
+			st.Alive = ok
+		}
+		rep.Sessions = append(rep.Sessions, st)
+	}
+	if rep.Notices, err = c.api.UserNotices(ctx, true); err != nil {
+		return err
+	}
+	if rep.Notices == nil {
+		rep.Notices = []client.UserNotice{}
+	}
+	if asJSON {
+		return writeJSON(d.Stdout, rep)
+	}
+
+	w := d.Stdout
+	fmt.Fprintf(w, "Logged in to %s as @%s (%s).\n", c.cfg.Server, client.Clean(me.Handle), client.Clean(me.Role))
+	if len(rep.Sessions) == 0 {
+		fmt.Fprintln(w, "No live sessions on this machine.")
+	} else {
+		fmt.Fprintln(w, "Sessions on this machine:")
+	}
+	for _, s := range rep.Sessions {
+		server := "unknown"
+		if s.Server != nil {
+			server = client.Clean(s.Server.Status)
+		}
+		agent := "agent not running"
+		if s.Alive {
+			agent = "agent running"
+		}
+		fmt.Fprintf(w, "  %s  %s, %s  %s\n", short(s.Local.SessionID), server, agent, s.Local.Summary)
+		if s.Local.Launcher.Branch != "" {
+			fmt.Fprintf(w, "    branch %s  worktree %s\n", s.Local.Launcher.Branch, s.Local.Launcher.Worktree)
+		}
+		if s.Error != "" {
+			fmt.Fprintf(w, "    error: %s\n", s.Error)
+		}
+	}
+	if len(rep.Notices) == 0 {
+		fmt.Fprintln(w, "No new notices.")
+		return nil
+	}
+	fmt.Fprintln(w, "Notices:")
+	for _, n := range rep.Notices {
+		fmt.Fprintf(w, "  %s  %s\n", n.CreatedAt.Local().Format("Jan 2 15:04"), noticeText(n))
+	}
+	return nil
+}
+
+// noticePayload is what the coordinator puts in intent notices.
+type noticePayload struct {
+	IntentID        string `json:"intent_id"`
+	MatchedIntentID string `json:"matched_intent_id"`
+	By              string `json:"by"`
+	Class           string `json:"class"`
+}
+
+// noticeText says a notice in plain words.
+func noticeText(n client.UserNotice) string {
+	var p noticePayload
+	_ = json.Unmarshal(n.Payload, &p) // an unknown shape falls through to the generic text
+	by := "someone"
+	if p.By != "" {
+		by = "@" + client.Clean(p.By)
+	}
+	switch n.Kind {
+	case client.NoticeIntentWatcher:
+		return fmt.Sprintf("%s is now watching your intent %s.", by, short(p.MatchedIntentID))
+	case client.NoticeIntentEscalated:
+		return fmt.Sprintf("%s escalated a match: their intent %s overlaps intent %s (%s). A lead needs to decide.",
+			by, short(p.IntentID), short(p.MatchedIntentID), client.Clean(p.Class))
+	}
+	return fmt.Sprintf("%s notice from %s.", client.Clean(n.Kind), by)
+}
+
+func newDoneCmd(d Deps) *cobra.Command {
+	return &cobra.Command{
+		Use:   "done [SESSION]",
+		Short: "Mark a session done and stop its agent, keeping its branch",
+		Long: `Mark a session done, stop its agent, and delete its session token. The
+worktree and the branch stay, so you can push them. Pushing and opening a
+pull request are not automated until M4.`,
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return d.done(cmd.Context(), optionalArg(args))
+		},
+	}
+}
+
+func (d Deps) done(ctx context.Context, arg string) error {
+	c, err := d.connect()
+	if err != nil {
+		return err
+	}
+	store, err := local.NewStore(d.Getenv)
+	if err != nil {
+		return err
+	}
+	recs, err := store.List()
+	if err != nil {
+		return err
+	}
+	rec, err := pickRecord(recs, arg, live, "done")
+	if err != nil {
+		return err
+	}
+	id := short(rec.SessionID)
+	_, err = c.api.SetSessionStatus(ctx, rec.SessionID, client.SessionDone)
+	switch {
+	case client.HasStatus(err, http.StatusConflict):
+		fmt.Fprintf(d.Stderr, "The coordinator had already ended session %s (%v); cleaning up here.\n", id, err)
+	case err != nil:
+		return fmt.Errorf("mark session %s done: %w", id, err)
+	}
+	if err := d.Launcher.Stop(ctx, rec.Launcher); err != nil {
+		return fmt.Errorf("session %s is done, but stopping its agent failed; rerun zt done %s: %w", id, id, err)
+	}
+	if err := store.RemoveToken(rec.SessionID); err != nil {
+		return fmt.Errorf("delete the token file of session %s: %w", id, err)
+	}
+	now := d.Now().UTC()
+	rec.State, rec.EndedAt = local.StateDone, &now
+	if err := store.Save(rec); err != nil {
+		return err
+	}
+
+	w := d.Stdout
+	fmt.Fprintf(w, "Session %s is done and its agent is stopped.\n", id)
+	fmt.Fprintln(w, "Pushing and opening a pull request are not automated until M4. zt kept the branch and the worktree:")
+	fmt.Fprintf(w, "  branch    %s\n  worktree  %s\n", rec.Launcher.Branch, rec.Launcher.Worktree)
+	fmt.Fprintf(w, "Push it yourself: git -C %s push -u origin %s\n", rec.Launcher.Worktree, rec.Launcher.Branch)
+	return nil
+}

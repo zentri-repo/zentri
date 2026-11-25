@@ -4,13 +4,16 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 
 	"github.com/spf13/cobra"
 
-	"zentri.dev/zentri/pkg/version"
+	"zentri.dev/zentri/cli/internal/app"
 )
 
 func newRootCmd() *cobra.Command {
@@ -18,29 +21,15 @@ func newRootCmd() *cobra.Command {
 	if name != "zt" {
 		name = "zentri"
 	}
-	root := &cobra.Command{
-		Use:           name,
-		Short:         "Coordinate parallel AI coding agents",
-		Long:          "zentri (alias zt) talks to a Zentri coordinator to dedupe intents, claim files and launch sandboxed agent sessions.",
-		Version:       version.Version,
-		SilenceUsage:  true,
-		SilenceErrors: true,
-	}
-	root.SetVersionTemplate(version.String("zentri") + "\n")
-	root.AddCommand(&cobra.Command{
-		Use:   "version",
-		Short: "Print version information",
-		Args:  cobra.NoArgs,
-		Run: func(cmd *cobra.Command, _ []string) {
-			fmt.Fprintln(cmd.OutOrStdout(), version.String("zentri"))
-		},
-	})
-	return root
+	return app.NewRoot(name, app.SystemDeps())
 }
 
 func main() {
-	if err := newRootCmd().Execute(); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	err := newRootCmd().ExecuteContext(ctx)
+	stop()
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
-		os.Exit(1)
+		os.Exit(app.ExitCode(err))
 	}
 }

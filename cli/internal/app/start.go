@@ -1,0 +1,451 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package app
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"zentri.dev/zentri/cli/internal/client"
+	"zentri.dev/zentri/cli/internal/local"
+	"zentri.dev/zentri/pkg/launcher"
+)
+
+// choiceHelp says what each resolution does, in the words the prompt shows.
+var choiceHelp = map[string]string{
+	"merge":           "join the matching work instead of starting new work",
+	"queue":           "wait until the matching work ends",
+	"run_anyway":      "start a separate session anyway",
+	"fork":            "start a competing attempt next to it",
+	"join_as_watcher": "watch the owner's work; the owner is told",
+	"escalate":        "ask the project leads to decide",
+}
+
+type startOpts struct {
+	agent, fork, resolution, project, repo string
+	yes, json                              bool
+}
+
+func newStartCmd(d Deps) *cobra.Command {
+	var o startOpts
+	cmd := &cobra.Command{
+		Use:   "start <prompt>",
+		Short: "Register a task and launch an agent for it",
+		Long: `Register a task with the coordinator, which compares it with active,
+queued and finished work first.
+
+New work launches an agent in its own git worktree and tmux session. When the
+task matches existing work, zt shows the match and the choices. On a terminal
+it asks, and Enter takes the marked default. Elsewhere it exits 2 so a script
+can rerun with --resolution or --yes.
+
+The agent command comes from --agent, then ZENTRI_AGENT, then the config's
+"agent", then "claude". zt passes the prompt as its last argument.`,
+		Example: `  zt start "add CSV export to the reports page"
+  zt start --resolution run_anyway "fix the flaky login test"
+  zt start --fork 1a2b3c4d "try the export with streaming instead"`,
+		Args: cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return d.start(cmd.Context(), strings.Join(args, " "), o)
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&o.agent, "agent", "", `agent command line (default "claude")`)
+	f.StringVar(&o.fork, "fork", "", "start a competing attempt at this intent, or at this session's intent (full ID)")
+	f.StringVar(&o.resolution, "resolution", "", "answer to a match: "+strings.Join(client.Resolutions, ", "))
+	f.BoolVar(&o.yes, "yes", false, "take the coordinator's default answer to a match without asking")
+	f.StringVar(&o.project, "project", "", "project name or ID (default $ZENTRI_PROJECT, then the config)")
+	f.StringVar(&o.repo, "repo", "", "git repository to branch the worktree from (default the current directory)")
+	f.BoolVar(&o.json, "json", false, "print the registration result as JSON and never ask")
+	return cmd
+}
+
+// launchPlan is everything a launch needs that can be checked before the
+// coordinator hears about the task, so a bad flag never leaves a session
+// behind.
+type launchPlan struct {
+	agent []string
+	repo  string
+	exe   string
+	store local.Store
+}
+
+func (d Deps) start(ctx context.Context, prompt string, o startOpts) error {
+	prompt = strings.TrimSpace(prompt)
+	if prompt == "" {
+		return errors.New("the prompt is empty")
+	}
+	if o.resolution != "" && !slices.Contains(client.Resolutions, o.resolution) {
+		return fmt.Errorf("--resolution %q is not one of %s", o.resolution, strings.Join(client.Resolutions, ", "))
+	}
+	if o.fork != "" && !uuidPattern.MatchString(o.fork) {
+		return fmt.Errorf("--fork %q is not a full intent or session ID", o.fork)
+	}
+	c, err := d.connect()
+	if err != nil {
+		return err
+	}
+	plan, err := d.plan(c.cfg, o)
+	if err != nil {
+		return err
+	}
+	p, err := d.project(ctx, c, o.project)
+	if err != nil {
+		return err
+	}
+	in := client.RegisterInput{Prompt: prompt, Resolution: o.resolution, AcceptDefault: o.yes}
+	if o.fork != "" {
+		parent, err := forkParent(ctx, c.api, o.fork)
+		if err != nil {
+			return err
+		}
+		in.ForkOf = &parent
+	}
+
+	res, err := d.register(ctx, c.api, p.ID, in, o)
+	if err != nil {
+		return err
+	}
+	if res.Intent.Status == client.IntentActive {
+		return d.launch(ctx, c, p, prompt, plan, res, o.json)
+	}
+	if o.json {
+		return writeJSON(d.Stdout, stripToken(res))
+	}
+	d.printOutcome(res)
+	return nil
+}
+
+func (d Deps) plan(cfg local.Config, o startOpts) (launchPlan, error) {
+	line := o.agent
+	for _, s := range []string{d.Getenv("ZENTRI_AGENT"), cfg.Agent, "claude"} {
+		if line == "" {
+			line = s
+		}
+	}
+	agent, err := splitWords(line)
+	if err != nil {
+		return launchPlan{}, err
+	}
+	repo := o.repo
+	if repo == "" {
+		if repo, err = d.Getwd(); err != nil {
+			return launchPlan{}, err
+		}
+	}
+	if repo, err = filepath.Abs(repo); err != nil {
+		return launchPlan{}, err
+	}
+	if fi, err := os.Stat(repo); err != nil || !fi.IsDir() {
+		return launchPlan{}, fmt.Errorf("--repo %s is not a directory", repo)
+	}
+	exe, err := d.Executable()
+	if err != nil {
+		return launchPlan{}, fmt.Errorf("find the zt binary for the heartbeat: %w", err)
+	}
+	if !filepath.IsAbs(exe) {
+		return launchPlan{}, fmt.Errorf("the zt binary path %q is not absolute", exe)
+	}
+	store, err := local.NewStore(d.Getenv)
+	if err != nil {
+		return launchPlan{}, err
+	}
+	return launchPlan{agent: agent, repo: repo, exe: exe, store: store}, nil
+}
+
+// forkParent turns --fork into an intent ID: the ID itself if it names an
+// intent, else the intent of the session it names.
+func forkParent(ctx context.Context, api *client.Client, id string) (string, error) {
+	in, err := api.Intent(ctx, id)
+	if err == nil {
+		return in.ID, nil
+	}
+	if !client.HasStatus(err, http.StatusNotFound) {
+		return "", fmt.Errorf("--fork: %w", err)
+	}
+	s, err := api.Session(ctx, id)
+	if client.HasStatus(err, http.StatusNotFound) {
+		return "", fmt.Errorf("--fork %s names no intent or session", id)
+	}
+	if err != nil {
+		return "", fmt.Errorf("--fork: %w", err)
+	}
+	if s.IntentID == nil {
+		return "", fmt.Errorf("--fork: session %s has no intent to fork", short(id))
+	}
+	return *s.IntentID, nil
+}
+
+// register posts the task until the coordinator stores it. A match asks the
+// person on a terminal and otherwise fails with ExitDecision.
+func (d Deps) register(ctx context.Context, api *client.Client, projectID string, in client.RegisterInput, o startOpts) (client.IntentRegistered, error) {
+	var answers *bufio.Reader
+	for {
+		res, err := api.RegisterIntent(ctx, projectID, in)
+		if err != nil {
+			return client.IntentRegistered{}, err
+		}
+		if res.Registered {
+			return res, nil
+		}
+		ch := res.Check
+		if o.json {
+			if err := writeJSON(d.Stdout, stripToken(res)); err != nil {
+				return client.IntentRegistered{}, err
+			}
+		} else {
+			d.describeMatch(res)
+		}
+		if res.Reason == client.ReasonResolutionNotAllowed {
+			fmt.Fprintf(d.Stderr, "%q is not allowed for this match. Allowed: %s.\n", in.Resolution, strings.Join(ch.Choices, ", "))
+		}
+		if o.json || o.yes || !d.IsTTY() {
+			return client.IntentRegistered{}, unresolved(res, in, o)
+		}
+		if answers == nil {
+			answers = bufio.NewReader(d.Stdin)
+		}
+		pick, err := d.ask(answers, ch)
+		if err != nil {
+			return client.IntentRegistered{}, err
+		}
+		in.Resolution, in.AcceptDefault = pick, false
+	}
+}
+
+func unresolved(res client.IntentRegistered, in client.RegisterInput, o startOpts) error {
+	choices := strings.Join(res.Check.Choices, ", ")
+	switch {
+	case res.Reason == client.ReasonResolutionNotAllowed:
+		return decisionNeeded("--resolution %s is not allowed here; rerun with --resolution set to one of %s", in.Resolution, choices)
+	case o.yes && res.Check.DefaultChoice == nil:
+		return decisionNeeded("--yes found no default for this match; rerun with --resolution set to one of %s", choices)
+	case res.Check.DefaultChoice != nil:
+		return decisionNeeded("a decision is needed; rerun with --resolution set to one of %s, or --yes to take %s", choices, *res.Check.DefaultChoice)
+	}
+	return decisionNeeded("a decision is needed; rerun with --resolution set to one of %s", choices)
+}
+
+// describeMatch prints the classification, the top candidates and the
+// choices, default marked, to stderr.
+func (d Deps) describeMatch(res client.IntentRegistered) {
+	ch := res.Check
+	w := d.Stderr
+	fmt.Fprintf(w, "This task matches existing work (%s).\n", client.Clean(ch.Classification))
+	for _, c := range topCandidates(ch.Candidates, 3) {
+		owner := "@" + client.Clean(c.UserHandle)
+		if c.Own {
+			owner += " (you)"
+		}
+		fmt.Fprintf(w, "  intent %s  %s  %s  score %.2f", short(c.IntentID), c.Status, owner, c.Score)
+		if c.TicketRef != nil {
+			fmt.Fprintf(w, "  ticket %s", client.Clean(*c.TicketRef))
+		}
+		if c.SessionID != nil {
+			fmt.Fprintf(w, "  session %s", short(*c.SessionID))
+		}
+		fmt.Fprintf(w, "\n    %s\n", truncate(c.Summary, 100))
+	}
+	if ch.Degraded {
+		fmt.Fprintf(w, "  (matching ran degraded: %s)\n", client.Clean(strings.Join(ch.DegradedSteps, ", ")))
+	}
+	fmt.Fprintln(w, "Choices:")
+	for i, c := range ch.Choices {
+		mark := ""
+		if ch.DefaultChoice != nil && *ch.DefaultChoice == c {
+			mark = " (default)"
+		}
+		fmt.Fprintf(w, "  %d) %-16s %s%s\n", i+1, c, choiceHelp[c], mark)
+	}
+}
+
+func topCandidates(cs []client.Candidate, n int) []client.Candidate {
+	if len(cs) > n {
+		return cs[:n]
+	}
+	return cs
+}
+
+// ask reads a choice by name or number. Enter takes the default.
+func (d Deps) ask(r *bufio.Reader, ch client.IntentCheck) (string, error) {
+	for {
+		if ch.DefaultChoice != nil {
+			fmt.Fprintf(d.Stderr, "Choose 1-%d or a name [%s]: ", len(ch.Choices), *ch.DefaultChoice)
+		} else {
+			fmt.Fprintf(d.Stderr, "Choose 1-%d or a name: ", len(ch.Choices))
+		}
+		line, err := r.ReadString('\n')
+		answer := strings.TrimSpace(line)
+		if err != nil && answer == "" {
+			if errors.Is(err, io.EOF) {
+				return "", decisionNeeded("no choice made; rerun with --resolution set to one of %s", strings.Join(ch.Choices, ", "))
+			}
+			return "", err
+		}
+		switch n, nerr := strconv.Atoi(answer); {
+		case answer == "" && ch.DefaultChoice != nil:
+			return *ch.DefaultChoice, nil
+		case nerr == nil && n >= 1 && n <= len(ch.Choices):
+			return ch.Choices[n-1], nil
+		case slices.Contains(ch.Choices, answer):
+			return answer, nil
+		}
+		fmt.Fprintf(d.Stderr, "Pick one of %s.\n", strings.Join(ch.Choices, ", "))
+	}
+}
+
+// launch starts the agent for an active intent. Any failure before the agent
+// runs marks the session failed and deletes its token file.
+func (d Deps) launch(ctx context.Context, c connection, p client.Project, prompt string, plan launchPlan, res client.IntentRegistered, asJSON bool) error {
+	if res.Session == nil || res.Token == "" {
+		return fmt.Errorf("the coordinator registered intent %s as active without a session", short(res.Intent.ID))
+	}
+	sid := res.Session.ID
+	if !uuidPattern.MatchString(sid) {
+		return fmt.Errorf("the coordinator returned session ID %q, which is not a UUID", client.Clean(sid))
+	}
+	fail := func(cause error) error {
+		// A canceled ctx must not stop the cleanup.
+		ctx := context.WithoutCancel(ctx)
+		_, serr := c.api.SetSessionStatus(ctx, sid, client.SessionFailed)
+		if serr != nil {
+			serr = fmt.Errorf("mark session %s failed: %w", short(sid), serr)
+		}
+		return errors.Join(cause, serr, plan.store.RemoveToken(sid))
+	}
+
+	tokenFile, err := plan.store.WriteToken(sid, res.Token)
+	if err != nil {
+		return fail(fmt.Errorf("write the session token file: %w", err))
+	}
+	in := res.Intent
+	slug := strings.Join(firstWords(prompt, 6), " ")
+	if in.TicketRef != nil && *in.TicketRef != "" {
+		slug = *in.TicketRef
+	}
+	spec := launcher.Spec{
+		SessionID:    sid,
+		Slug:         slug,
+		RepoDir:      plan.repo,
+		AgentCommand: append(slices.Clone(plan.agent), prompt),
+		Env: map[string]string{
+			"ZENTRI_SERVER":             c.cfg.Server,
+			"ZENTRI_PROJECT_ID":         p.ID,
+			"ZENTRI_SESSION_ID":         sid,
+			"ZENTRI_INTENT_ID":          in.ID,
+			"ZENTRI_SESSION_TOKEN_FILE": tokenFile,
+		},
+		Sidecar: []string{plan.exe, "heartbeat", "--session", sid},
+	}
+	fmt.Fprintln(d.Stderr, d.Launcher.Warning())
+	h, err := d.Launcher.Launch(ctx, spec)
+	if err != nil {
+		return fail(fmt.Errorf("launch the agent: %w", err))
+	}
+	rec := local.Record{
+		SessionID: sid,
+		IntentID:  in.ID,
+		ProjectID: p.ID,
+		Server:    c.cfg.Server,
+		Handle:    c.cfg.Handle,
+		Summary:   summaryOf(*in),
+		TokenFile: tokenFile,
+		Launcher:  h,
+		State:     local.StateLive,
+		CreatedAt: d.Now().UTC(),
+	}
+	if err := plan.store.Save(rec); err != nil {
+		stopErr := d.Launcher.Stop(context.WithoutCancel(ctx), h)
+		return fail(errors.Join(fmt.Errorf("save the local session record: %w", err), stopErr))
+	}
+	running, err := c.api.SetSessionStatus(ctx, sid, client.SessionRunning)
+	if err != nil {
+		return fmt.Errorf("the agent runs in session %s, but marking it running failed: %w", short(sid), err)
+	}
+	res.Session = &running
+	if asJSON {
+		return writeJSON(d.Stdout, stripToken(res))
+	}
+	w := d.Stdout
+	fmt.Fprintf(w, "Started session %s for intent %s (%s).\n", short(sid), short(in.ID), client.Clean(in.Class))
+	fmt.Fprintf(w, "  branch    %s\n  worktree  %s\n", h.Branch, h.Worktree)
+	fmt.Fprintf(w, "Attach with: zt attach %s\n", short(sid))
+	return nil
+}
+
+// printOutcome explains a registration that launched nothing.
+func (d Deps) printOutcome(res client.IntentRegistered) {
+	in := res.Intent
+	w := d.Stdout
+	m, hasMatch := matched(res)
+	owner := "the owner"
+	if hasMatch {
+		owner = "@" + client.Clean(m.UserHandle)
+	}
+	switch in.Status {
+	case client.IntentMerged:
+		fmt.Fprintf(w, "Merged into intent %s by %s. No new session started.\n", shortPtr(in.MatchedIntentID), owner)
+		if hasMatch && m.SessionID != nil {
+			fmt.Fprintf(w, "Its session is %s. Attach with: zt attach %s\n", short(*m.SessionID), short(*m.SessionID))
+		}
+	case client.IntentQueued:
+		fmt.Fprintf(w, "Queued as intent %s. No agent runs for it yet.\n", short(in.ID))
+		if in.MatchedIntentID != nil {
+			fmt.Fprintf(w, "It waits for intent %s by %s.\n", short(*in.MatchedIntentID), owner)
+		}
+	case client.IntentWatching:
+		fmt.Fprintf(w, "You now watch %s's work on intent %s. %s was notified.\n", owner, shortPtr(in.MatchedIntentID), owner)
+		if hasMatch {
+			fmt.Fprintf(w, "  %s\n", truncate(m.Summary, 100))
+		}
+	case client.IntentEscalated:
+		fmt.Fprintf(w, "Escalated intent %s. The project leads were notified and decide how it proceeds.\n", short(in.ID))
+	default:
+		fmt.Fprintf(w, "Registered intent %s with status %s.\n", short(in.ID), client.Clean(in.Status))
+	}
+}
+
+func matched(res client.IntentRegistered) (client.Candidate, bool) {
+	if res.Intent.MatchedIntentID == nil {
+		return client.Candidate{}, false
+	}
+	for _, c := range res.Check.Candidates {
+		if c.IntentID == *res.Intent.MatchedIntentID {
+			return c, true
+		}
+	}
+	return client.Candidate{}, false
+}
+
+// stripToken removes the session token and its metadata, whose display
+// prefix is the start of the token.
+func stripToken(res client.IntentRegistered) client.IntentRegistered {
+	res.Token, res.TokenInfo = "", nil
+	return res
+}
+
+func summaryOf(in client.Intent) string {
+	if in.Summary != nil && *in.Summary != "" {
+		return truncate(*in.Summary, 100)
+	}
+	return truncate(in.NormalizedText, 100)
+}
+
+func firstWords(s string, n int) []string {
+	w := strings.Fields(s)
+	if len(w) > n {
+		w = w[:n]
+	}
+	return w
+}

@@ -1,0 +1,314 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package app holds the zt commands. Every command takes its outside world
+// (stdio, environment, clock, launcher) from Deps, so tests run it against a
+// fake coordinator and a fake launcher.
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"regexp"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/spf13/cobra"
+
+	"zentri.dev/zentri/cli/internal/client"
+	"zentri.dev/zentri/cli/internal/local"
+	"zentri.dev/zentri/pkg/launcher"
+	"zentri.dev/zentri/pkg/version"
+)
+
+// Exit codes.
+const (
+	ExitOK       = 0
+	ExitError    = 1
+	ExitDecision = 2 // the coordinator needs a choice the command could not make
+)
+
+// Deps is everything a command takes from the outside world.
+type Deps struct {
+	Stdin             io.Reader
+	Stdout, Stderr    io.Writer
+	IsTTY             func() bool // whether Stdin is a terminal a person types into
+	Getenv            func(string) string
+	Now               func() time.Time
+	Launcher          launcher.Launcher
+	Executable        func() (string, error)
+	Getwd             func() (string, error)
+	Hostname          func() (string, error)
+	HeartbeatInterval time.Duration
+}
+
+// SystemDeps returns the real outside world.
+func SystemDeps() Deps {
+	return Deps{
+		Stdin:  os.Stdin,
+		Stdout: os.Stdout,
+		Stderr: os.Stderr,
+		IsTTY: func() bool {
+			fi, err := os.Stdin.Stat()
+			return err == nil && fi.Mode()&os.ModeCharDevice != 0
+		},
+		Getenv:            os.Getenv,
+		Now:               time.Now,
+		Launcher:          launcher.NewLocalDev(),
+		Executable:        os.Executable,
+		Getwd:             os.Getwd,
+		Hostname:          os.Hostname,
+		HeartbeatInterval: time.Minute,
+	}
+}
+
+// NewRoot builds the command tree. name is "zt" or "zentri".
+func NewRoot(name string, d Deps) *cobra.Command {
+	root := &cobra.Command{
+		Use:           name,
+		Short:         "Coordinate parallel AI coding agents",
+		Long:          "zentri (alias zt) talks to a Zentri coordinator to dedupe intents, claim files and launch sandboxed agent sessions.",
+		Version:       version.Version,
+		SilenceUsage:  true,
+		SilenceErrors: true,
+	}
+	root.SetVersionTemplate(version.String("zentri") + "\n")
+	root.SetIn(d.Stdin)
+	root.SetOut(d.Stdout)
+	root.SetErr(d.Stderr)
+	root.AddCommand(
+		&cobra.Command{
+			Use:   "version",
+			Short: "Print version information",
+			Args:  cobra.NoArgs,
+			Run: func(cmd *cobra.Command, _ []string) {
+				fmt.Fprintln(cmd.OutOrStdout(), version.String("zentri"))
+			},
+		},
+		newLoginCmd(d),
+		newStartCmd(d),
+		newHeartbeatCmd(d),
+		newLsCmd(d),
+		newAttachCmd(d),
+		newStatusCmd(d),
+		newDoneCmd(d),
+	)
+	return root
+}
+
+// ExitCode maps a command error to the process exit code.
+func ExitCode(err error) int {
+	if err == nil {
+		return ExitOK
+	}
+	var e *exitError
+	if errors.As(err, &e) {
+		return e.code
+	}
+	return ExitError
+}
+
+type exitError struct {
+	code int
+	err  error
+}
+
+func (e *exitError) Error() string { return e.err.Error() }
+func (e *exitError) Unwrap() error { return e.err }
+
+func decisionNeeded(format string, args ...any) error {
+	return &exitError{code: ExitDecision, err: fmt.Errorf(format, args...)}
+}
+
+// connection is a loaded config and a client that carries its user token.
+type connection struct {
+	cfg local.Config
+	api *client.Client
+}
+
+func (d Deps) connect() (connection, error) {
+	path, err := local.ConfigPath(d.Getenv)
+	if err != nil {
+		return connection{}, err
+	}
+	cfg, err := local.LoadConfig(path)
+	if err != nil {
+		return connection{}, err
+	}
+	api, err := client.New(cfg.Server, cfg.Token)
+	if err != nil {
+		return connection{}, fmt.Errorf("config %s: %w", path, err)
+	}
+	return connection{cfg: cfg, api: api}, nil
+}
+
+// project resolves --project, then ZENTRI_PROJECT, then the config default,
+// by name or ID.
+func (d Deps) project(ctx context.Context, c connection, flag string) (client.Project, error) {
+	want := flag
+	if want == "" {
+		want = d.Getenv("ZENTRI_PROJECT")
+	}
+	if want == "" {
+		want = c.cfg.Project
+	}
+	projects, err := c.api.Projects(ctx)
+	if err != nil {
+		return client.Project{}, err
+	}
+	names := make([]string, 0, len(projects))
+	for _, p := range projects {
+		if want != "" && (p.Name == want || strings.EqualFold(p.ID, want)) {
+			return p, nil
+		}
+		names = append(names, client.Clean(p.Name))
+	}
+	known := "the org has no projects yet"
+	if len(names) > 0 {
+		known = "known projects: " + strings.Join(names, ", ")
+	}
+	if want == "" {
+		return client.Project{}, fmt.Errorf("no project chosen; pass --project NAME, set ZENTRI_PROJECT, or run zt login --project NAME (%s)", known)
+	}
+	return client.Project{}, fmt.Errorf("project %q not found (%s)", want, known)
+}
+
+var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+// short is the display form of an ID: its last 8 hex characters. Server IDs
+// are UUIDv7, whose leading characters are a timestamp and collide for
+// objects made together; the tail is random. The launcher names tmux
+// sessions and branches the same way.
+func short(id string) string {
+	if len(id) < 8 {
+		return id
+	}
+	return strings.ToLower(id[len(id)-8:])
+}
+
+func shortPtr(id *string) string {
+	if id == nil {
+		return "-"
+	}
+	return short(*id)
+}
+
+// pickRecord finds a local session. With arg, it matches the full ID or a
+// unique suffix of at least 4 characters among every record. Without arg,
+// exactly one record must pass keep.
+func pickRecord(recs []local.Record, arg string, keep func(local.Record) bool, verb string) (local.Record, error) {
+	if arg != "" {
+		arg = strings.ToLower(arg)
+		var hits []local.Record
+		for _, r := range recs {
+			id := strings.ToLower(r.SessionID)
+			if id == arg || (len(arg) >= 4 && strings.HasSuffix(id, arg)) {
+				hits = append(hits, r)
+			}
+		}
+		switch len(hits) {
+		case 1:
+			return hits[0], nil
+		case 0:
+			return local.Record{}, fmt.Errorf("no session %q was started on this machine", arg)
+		}
+		return local.Record{}, fmt.Errorf("%q matches %d local sessions; give more of the ID", arg, len(hits))
+	}
+	var hits []local.Record
+	for _, r := range recs {
+		if keep(r) {
+			hits = append(hits, r)
+		}
+	}
+	switch len(hits) {
+	case 1:
+		return hits[0], nil
+	case 0:
+		return local.Record{}, errors.New("no live session was started on this machine; start one with zt start")
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d live sessions on this machine; name one with zt %s SESSION:", len(hits), verb)
+	for _, r := range hits {
+		fmt.Fprintf(&b, "\n  %s  %s", short(r.SessionID), r.Summary)
+	}
+	return local.Record{}, errors.New(b.String())
+}
+
+func live(r local.Record) bool { return r.State != local.StateDone }
+
+func writeJSON(w io.Writer, v any) error {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
+}
+
+// truncate shortens s to n runes and makes it safe to print.
+func truncate(s string, n int) string {
+	s = strings.Join(strings.Fields(client.Clean(s)), " ")
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n-1]) + "…"
+}
+
+// splitWords splits a command line the way a POSIX shell splits words, with
+// single quotes, double quotes and backslash escapes. It expands nothing.
+func splitWords(s string) ([]string, error) {
+	var (
+		words   []string
+		cur     strings.Builder
+		inWord  bool
+		quote   rune
+		escaped bool
+	)
+	for _, r := range s {
+		switch {
+		case escaped:
+			cur.WriteRune(r)
+			escaped = false
+		case quote == '\'':
+			if r == '\'' {
+				quote = 0
+			} else {
+				cur.WriteRune(r)
+			}
+		case quote == '"':
+			switch r {
+			case '"':
+				quote = 0
+			case '\\':
+				escaped = true
+			default:
+				cur.WriteRune(r)
+			}
+		case r == '\\':
+			escaped, inWord = true, true
+		case r == '\'' || r == '"':
+			quote, inWord = r, true
+		case unicode.IsSpace(r):
+			if inWord {
+				words = append(words, cur.String())
+				cur.Reset()
+				inWord = false
+			}
+		default:
+			cur.WriteRune(r)
+			inWord = true
+		}
+	}
+	if quote != 0 || escaped {
+		return nil, fmt.Errorf("agent command %q has an unterminated quote or a trailing backslash", s)
+	}
+	if inWord {
+		words = append(words, cur.String())
+	}
+	if len(words) == 0 {
+		return nil, errors.New("agent command is empty")
+	}
+	return words, nil
+}
