@@ -1,0 +1,257 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//go:build integration
+
+package testdb
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"zentri.dev/zentri/server/internal/api"
+	"zentri.dev/zentri/server/internal/auth"
+	"zentri.dev/zentri/server/internal/claims"
+	"zentri.dev/zentri/server/internal/clock"
+	"zentri.dev/zentri/server/internal/domain"
+	"zentri.dev/zentri/server/internal/notices"
+	"zentri.dev/zentri/server/internal/projects"
+	"zentri.dev/zentri/server/internal/sessions"
+	"zentri.dev/zentri/server/internal/store"
+	"zentri.dev/zentri/server/internal/telemetry"
+)
+
+// Start is where every World's fake clock begins.
+var Start = time.Date(2026, 3, 2, 9, 0, 0, 0, time.UTC)
+
+// World is a coordinator wired to a fresh database through the
+// least-privilege app role, with a fake clock and a bootstrapped admin.
+type World struct {
+	*DB
+	Clock    *clock.Fake
+	Logs     *SyncBuffer
+	Metrics  *telemetry.Metrics
+	Auth     *auth.Service
+	Projects *projects.Service
+	Claims   *claims.Service
+	Sessions *sessions.Service
+	Notices  *notices.Service
+
+	// Admin is the bootstrap admin of the default org.
+	Admin Caller
+	// BootstrapOutput is what Bootstrap printed to stdout.
+	BootstrapOutput string
+
+	api *api.Server
+}
+
+// Caller is a token and the principal it authenticates as.
+type Caller struct {
+	Token string
+	P     auth.Principal
+}
+
+// Ctx is a context for one test step.
+func Ctx(t testing.TB) context.Context {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	t.Cleanup(cancel)
+	return ctx
+}
+
+var adminTokenFormat = regexp.MustCompile(`zt_a_[0-9A-Za-z]{43}`)
+
+// NewWorld builds a World. It skips the test when no database is set.
+func NewWorld(t testing.TB) *World {
+	t.Helper()
+	db := New(t)
+	w := &World{DB: db, Clock: clock.NewFake(Start), Logs: &SyncBuffer{}, Metrics: telemetry.NewMetrics()}
+	log := telemetry.NewLogger(w.Logs, slog.LevelDebug)
+	w.Auth = auth.NewService(db.App, w.Clock, log)
+	w.Projects = projects.NewService(db.App, w.Clock)
+	w.Claims = claims.NewService(db.App, w.Clock, w.Metrics)
+	w.Sessions = sessions.NewService(db.App, w.Clock, w.Claims, w.Metrics, log)
+	w.Notices = notices.NewService(db.App, w.Clock)
+	w.api = api.New(api.Deps{
+		DB: db.App, Auth: w.Auth, Projects: w.Projects, Sessions: w.Sessions, Claims: w.Claims,
+		Notices: w.Notices, Metrics: w.Metrics, Log: log, Clock: w.Clock,
+	})
+
+	var out bytes.Buffer
+	res, err := w.Auth.Bootstrap(Ctx(t), "", &out)
+	if err != nil {
+		t.Fatalf("bootstrap: %v", err)
+	}
+	if !res.Created || !res.Generated {
+		t.Fatalf("bootstrap = %+v, want a created, generated admin", res)
+	}
+	w.BootstrapOutput = out.String()
+	tok := adminTokenFormat.FindString(w.BootstrapOutput)
+	if tok == "" {
+		t.Fatal("bootstrap printed no admin token")
+	}
+	w.Admin = w.Caller(t, tok)
+	return w
+}
+
+// Caller authenticates token.
+func (w *World) Caller(t testing.TB, token string) Caller {
+	t.Helper()
+	p, err := w.Auth.Authenticate(Ctx(t), token)
+	if err != nil {
+		t.Fatalf("authenticate: %v", err)
+	}
+	return Caller{Token: token, P: p}
+}
+
+// User creates a user with role, redeems an invite for it, and returns the
+// user token.
+func (w *World) User(t testing.TB, handle string, role domain.Role) Caller {
+	t.Helper()
+	ctx := Ctx(t)
+	u, err := w.Auth.CreateUser(ctx, w.Admin.P, auth.NewUser{Handle: handle, Role: role})
+	if err != nil {
+		t.Fatalf("create user %s: %v", handle, err)
+	}
+	inv, err := w.Auth.CreateInvite(ctx, w.Admin.P, u.ID)
+	if err != nil {
+		t.Fatalf("invite %s: %v", handle, err)
+	}
+	r, err := w.Auth.RedeemInvite(ctx, inv.Code, "test")
+	if err != nil {
+		t.Fatalf("redeem %s: %v", handle, err)
+	}
+	return w.Caller(t, r.Token)
+}
+
+// Project creates a project in the default org.
+func (w *World) Project(t testing.TB, name string) projects.Project {
+	t.Helper()
+	p, err := w.Projects.Create(Ctx(t), w.Admin.P.Actor(), w.Admin.P.OrgID, name, false)
+	if err != nil {
+		t.Fatalf("create project %s: %v", name, err)
+	}
+	return p
+}
+
+// Session starts a session for owner in project and returns it with its
+// session token.
+func (w *World) Session(t testing.TB, owner Caller, projectID uuid.UUID) (sessions.Session, Caller) {
+	t.Helper()
+	c, err := w.Sessions.Create(Ctx(t), owner.P.Actor(), owner.P.OrgID, owner.P.UserID, projectID)
+	if err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+	return c.Session, w.Caller(t, c.Token)
+}
+
+// ForeignAdmin creates a second org with its own admin and returns that
+// admin's token. It writes through the owner pool, since the API has no way
+// to create an org.
+func (w *World) ForeignAdmin(t testing.TB) Caller {
+	t.Helper()
+	ctx := Ctx(t)
+	now := w.Clock.Now()
+	orgID, userID, tokenID := store.NewID(), store.NewID(), store.NewID()
+	sec, err := auth.NewToken(domain.TokenAdmin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO orgs (id, name, created_at) VALUES ($1, 'elsewhere', $2)`, []any{orgID, now}},
+		{`INSERT INTO users (id, org_id, handle, role, created_at) VALUES ($1, $2, 'admin', 'admin', $3)`, []any{userID, orgID, now}},
+		{`INSERT INTO user_profiles (user_id, display_name, updated_at) VALUES ($1, 'Elsewhere admin', $2)`, []any{userID, now}},
+		{`INSERT INTO tokens (id, org_id, kind, hash, display_prefix, label, user_id, scopes, created_at)
+		  VALUES ($1, $2, 'admin', $3, $4, 'foreign', $5, '{*}', $6)`, []any{tokenID, orgID, sec.Hash, sec.DisplayPrefix, userID, now}},
+	} {
+		if _, err := w.Owner.Exec(ctx, q.sql, q.args...); err != nil {
+			t.Fatalf("foreign org fixture: %v", err)
+		}
+	}
+	return w.Caller(t, sec.Value)
+}
+
+// Response is one HTTP answer.
+type Response struct {
+	Status int
+	Header http.Header
+	Body   []byte
+}
+
+// JSON decodes the body into v.
+func (r Response) JSON(t testing.TB, v any) {
+	t.Helper()
+	if err := json.Unmarshal(r.Body, v); err != nil {
+		t.Fatalf("decode %s: %v", r.Body, err)
+	}
+}
+
+// ErrorCode is the error.code of an error body, or "".
+func (r Response) ErrorCode() string {
+	var e struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal(r.Body, &e)
+	return e.Error.Code
+}
+
+// Do sends one request to the API. body is marshaled to JSON unless it is
+// nil or a string.
+func (w *World) Do(t testing.TB, method, path, token string, body any) Response {
+	t.Helper()
+	var rd io.Reader
+	switch b := body.(type) {
+	case nil:
+	case string:
+		rd = strings.NewReader(b)
+	default:
+		raw, err := json.Marshal(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rd = bytes.NewReader(raw)
+	}
+	req := httptest.NewRequestWithContext(Ctx(t), method, path, rd)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	if rd != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	rec := httptest.NewRecorder()
+	w.api.ServeHTTP(rec, req)
+	return Response{Status: rec.Code, Header: rec.Header(), Body: rec.Body.Bytes()}
+}
+
+// SyncBuffer is a bytes.Buffer that is safe for concurrent writers.
+type SyncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *SyncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *SyncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}

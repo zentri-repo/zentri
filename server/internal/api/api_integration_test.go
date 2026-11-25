@@ -1,0 +1,320 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//go:build integration
+
+package api_test
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"zentri.dev/zentri/server/internal/api"
+	"zentri.dev/zentri/server/internal/auth"
+	"zentri.dev/zentri/server/internal/domain"
+	"zentri.dev/zentri/server/internal/testdb"
+)
+
+// cast is everyone the authorization walk calls as.
+type cast struct {
+	w *testdb.World
+
+	admin, lead, owner, eng, requester, viewer testdb.Caller
+	own, peer, other, integration, foreign     testdb.Caller
+
+	project, project2  uuid.UUID
+	session, peerSess  uuid.UUID
+	ownerTokenToRevoke uuid.UUID
+}
+
+func newCast(t *testing.T) *cast {
+	t.Helper()
+	w := testdb.NewWorld(t)
+	c := &cast{w: w, admin: w.Admin}
+	c.lead = w.User(t, "lead", domain.RoleLead)
+	c.owner = w.User(t, "owner", domain.RoleEngineer)
+	c.eng = w.User(t, "eng", domain.RoleEngineer)
+	c.requester = w.User(t, "req", domain.RoleRequester)
+	c.viewer = w.User(t, "view", domain.RoleViewer)
+	c.project = w.Project(t, "one").ID
+	c.project2 = w.Project(t, "two").ID
+
+	s, own := w.Session(t, c.owner, c.project)
+	p, peer := w.Session(t, c.eng, c.project)
+	_, other := w.Session(t, c.eng, c.project2)
+	c.session, c.peerSess, c.own, c.peer, c.other = s.ID, p.ID, own, peer, other
+
+	sec, _, err := w.Auth.CreateIntegrationToken(testdb.Ctx(t), w.Admin.P, "ci", auth.ScopeChecksRead)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.integration = w.Caller(t, sec.Value)
+	c.foreign = w.ForeignAdmin(t)
+
+	// A second token of the owner's, so revoking it costs the walk nothing.
+	inv, err := w.Auth.CreateInvite(testdb.Ctx(t), w.Admin.P, c.owner.P.UserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := w.Auth.RedeemInvite(testdb.Ctx(t), inv.Code, "spare")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.ownerTokenToRevoke = r.TokenInfo.ID
+	return c
+}
+
+func (c *cast) path(rt api.Route) string {
+	return strings.NewReplacer(
+		"{user_id}", c.owner.P.UserID.String(),
+		"{token_id}", c.ownerTokenToRevoke.String(),
+		"{project_id}", c.project.String(),
+		"{session_id}", c.session.String(),
+	).Replace(rt.Pattern)
+}
+
+// TestAuthorizationEveryRoute calls every authenticated route as every kind
+// of caller and checks the answer against the expected table. POST bodies
+// carry an unknown field, so an allowed call stops at 400 after the
+// authorization decision and changes nothing. Path IDs name resources in
+// the default org. Columns:
+//
+//	A admin   L lead       O engineer who owns session S   E engineer who owns peer session P
+//	R requester  V viewer  s session S's token   p session P's token (same project)
+//	x a session token in another project   I integration token   F admin of another org
+func TestAuthorizationEveryRoute(t *testing.T) {
+	c := newCast(t)
+	callers := []struct {
+		col string
+		who testdb.Caller
+	}{
+		{"A", c.admin}, {"L", c.lead}, {"O", c.owner}, {"E", c.eng}, {"R", c.requester}, {"V", c.viewer},
+		{"s", c.own}, {"p", c.peer}, {"x", c.other}, {"I", c.integration}, {"F", c.foreign},
+	}
+	//                            A L O E R V s p x I F
+	expect := map[string]string{
+		"getMe":                  "1 1 1 1 1 1 1 1 1 1 1",
+		"createUser":             "1 0 0 0 0 0 0 0 0 0 1",
+		"listUsers":              "1 1 0 0 0 0 0 0 0 0 1",
+		"createInvite":           "1 0 0 0 0 0 0 0 0 0 0",
+		"listTokens":             "1 1 1 1 1 1 0 0 0 0 1",
+		"revokeToken":            "1 0 1 0 0 0 0 0 0 0 0",
+		"createIntegrationToken": "1 0 0 0 0 0 0 0 0 0 1",
+		"createProject":          "1 1 0 0 0 0 0 0 0 0 1",
+		"listProjects":           "1 1 1 1 1 1 0 0 0 0 1",
+		"getProject":             "1 1 1 1 1 1 1 1 0 0 0",
+		"createSession":          "1 1 1 1 0 0 0 0 0 0 0",
+		"listSessions":           "1 1 1 1 1 1 1 1 0 0 0",
+		"listProjectClaims":      "1 1 1 1 1 1 1 1 0 0 0",
+		"getSession":             "1 1 1 1 1 1 1 1 0 0 0",
+		"setSessionStatus":       "1 0 1 0 0 0 1 0 0 0 0",
+		"heartbeatSession":       "0 0 1 0 0 0 1 0 0 0 0",
+		"refreshSessionToken":    "0 0 0 0 0 0 1 1 1 0 0",
+		"requestClaims":          "0 0 0 0 0 0 1 0 0 0 0",
+		"listSessionClaims":      "1 1 1 1 1 1 1 1 0 0 0",
+		"releaseClaims":          "1 0 1 0 0 0 1 0 0 0 0",
+		"listNotices":            "1 0 1 0 0 0 1 0 0 0 0",
+		"ackNotices":             "0 0 1 0 0 0 1 0 0 0 0",
+	}
+
+	seen := map[string]bool{}
+	for _, rt := range api.Routes() {
+		if rt.Action == "" {
+			continue
+		}
+		seen[rt.OperationID] = true
+		row, ok := expect[rt.OperationID]
+		if !ok {
+			t.Errorf("%s %s (%s) has no row in the expected table", rt.Method, rt.Pattern, rt.OperationID)
+			continue
+		}
+		cells := strings.Fields(row)
+		if len(cells) != len(callers) {
+			t.Fatalf("%s: %d cells, want %d", rt.OperationID, len(cells), len(callers))
+		}
+		for i, cl := range callers {
+			var body any
+			if rt.Method == http.MethodPost {
+				body = `{"__invalid__":1}`
+			}
+			res := c.w.Do(t, rt.Method, c.path(rt), cl.who.Token, body)
+			allowed := res.Status != 401 && res.Status != 403 && res.Status != 404 && res.Status < 500
+			switch {
+			case res.Status == 401 || res.Status >= 500:
+				t.Errorf("%s as %s: status %d %s", rt.OperationID, cl.col, res.Status, res.Body)
+			case cells[i] == "1" && !allowed:
+				t.Errorf("%s as %s: status %d %s, want allowed", rt.OperationID, cl.col, res.Status, res.Body)
+			case cells[i] == "0":
+				want := http.StatusForbidden
+				if cl.col == "F" && strings.Contains(rt.Pattern, "{") {
+					// The path names a resource in another org. That reads
+					// as missing, so IDs cannot be probed across orgs.
+					want = http.StatusNotFound
+				}
+				if res.Status != want {
+					t.Errorf("%s as %s: status %d %s, want %d", rt.OperationID, cl.col, res.Status, res.Body, want)
+				}
+			}
+		}
+	}
+	for op := range expect {
+		if !seen[op] {
+			t.Errorf("expected table names %s, which is not a route", op)
+		}
+	}
+
+	// Every action in the authorization table is reachable through a route.
+	routed := map[auth.Action]bool{}
+	for _, rt := range api.Routes() {
+		routed[rt.Action] = true
+	}
+	for _, a := range auth.Actions() {
+		if !routed[a] {
+			t.Errorf("action %s has no route", a)
+		}
+	}
+}
+
+func TestSessionTokenCannotTouchOtherSession(t *testing.T) {
+	c := newCast(t)
+	sid := c.session.String()
+	for _, tc := range []struct {
+		method, path string
+		body         any
+	}{
+		{"POST", "/v1/sessions/" + sid + "/claims", map[string]any{"paths": []string{"a.go"}}},
+		{"POST", "/v1/sessions/" + sid + "/claims/release", map[string]any{"all": true}},
+		{"GET", "/v1/sessions/" + sid + "/notices", nil},
+		{"POST", "/v1/sessions/" + sid + "/notices/ack", map[string]any{"ids": []uuid.UUID{uuid.Must(uuid.NewV7())}}},
+		{"POST", "/v1/sessions/" + sid + "/status", map[string]any{"status": "done"}},
+		{"POST", "/v1/sessions/" + sid + "/heartbeat", nil},
+	} {
+		if res := c.w.Do(t, tc.method, tc.path, c.peer.Token, tc.body); res.Status != http.StatusForbidden {
+			t.Errorf("peer %s %s: status %d %s, want 403", tc.method, tc.path, res.Status, res.Body)
+		}
+	}
+
+	// A peer sees a summary of the session, without its owner's user ID.
+	res := c.w.Do(t, "GET", "/v1/sessions/"+sid, c.peer.Token, nil)
+	var summary map[string]any
+	res.JSON(t, &summary)
+	if res.Status != 200 || summary["user_id"] != nil || summary["user_handle"] != "owner" {
+		t.Fatalf("peer view of the session: %d %s, want a summary", res.Status, res.Body)
+	}
+	res = c.w.Do(t, "GET", "/v1/projects/"+c.project.String()+"/sessions", c.peer.Token, nil)
+	var list struct {
+		Sessions []map[string]any `json:"sessions"`
+	}
+	res.JSON(t, &list)
+	for _, s := range list.Sessions {
+		if s["user_id"] != nil {
+			t.Fatalf("peer session list leaks user_id: %s", res.Body)
+		}
+	}
+
+	// The session is unchanged and still claims for itself.
+	res = c.w.Do(t, "POST", "/v1/sessions/"+sid+"/claims", c.own.Token, map[string]any{"paths": []string{"a.go"}})
+	if res.Status != 200 || !strings.Contains(string(res.Body), `"path":"a.go"`) {
+		t.Fatalf("own claim: %d %s", res.Status, res.Body)
+	}
+}
+
+func TestOtherOrgsSeeNothing(t *testing.T) {
+	c := newCast(t)
+	f := c.foreign.Token
+	for _, path := range []string{
+		"/v1/projects/" + c.project.String(),
+		"/v1/projects/" + c.project.String() + "/sessions",
+		"/v1/projects/" + c.project.String() + "/claims",
+		"/v1/sessions/" + c.session.String(),
+		"/v1/sessions/" + c.session.String() + "/claims",
+		"/v1/sessions/" + c.session.String() + "/notices",
+	} {
+		if res := c.w.Do(t, "GET", path, f, nil); res.Status != http.StatusNotFound {
+			t.Errorf("foreign GET %s: %d, want 404", path, res.Status)
+		}
+	}
+	// Probing a missing ID looks the same as probing another org's.
+	if res := c.w.Do(t, "GET", "/v1/projects/"+uuid.Must(uuid.NewV7()).String(), f, nil); res.Status != http.StatusNotFound {
+		t.Errorf("missing project: %d", res.Status)
+	}
+	for _, path := range []string{"/v1/projects", "/v1/users", "/v1/tokens"} {
+		res := c.w.Do(t, "GET", path, f, nil)
+		if res.Status != 200 {
+			t.Fatalf("foreign GET %s: %d", path, res.Status)
+		}
+		for _, leak := range []string{c.project.String(), c.owner.P.UserID.String(), c.admin.P.TokenID.String()} {
+			if strings.Contains(string(res.Body), leak) {
+				t.Errorf("foreign GET %s leaks %s", path, leak)
+			}
+		}
+	}
+}
+
+func TestClaimConflictOverHTTP(t *testing.T) {
+	c := newCast(t)
+	claim := func(tok testdb.Caller, sess uuid.UUID, paths ...string) (granted, denied []map[string]any) {
+		t.Helper()
+		res := c.w.Do(t, "POST", fmt.Sprintf("/v1/sessions/%s/claims", sess), tok.Token, map[string]any{"paths": paths})
+		if res.Status != 200 {
+			t.Fatalf("claim: %d %s", res.Status, res.Body)
+		}
+		var out struct {
+			Granted []map[string]any `json:"granted"`
+			Denied  []map[string]any `json:"denied"`
+		}
+		res.JSON(t, &out)
+		return out.Granted, out.Denied
+	}
+	if g, _ := claim(c.own, c.session, "cmd/main.go", "README.md"); len(g) != 2 {
+		t.Fatalf("first claim granted %v", g)
+	}
+	g, d := claim(c.peer, c.peerSess, "README.md", "go.mod")
+	if len(g) != 1 || len(d) != 1 || d[0]["path"] != "README.md" {
+		t.Fatalf("second claim: granted %v, denied %v", g, d)
+	}
+	holder, _ := d[0]["holder"].(map[string]any)
+	if holder["session_id"] != c.session.String() || holder["user_handle"] != "owner" {
+		t.Fatalf("holder = %v", holder)
+	}
+
+	res := c.w.Do(t, "GET", "/v1/sessions/"+c.session.String()+"/notices?unacked=true", c.own.Token, nil)
+	var ns struct {
+		Notices []struct {
+			ID   uuid.UUID `json:"id"`
+			Kind string    `json:"kind"`
+		} `json:"notices"`
+	}
+	res.JSON(t, &ns)
+	if res.Status != 200 || len(ns.Notices) != 1 || ns.Notices[0].Kind != "claim_conflict" {
+		t.Fatalf("holder notices: %d %s", res.Status, res.Body)
+	}
+	res = c.w.Do(t, "POST", "/v1/sessions/"+c.session.String()+"/notices/ack", c.own.Token,
+		map[string]any{"ids": []uuid.UUID{ns.Notices[0].ID}})
+	if res.Status != 200 || !strings.Contains(string(res.Body), `"acked":1`) {
+		t.Fatalf("ack: %d %s", res.Status, res.Body)
+	}
+	res = c.w.Do(t, "GET", "/v1/sessions/"+c.session.String()+"/notices?unacked=true", c.own.Token, nil)
+	if !strings.Contains(string(res.Body), `"notices":[]`) {
+		t.Fatalf("after ack: %s", res.Body)
+	}
+
+	res = c.w.Do(t, "POST", "/v1/sessions/"+c.session.String()+"/status", c.own.Token, map[string]any{"status": "running"})
+	if res.Status != 200 {
+		t.Fatalf("running: %d %s", res.Status, res.Body)
+	}
+	res = c.w.Do(t, "POST", "/v1/sessions/"+c.session.String()+"/status", c.own.Token, map[string]any{"status": "done"})
+	if res.Status != 200 {
+		t.Fatalf("done: %d %s", res.Status, res.Body)
+	}
+	// Ending the session released README.md and revoked the session's token.
+	if g, _ := claim(c.peer, c.peerSess, "README.md"); len(g) != 1 {
+		t.Fatalf("after the holder ended: granted %v", g)
+	}
+	if res := c.w.Do(t, "GET", "/v1/me", c.own.Token, nil); res.Status != http.StatusUnauthorized {
+		t.Fatalf("ended session's token: %d, want 401", res.Status)
+	}
+}

@@ -28,8 +28,8 @@ build: ## Build bin/zentri, bin/zentri-server and the bin/zt symlink
 test: ## Run unit tests with the race detector
 	go test -race ./...
 
-test-integration: ## Run integration tests (reads ZENTRI_TEST_DATABASE_URL)
-	go test -race -tags=integration ./...
+test-integration: ## Run integration tests on ZENTRI_TEST_DATABASE_URL, or on a throwaway Postgres container
+	scripts/test-integration.sh
 
 lint: ## Run golangci-lint, shellcheck and the license-header check
 	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run ./...

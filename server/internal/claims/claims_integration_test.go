@@ -1,0 +1,335 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//go:build integration
+
+package claims_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"math/rand/v2"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"zentri.dev/zentri/server/internal/apperr"
+	"zentri.dev/zentri/server/internal/audit"
+	"zentri.dev/zentri/server/internal/claims"
+	"zentri.dev/zentri/server/internal/domain"
+	"zentri.dev/zentri/server/internal/testdb"
+)
+
+type racer struct {
+	id     uuid.UUID
+	caller testdb.Caller
+}
+
+func startSessions(t *testing.T, w *testdb.World, n int) []racer {
+	t.Helper()
+	eng := w.User(t, "eng", domain.RoleEngineer)
+	proj := w.Project(t, "core")
+	out := make([]racer, n)
+	for i := range out {
+		s, c := w.Session(t, eng, proj.ID)
+		out[i] = racer{id: s.ID, caller: c}
+	}
+	return out
+}
+
+// race runs one claim request per session at the same moment.
+func race(t *testing.T, w *testdb.World, rs []racer, pathsFor func(i int) []string) ([]claims.Result, []error) {
+	t.Helper()
+	ctx := testdb.Ctx(t)
+	results := make([]claims.Result, len(rs))
+	errs := make([]error, len(rs))
+	gate := make(chan struct{})
+	var wg sync.WaitGroup
+	for i, r := range rs {
+		wg.Go(func() {
+			<-gate
+			results[i], errs[i] = w.Claims.Request(ctx, r.caller.P.Actor(), r.id, pathsFor(i))
+		})
+	}
+	close(gate)
+	wg.Wait()
+	return results, errs
+}
+
+func activeHolders(t *testing.T, w *testdb.World, path string) []uuid.UUID {
+	t.Helper()
+	rows, err := w.Owner.Query(testdb.Ctx(t),
+		`SELECT session_id FROM file_claims WHERE path = $1 AND released_at IS NULL`, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, id)
+	}
+	return out
+}
+
+func verifyChain(t *testing.T, w *testdb.World) {
+	t.Helper()
+	rep, err := audit.Verify(testdb.Ctx(t), w.App)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rep.OK() {
+		t.Fatalf("audit chain broken at seq %d: %s", rep.BrokenSeq, rep.Reason)
+	}
+}
+
+func TestTwentySessionsClaimOnePathExactlyOneWins(t *testing.T) {
+	w := testdb.NewWorld(t)
+	rs := startSessions(t, w, 20)
+
+	for round := range 3 {
+		path := fmt.Sprintf("src/round%d/main.go", round)
+		results, errs := race(t, w, rs, func(int) []string { return []string{path} })
+
+		var winner uuid.UUID
+		winners := 0
+		for i, err := range errs {
+			if err != nil {
+				t.Fatalf("round %d session %d: %v", round, i, err)
+			}
+			if len(results[i].Granted) == 1 {
+				winners++
+				winner = rs[i].id
+			}
+		}
+		if winners != 1 {
+			t.Fatalf("round %d: %d sessions won %s, want exactly 1", round, winners, path)
+		}
+		for i, res := range results {
+			if rs[i].id == winner {
+				continue
+			}
+			if len(res.Denied) != 1 || res.Denied[0].Holder.SessionID != winner {
+				t.Fatalf("round %d session %d: denied = %+v, want one denial naming %s", round, i, res.Denied, winner)
+			}
+		}
+		if got := activeHolders(t, w, path); len(got) != 1 || got[0] != winner {
+			t.Fatalf("round %d: active holders of %s = %v, want [%s]", round, path, got, winner)
+		}
+	}
+
+	// Each loss told both sides: the loser once, the winner once per loser.
+	ctx := testdb.Ctx(t)
+	var conflicts int
+	if err := w.Owner.QueryRow(ctx, `SELECT count(*) FROM notices WHERE kind = 'claim_conflict'`).Scan(&conflicts); err != nil {
+		t.Fatal(err)
+	}
+	if want := 3 * 19 * 2; conflicts != want {
+		t.Errorf("claim_conflict notices = %d, want %d", conflicts, want)
+	}
+	verifyChain(t, w)
+}
+
+func TestOverlappingClaimsDoNotDeadlock(t *testing.T) {
+	w := testdb.NewWorld(t)
+	rs := startSessions(t, w, 20)
+	paths := make([]string, 12)
+	for i := range paths {
+		paths[i] = fmt.Sprintf("pkg/file%02d.go", i)
+	}
+	// Every session asks for most of the same paths, each in its own order.
+	_, errs := race(t, w, rs, func(i int) []string {
+		mine := append([]string(nil), paths[i%3:]...)
+		rand.Shuffle(len(mine), func(a, b int) { mine[a], mine[b] = mine[b], mine[a] })
+		return mine
+	})
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("session %d: %v", i, err)
+		}
+	}
+	for _, p := range paths {
+		if got := activeHolders(t, w, p); len(got) != 1 {
+			t.Errorf("%s has %d active holders, want 1", p, len(got))
+		}
+	}
+	verifyChain(t, w)
+}
+
+func TestPartialGrantNamesHolderAndNotifiesBoth(t *testing.T) {
+	w := testdb.NewWorld(t)
+	rs := startSessions(t, w, 2)
+	a, b := rs[0], rs[1]
+	ctx := testdb.Ctx(t)
+
+	if _, err := w.Claims.Request(ctx, a.caller.P.Actor(), a.id, []string{"x.go", "y.go"}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := w.Claims.Request(ctx, b.caller.P.Actor(), b.id, []string{"./z.go", "y.go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Granted) != 1 || res.Granted[0].Path != "z.go" {
+		t.Fatalf("granted = %+v, want z.go", res.Granted)
+	}
+	if len(res.Denied) != 1 || res.Denied[0].Path != "y.go" || res.Denied[0].Holder.SessionID != a.id ||
+		res.Denied[0].Holder.UserHandle != "eng" {
+		t.Fatalf("denied = %+v, want y.go held by session a of eng", res.Denied)
+	}
+
+	for _, tc := range []struct {
+		session uuid.UUID
+		role    string
+	}{{b.id, "requester"}, {a.id, "holder"}} {
+		ns, err := w.Notices.List(ctx, tc.session, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(ns) != 1 || ns[0].Kind != domain.NoticeClaimConflict {
+			t.Fatalf("%s notices = %+v, want one claim_conflict", tc.role, ns)
+		}
+		var payload map[string]any
+		if err := json.Unmarshal(ns[0].Payload, &payload); err != nil {
+			t.Fatal(err)
+		}
+		if payload["role"] != tc.role {
+			t.Errorf("notice role = %v, want %s", payload["role"], tc.role)
+		}
+	}
+
+	released, err := w.Claims.Release(ctx, a.caller.P.Actor(), a.id, []string{"y.go"}, false)
+	if err != nil || len(released) != 1 {
+		t.Fatalf("release = %v, %v", released, err)
+	}
+	res, err = w.Claims.Request(ctx, b.caller.P.Actor(), b.id, []string{"y.go"})
+	if err != nil || len(res.Granted) != 1 {
+		t.Fatalf("after release: %+v, %v", res, err)
+	}
+	verifyChain(t, w)
+}
+
+func TestClaimTTLExpiry(t *testing.T) {
+	w := testdb.NewWorld(t)
+	rs := startSessions(t, w, 2)
+	a, b := rs[0], rs[1]
+	ctx := testdb.Ctx(t)
+	claim := func(r racer, path string) claims.Result {
+		t.Helper()
+		res, err := w.Claims.Request(ctx, r.caller.P.Actor(), r.id, []string{path})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	reason := func(path string, session uuid.UUID) string {
+		t.Helper()
+		var r *string
+		if err := w.Owner.QueryRow(ctx, `SELECT release_reason FROM file_claims WHERE path = $1 AND session_id = $2`,
+			path, session).Scan(&r); err != nil {
+			t.Fatal(err)
+		}
+		if r == nil {
+			return ""
+		}
+		return *r
+	}
+
+	t.Run("a later request takes an expired claim", func(t *testing.T) {
+		claim(a, "a.go")
+		w.Clock.Advance(claims.DefaultTTL - time.Minute)
+		if res := claim(b, "a.go"); len(res.Denied) != 1 {
+			t.Fatalf("before the TTL: %+v, want denied", res)
+		}
+		w.Clock.Advance(time.Minute)
+		if res := claim(b, "a.go"); len(res.Granted) != 1 {
+			t.Fatalf("at the TTL: %+v, want granted", res)
+		}
+		if got := reason("a.go", a.id); got != string(domain.ReleaseExpired) {
+			t.Errorf("release_reason = %q, want expired", got)
+		}
+	})
+
+	t.Run("the sweeper expires claims", func(t *testing.T) {
+		claim(a, "b.go")
+		w.Clock.Advance(claims.DefaultTTL + time.Second)
+		n, err := w.Claims.ExpireDue(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n < 1 {
+			t.Fatalf("ExpireDue released %d claims, want at least 1", n)
+		}
+		if got := reason("b.go", a.id); got != string(domain.ReleaseExpired) {
+			t.Errorf("release_reason = %q, want expired", got)
+		}
+		if got := activeHolders(t, w, "b.go"); len(got) != 0 {
+			t.Errorf("b.go still held by %v", got)
+		}
+	})
+
+	t.Run("a heartbeat renews claims", func(t *testing.T) {
+		claim(a, "c.go")
+		w.Clock.Advance(20 * time.Minute)
+		if _, n, err := w.Sessions.Heartbeat(ctx, a.id); err != nil || n < 1 {
+			t.Fatalf("heartbeat extended %d claims, err %v", n, err)
+		}
+		w.Clock.Advance(20 * time.Minute)
+		if res := claim(b, "c.go"); len(res.Denied) != 1 {
+			t.Fatalf("40 minutes after the claim, 20 after a heartbeat: %+v, want denied", res)
+		}
+	})
+	verifyChain(t, w)
+}
+
+func TestClaimQuotaPerSession(t *testing.T) {
+	w := testdb.NewWorld(t)
+	rs := startSessions(t, w, 2)
+	ctx := testdb.Ctx(t)
+
+	t.Run("at most 500 active claims", func(t *testing.T) {
+		r := rs[0]
+		many := make([]string, claims.MaxActivePerSession)
+		for i := range many {
+			many[i] = fmt.Sprintf("gen/f%03d.go", i)
+		}
+		res, err := w.Claims.Request(ctx, r.caller.P.Actor(), r.id, many)
+		if err != nil || len(res.Granted) != len(many) {
+			t.Fatalf("500 paths: granted %d, err %v", len(res.Granted), err)
+		}
+		_, err = w.Claims.Request(ctx, r.caller.P.Actor(), r.id, []string{"one-more.go"})
+		if ae, ok := apperr.As(err); !ok || ae.Code != "claim_quota_exceeded" || ae.Status != 429 {
+			t.Fatalf("501st claim: err = %v, want claim_quota_exceeded (429)", err)
+		}
+		// Renewing a held path does not count against the quota.
+		if _, err := w.Claims.Request(ctx, r.caller.P.Actor(), r.id, many[:1]); err != nil {
+			t.Fatalf("renewing a held path: %v", err)
+		}
+		if _, err := w.Claims.Release(ctx, r.caller.P.Actor(), r.id, many[:1], false); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Claims.Request(ctx, r.caller.P.Actor(), r.id, []string{"one-more.go"}); err != nil {
+			t.Fatalf("after a release: %v", err)
+		}
+	})
+
+	t.Run("at most 60 requests a minute", func(t *testing.T) {
+		r := rs[1]
+		for i := range 60 {
+			if _, err := w.Claims.Request(ctx, r.caller.P.Actor(), r.id, []string{fmt.Sprintf("r/%d.go", i)}); err != nil {
+				t.Fatalf("request %d: %v", i+1, err)
+			}
+		}
+		_, err := w.Claims.Request(ctx, r.caller.P.Actor(), r.id, []string{"r/late.go"})
+		if ae, ok := apperr.As(err); !ok || ae.Code != "claim_rate_limited" {
+			t.Fatalf("61st request: err = %v, want claim_rate_limited", err)
+		}
+		w.Clock.Advance(time.Second)
+		if _, err := w.Claims.Request(ctx, r.caller.P.Actor(), r.id, []string{"r/late.go"}); err != nil {
+			t.Fatalf("a second later: %v", err)
+		}
+	})
+}
