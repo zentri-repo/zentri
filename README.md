@@ -10,7 +10,7 @@ Zentri is an open-source, self-hosted coordinator for teams that run many coding
 
 Each session runs in an [NVIDIA OpenShell](https://docs.nvidia.com/openshell/) sandbox with deny-by-default egress. Every user brings their own agent credentials. Zentri never proxies, stores, or resells model access.
 
-> **Status: pre-alpha (milestone M1).** The coordinator core works over HTTP: users, invites, tokens, projects, sessions, file claims with conflict notices, and a hash-chained audit log. There is no `zt` workflow yet. Intent dedup, sandboxes, the merge check, and Slack land in M2 to M5. See [the roadmap](docs/plan/ROADMAP.md).
+> **Status: pre-alpha (milestone M2).** The coordinator stores users, projects, sessions, file claims, and a hash-chained audit log, and it dedupes intents: `zt start` checks a task against existing work before an agent runs. Agents run through the `local-dev` launcher, which is **not sandboxed**. MCP and agent kits, OpenShell sandboxes, the merge check, and Slack land in M3 to M5. See [the roadmap](docs/plan/ROADMAP.md).
 
 ## Architecture
 
@@ -27,34 +27,91 @@ flowchart TB
 
 ## Quickstart (development)
 
-You need Go 1.26 or later, Docker with Compose v2, `make`, `curl`, and `jq`.
+You need Go 1.26 or later, Docker with Compose v2, `make`, `git`, `curl`, and `jq`. `zt start` also needs tmux 3.2 or later and an agent CLI. The agent defaults to `claude`. Pass `--agent "codex"`, or any command, to use another one. `zt` passes the task as the agent's last argument.
 
 ```sh
 make build                 # builds bin/zentri, bin/zt, bin/zentri-server
-bin/zt --version
+export PATH=$PWD/bin:$PATH
 make dev                   # Postgres 16 + pgvector, migrations, then the coordinator
 ```
 
-The first start prints a bootstrap admin token, once, in the `server` output. It is not written to any log after that. Copy it into a shell variable in a second terminal:
+The first start prints a bootstrap admin token, once, in the `server` output. It is not written to any log after that. In a second terminal, create a project and two engineers, and save each invite to a private file:
 
 ```sh
 ADMIN=zt_a_...             # the token from the server output
 API=http://127.0.0.1:8080
+umask 077
 
-curl -s $API/readyz
-curl -s -H "Authorization: Bearer $ADMIN" $API/v1/me | jq
+curl -s -H "Authorization: Bearer $ADMIN" -d '{"name":"demo"}' $API/v1/projects | jq -r .id
+for u in ana ben; do
+  id=$(curl -s -H "Authorization: Bearer $ADMIN" -d "{\"handle\":\"$u\",\"role\":\"engineer\"}" $API/v1/users | jq -r .id)
+  curl -s -H "Authorization: Bearer $ADMIN" -X POST $API/v1/users/$id/invites | jq -r .code > ~/$u.invite
+done
+```
 
-# A project, an engineer, and a one-time invite (valid for 15 minutes)
-PROJECT=$(curl -s -H "Authorization: Bearer $ADMIN" -d '{"name":"demo"}' $API/v1/projects | jq -r .id)
-ANA=$(curl -s -H "Authorization: Bearer $ADMIN" -d '{"handle":"ana","role":"engineer"}' $API/v1/users | jq -r .id)
-CODE=$(curl -s -H "Authorization: Bearer $ADMIN" -X POST $API/v1/users/$ANA/invites | jq -r .code)
-TOKEN=$(curl -s -d "{\"code\":\"$CODE\"}" $API/v1/auth/redeem | jq -r .token)
+Log in as ana. `zt` reads the invite from stdin, so it stays out of shell history, and saves the user token in a `0600` file. No command prints a token. Plain `http://` is allowed only for a loopback host.
 
-# A session claims files. A second session asking for the same file is told who holds it.
-read -r SESSION SESSION_TOKEN < <(curl -s -H "Authorization: Bearer $TOKEN" -X POST \
-  $API/v1/projects/$PROJECT/sessions | jq -r '.session.id + " " + .token')
-curl -s -H "Authorization: Bearer $SESSION_TOKEN" -d '{"paths":["cmd/main.go"]}' \
-  $API/v1/sessions/$SESSION/claims | jq
+```sh
+zt login --server $API --project demo --invite - < ~/ana.invite
+```
+
+From a clone of any git repository, start a task. `zt` registers it, makes a worktree on a new branch, and runs the agent in a detached tmux session:
+
+```console
+$ zt start "ENG-101: add CSV export to the reports page"
+INSECURE: local-dev runs the agent directly on this machine with your user's permissions. There is no sandbox and no egress policy, ...
+Started session 8d918b06 for intent f4414369 (new).
+  branch    zentri/eng-101-8d918b06
+  worktree  ~/.local/share/zentri/worktrees/myapp/eng-101-8d918b06
+Attach with: zt attach 8d918b06
+```
+
+Ben starts the same ticket. To play ben on the same machine, give him his own config and state:
+
+```console
+$ ben() { ZENTRI_CONFIG=~/.config/zentri-ben/config.json XDG_STATE_HOME=~/.local/state/zentri-ben "$@"; }
+$ ben zt login --server $API --project demo --invite - < ~/ben.invite
+$ ben zt start "ENG-101: add CSV export to the reports page" < /dev/null
+This task matches existing work (active_duplicate).
+  intent f4414369  active  @ana  score 1.00  ticket ENG-101  session 8d918b06
+    eng 101 add csv export reports page
+Choices:
+  1) join_as_watcher  watch the owner's work; the owner is told (default)
+  2) escalate         ask the project leads to decide
+error: a decision is needed; rerun with --resolution set to one of join_as_watcher, escalate, or --yes to take join_as_watcher
+$ echo $?
+2
+$ ben zt start --yes "ENG-101: add CSV export to the reports page"
+You now watch @ana's work on intent f4414369. @ana was notified.
+```
+
+On a terminal `zt start` asks instead, and Enter takes the default. Without one it exits 2, so scripts pass `--resolution` or `--yes`. `--json` never asks.
+
+When ana repeats her own task, she gets four choices and no default:
+
+```console
+$ zt start "ENG-101: add CSV export to the reports page" < /dev/null
+This task matches existing work (active_duplicate).
+  intent f4414369  active  @ana (you)  score 1.00  ticket ENG-101  session 8d918b06
+    eng 101 add csv export reports page
+Choices:
+  1) merge            join the matching work instead of starting new work
+  2) queue            wait until the matching work ends
+  3) run_anyway       start a separate session anyway
+  4) fork             start a competing attempt next to it
+error: a decision is needed; rerun with --resolution set to one of merge, queue, run_anyway, fork
+```
+
+`zt ls` lists the project's intents and `zt status` shows your local sessions and notices, both with `--json`. `zt attach` opens the agent's tmux session. `zt done` ends the session, stops the agent, deletes the session token, and keeps the branch for you to push. Automated push and pull request land in M4. A third start of ENG-101 after that is `already_done`.
+
+Matching runs offline by default, with the heuristic extractor and the `hash` embedder. That catches the same ticket and near-identical wording, but no paraphrase: on the 97 labeled pairs in [`examples/intents/`](examples/intents/), it matched 0 of 19 paraphrases. For semantic matching, start the stack with `--profile ollama`, pull the model once with `docker compose -f deploy/docker-compose.yml exec ollama ollama pull nomic-embed-text`, and set `ZENTRI_EMBEDDER=ollama` and `ZENTRI_EMBED_BASE_URL=http://ollama:11434`. Or set `ZENTRI_EMBEDDER=openai` and point it at any OpenAI-compatible endpoint. [`deploy/.env.example`](deploy/.env.example) lists the settings, and [ADR-0006](docs/adr/0006-intent-pipeline.md) has the calibration.
+
+File claims work over HTTP until the MCP tools arrive in M3. A session claims a file with its token, and a second session asking for the same file is told who holds it:
+
+```sh
+S=$(zt status --json | jq -r '.sessions[0].local.session_id')
+F=$(zt status --json | jq -r '.sessions[0].local.token_file')
+curl -s -H @<(printf 'Authorization: Bearer %s\n' "$(cat "$F")") -d '{"paths":["cmd/main.go"]}' $API/v1/sessions/$S/claims | jq
 
 # Check the audit log's hash chain
 docker compose -f deploy/docker-compose.yml run --rm --no-deps server audit verify

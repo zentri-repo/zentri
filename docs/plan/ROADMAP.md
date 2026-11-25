@@ -45,22 +45,30 @@ Goal: the coordinator stores users, projects, sessions, and file claims, authent
 
 Demo: `make build test test-integration lint e2e`, or follow the quickstart in the README with `make dev` and `curl`.
 
-## M2: Intent dedup (in progress)
+## M2: Intent dedup (done locally)
 
 Goal: every task is compared with existing work before an agent runs, and two identical starts cannot both win. Design: [ADR-0006](../adr/0006-intent-pipeline.md).
 
 - [x] Raise the Go floor to 1.26 (owner approved 2026-11-24) and lift the M1 pins that were held back
-- [ ] Migration: `intents` (vector(768), embedding_model, fork_of, ticket_ref, touched_areas, encrypted raw_prompt) and per-project thresholds
-- [ ] `IntentExtractor`: heuristic (always), plus an LLM extractor on an OpenAI-compatible endpoint with a strict JSON schema
-- [ ] `Embedder`: openai, ollama (`nomic-embed-text`), and hash (offline). Dimension check at start-up.
-- [ ] Matching and classification, ranked candidates with reasons, degraded mode, background re-embed
-- [ ] Same-user and different-user resolutions, forks, escalation notice
-- [ ] Atomic registration with a per-project advisory lock and a 5 s dedup window. Test: 20 parallel identical starts produce exactly one `new`.
-- [ ] Labeled dataset `examples/intents/` and `scripts/calibrate-intents`. Defaults recorded in ADR-0006.
-- [ ] `pkg/launcher` with the `local-dev` launcher (worktree plus tmux, marked insecure)
-- [ ] CLI: `zt login`, `zt start`, `zt ls`, `zt attach`, `zt status`, `zt done`, with `--json` on read commands and flags for every prompt
-- [ ] Integration tests against real Postgres and against a fake OpenAI-compatible server. Prompt-injection test: the LLM output tries to set a status, and the schema rejects it.
-- [ ] End-to-end test `scripts/e2e-m2.sh`: two users start the same ticket, the second sees `active_duplicate` and joins as watcher. A same-user duplicate offers four choices. Offline mode works with no LLM.
+- [x] Migration: `intents` (vector(768), embedding_model, fork_of, ticket_ref, touched_areas, encrypted raw_prompt) and per-project thresholds
+- [x] `IntentExtractor`: heuristic (always), plus an LLM extractor on an OpenAI-compatible endpoint with a strict JSON schema
+- [x] `Embedder`: openai, ollama (`nomic-embed-text`), and hash (offline). Dimension check at start-up.
+- [x] Matching and classification, ranked candidates with reasons, degraded mode, background re-embed
+- [x] Same-user and different-user resolutions, forks, escalation notice
+- [x] Atomic registration with a per-project advisory lock and a 5 s dedup window. Test: 20 parallel identical starts produce exactly one `new`.
+- [x] Labeled dataset `examples/intents/` (97 pairs) and `scripts/calibrate-intents.sh`. Defaults recorded in ADR-0006. Hash and Ollama `nomic-embed-text` were measured. Hash matched 0 of 19 paraphrases, and the docs say so.
+- [x] `pkg/launcher` with the `local-dev` launcher (worktree plus tmux, marked insecure)
+- [x] CLI: `zt login`, `zt start`, `zt ls`, `zt attach`, `zt status`, `zt done`, with `--json` on read commands and flags for every prompt
+- [x] Integration tests against real Postgres and against a fake OpenAI-compatible server. Prompt-injection test: the LLM output tries to set a status, and the schema rejects it.
+- [x] End-to-end test `scripts/e2e-m2.sh`: two users start the same ticket, the second sees `active_duplicate` and joins as watcher. A same-user duplicate offers four choices. Offline mode works with no LLM.
+- [~] `zt done` keeps the branch and prints the `git push` command. Automated push and pull request land in M4.
+- [~] A queued intent does not start by itself when the work it waits for ends. That lands with the agent adapters in M3.
+- [~] `zt doctor` lands in M4. Until then the coordinator warns at start-up that the hash embedder catches near-identical wording only.
+- [~] The CLI keeps the user token in a `0600` file. The OS keychain that ADR-0003 prefers is deferred.
+- [~] The OpenAI embedder and the LLM extractor are tested only against fake servers. No hosted model was measured, and none is required.
+- [~] CI has not run the M2 commits on GitHub yet. They are local until the owner pushes.
+
+Demo: `make build e2e`, or follow the quickstart in the README with `make dev` and `zt`.
 
 ## M3: MCP and agent adapters
 

@@ -28,7 +28,7 @@ Never paste these into chat or commit them. Each one goes into a CI secret or a 
 | Credential | Needed for | Milestone |
 | --- | --- | --- |
 | A `go-import` meta tag served at `https://zentri.dev/zentri?go-get=1` | `go install zentri.dev/zentri/...` | M6 |
-| Model and embedding endpoint plus key for testing (any OpenAI-compatible endpoint, or local Ollama) | Testing the LLM intent extractor against a real model. The offline fallback works without one. | M2 |
+| Optional. An OpenAI-compatible endpoint and key for a hosted embedding model or LLM | Calibrating a hosted embedding model, and checking the LLM extractor against a real model. M2 needs neither: the offline hash embedder and the heuristic extractor are the defaults, the clients are tested against fake servers, and local Ollama `nomic-embed-text` was calibrated without a key ([ADR-0006](../adr/0006-intent-pipeline.md#calibrated-defaults)). Put a key in a `0600` file and set `ZENTRI_EMBED_API_KEY_FILE` or `ZENTRI_LLM_API_KEY_FILE`. | M2 (optional) |
 | A Linux host with Docker 28 or later and OpenShell v0.1.10 or later | Running the `openshell` launcher in CI and manual tests | M4 |
 | GitHub App ID and private key, plus a test repository | GitHub merge check | M4 |
 | Slack app credentials (bot token, signing secret) and a test workspace | Slack bot | M5 |
