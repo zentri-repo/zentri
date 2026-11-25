@@ -146,6 +146,10 @@ func checkEmbedder(ctx context.Context, emb intents.Embedder, timeout time.Durat
 		return fmt.Errorf("%w: %s returned %d dimensions, want %d", errEmbedderConfig, emb.Model(), got, intents.Dimensions)
 	}
 	log.Info("embedder ready", "embedding_model", emb.Model(), "dimensions", intents.Dimensions)
+	if strings.HasPrefix(emb.Model(), "hash-") {
+		log.Warn("the offline hash embedder catches near-identical wording only, not paraphrases; set " +
+			envEmbedder + " for semantic matching (docs/adr/0006-intent-pipeline.md)")
+	}
 	return nil
 }
 

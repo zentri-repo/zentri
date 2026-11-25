@@ -143,6 +143,17 @@ func TestCheckEmbedderDimensions(t *testing.T) {
 	if err := checkEmbedder(ctx, openai(intents.Dimensions), time.Second, log); err != nil {
 		t.Fatalf("768 dimensions: %v", err)
 	}
+	if strings.Contains(logs.String(), "near-identical") {
+		t.Fatalf("a semantic embedder got the hash warning: %s", logs.String())
+	}
+
+	// The offline embedder works but says what it misses.
+	if err := checkEmbedder(ctx, intents.NewHash(), time.Second, log); err != nil {
+		t.Fatalf("hash: %v", err)
+	}
+	if !strings.Contains(logs.String(), "level=WARN") || !strings.Contains(logs.String(), "near-identical wording only") {
+		t.Fatalf("no hash warning: %s", logs.String())
+	}
 
 	// The wrong size is a configuration error, so start-up stops.
 	err := checkEmbedder(ctx, openai(1536), time.Second, log)
