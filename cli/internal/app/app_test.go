@@ -574,3 +574,28 @@ func TestSystemDepsDoesNotTakeDevNullForATerminal(t *testing.T) {
 		t.Fatal("IsTTY is true for stdin from /dev/null")
 	}
 }
+
+// Another user's summary, handle and ticket reach this terminal. An escape
+// sequence in them must not.
+func TestMatchTextFromTheServerCannotDriveTheTerminal(t *testing.T) {
+	h := newHarness(t)
+	h.login()
+	cand := candFix(matchedID, "bob\x1b[2J", false, otherSessionID)
+	cand["summary"] = "export\x1b]0;owned\x07 the reports\r\n"
+	cand["ticket_ref"] = "ENG-12\x1b[31m"
+	check := checkFix("active_duplicate", []string{"join_as_watcher", "escalate"}, "join_as_watcher", cand)
+	h.api.handle("POST /v1/projects/{id}/intents", reply(409, map[string]any{
+		"registered": false, "reason": "resolution_required", "check": check, "intent": nil, "session": nil,
+	}))
+
+	out, errOut, err := h.run("start", prompt)
+	if ExitCode(err) != ExitDecision {
+		t.Fatalf("exit %d (err %v), want 2", ExitCode(err), err)
+	}
+	if !strings.Contains(errOut, "export ]0;owned the reports") {
+		t.Fatalf("the summary is not shown, cleaned:\n%q", errOut)
+	}
+	if strings.ContainsAny(out+errOut+err.Error(), "\x1b\x07\r") {
+		t.Fatalf("a control character reached the terminal:\n%q\n%q", errOut, err)
+	}
+}
