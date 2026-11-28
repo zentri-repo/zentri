@@ -15,7 +15,9 @@ import (
 
 	"zentri.dev/zentri/pkg/paths"
 	"zentri.dev/zentri/server/internal/apperr"
+	"zentri.dev/zentri/server/internal/audit"
 	"zentri.dev/zentri/server/internal/domain"
+	"zentri.dev/zentri/server/internal/secretscan"
 	"zentri.dev/zentri/server/internal/store"
 )
 
@@ -62,12 +64,14 @@ type sender struct {
 // Post delivers a note from one session to other active sessions in its
 // project: to SessionID, or else to every session whose live claims cover
 // any of Paths exactly. It never delivers to the sender. The same text from
-// the same sender folds into one unacked notice. Post returns the sessions
-// it delivered to, which may be none.
+// the same sender folds into one unacked notice. Credentials in the text are
+// redacted before it is stored, and the redaction is audited without them
+// (threat T18). Post returns the sessions it delivered to, which may be none.
 func (s *Service) Post(ctx context.Context, from uuid.UUID, in NoteInput) ([]uuid.UUID, error) {
 	if err := in.check(from); err != nil {
 		return nil, err
 	}
+	text, redacted := secretscan.Redact(in.Text)
 	if ok, _ := s.notes.Allow(from.String()); !ok {
 		return nil, apperr.TooMany("note_rate_limited", "at most 10 notes a minute per session")
 	}
@@ -94,7 +98,7 @@ func (s *Service) Post(ctx context.Context, from uuid.UUID, in NoteInput) ([]uui
 
 		payload := map[string]any{
 			"from": map[string]any{"session_id": from, "user_id": snd.userID, "user_handle": snd.handle},
-			"text": in.Text,
+			"text": text,
 		}
 		if in.SessionID != nil {
 			if to, err = noteTarget(ctx, tx, snd.projectID, *in.SessionID); err != nil {
@@ -110,10 +114,19 @@ func (s *Service) Post(ctx context.Context, from uuid.UUID, in NoteInput) ([]uui
 				return err
 			}
 		}
-		key := DedupKey("note", from, []string{in.Text})
+		key := DedupKey("note", from, []string{text})
 		for _, id := range to {
 			if err := Insert(ctx, tx, now, id, domain.NoticeNote, key, payload); err != nil {
 				return err
+			}
+		}
+		if len(redacted) > 0 {
+			pid := snd.projectID
+			_, err := audit.Append(ctx, tx, audit.Entry{At: now, Actor: audit.Actor{Kind: domain.ActorSession, ID: &from},
+				Action: "note.redacted", ProjectID: &pid, TargetKind: "session", TargetID: from.String(),
+				Detail: map[string]any{"kinds": redacted, "delivered": len(to)}})
+			if err != nil {
+				return fmt.Errorf("notices: audit note redaction: %w", err)
 			}
 		}
 		return nil

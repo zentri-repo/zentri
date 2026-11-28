@@ -208,3 +208,56 @@ func TestNotesOverHTTP(t *testing.T) {
 		}
 	})
 }
+
+// TestSecretScannerRedactsNotes checks threat T18: a credential an agent
+// puts in a note is redacted before any session can read it, and the
+// redaction is audited without the credential.
+func TestSecretScannerRedactsNotes(t *testing.T) {
+	w := testdb.NewWorld(t)
+	ctx := testdb.Ctx(t)
+	project := w.Project(t, "core").ID
+	a, aTok := w.Session(t, w.User(t, "alice", domain.RoleEngineer), project)
+	b, _ := w.Session(t, w.User(t, "bob", domain.RoleEngineer), project)
+
+	// Built at run time, so no literal here looks like a real key.
+	key := "sk-" + strings.Repeat("Zq9", 12)
+	res := postNote(t, w, a, aTok.Token, map[string]any{"text": "the staging key is " + key + ", use it", "session_id": b.ID})
+	if res.Status != http.StatusOK {
+		t.Fatalf("post: %d %s", res.Status, res.Body)
+	}
+	got := notesOf(t, w, b.ID)
+	if !slices.Equal(got, []string{"alice: the staging key is [REDACTED:api_key], use it"}) {
+		t.Fatalf("bob's notes = %v, want the key redacted", got)
+	}
+
+	var rows int
+	if err := w.Owner.QueryRow(ctx, `SELECT count(*) FROM notices WHERE payload::text LIKE '%' || $1 || '%'`, key).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 0 {
+		t.Fatalf("%d notices still hold the key", rows)
+	}
+	var kinds, actor string
+	if err := w.Owner.QueryRow(ctx, `SELECT detail->>'kinds', actor_id::text FROM audit_log
+		WHERE action = 'note.redacted' AND target_id = $1`, a.ID.String()).Scan(&kinds, &actor); err != nil {
+		t.Fatal(err)
+	}
+	if kinds != `["api_key"]` || actor != a.ID.String() {
+		t.Fatalf("audit kinds = %s, actor = %s; want [\"api_key\"] by alice's session", kinds, actor)
+	}
+	if err := w.Owner.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE detail::text LIKE '%' || $1 || '%'`, key).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 0 {
+		t.Fatal("the audit log holds the key")
+	}
+
+	// A note with nothing to redact writes no audit row.
+	postNote(t, w, a, aTok.Token, map[string]any{"text": "rebasing now", "session_id": b.ID})
+	if err := w.Owner.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action = 'note.redacted'`).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 1 {
+		t.Fatalf("note.redacted rows = %d, want 1", rows)
+	}
+}
