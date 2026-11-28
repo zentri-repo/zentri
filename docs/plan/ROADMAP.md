@@ -84,6 +84,18 @@ Goal: catch duplicates that use different words, without blocking real work. The
 
 Owner decisions, 2026-11-25: `claude` stays the default agent. A prompt visible in local `ps` is acceptable for the `local-dev` launcher.
 
+Owner decisions, 2026-11-28:
+- A ticket counts toward `active_duplicate` or `already_done` only when it is the task's main subject. A ticket named in passing does not decide.
+- Work that covers part of a finished task is `partial_overlap`, not `already_done`, so real work is never blocked.
+- `embeddinggemma:300m` stays the documented local embedder, with the note about Google's Gemma terms. The code default stays `nomic-embed-text`.
+- Hosted models are not measured until the owner supplies keys.
+
+Follow-up:
+- [ ] Apply both labeling rules to the training set and to the code (ticket role: primary or mentioned)
+- [ ] Training pairs for the shapes the held-out set exposed: incidental tickets, `symptom_vs_fix`, `story_vs_code`
+- [ ] Judge timeouts between 5 s and 25 s, measured on the training set, chosen under the 30 s write limit
+- [ ] A second frozen held-out set from a fresh writer, because the first set's misses informed these changes. Both sets are reported.
+
 ## M3: MCP and agent adapters
 
 - [ ] MCP server (Streamable HTTP plus stdio shim) with every tool, and notices piggybacked on each response
