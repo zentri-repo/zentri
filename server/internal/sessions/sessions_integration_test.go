@@ -84,7 +84,7 @@ func TestSweeperAbandonsSilentSessions(t *testing.T) {
 	}
 
 	w.Clock.Advance(9 * time.Minute)
-	if _, _, err := w.Sessions.Heartbeat(ctx, alive.ID); err != nil {
+	if _, _, err := w.Sessions.Heartbeat(ctx, alive.ID, nil); err != nil {
 		t.Fatal(err)
 	}
 	res, err := w.Sessions.SweepOnce(ctx)
@@ -193,7 +193,7 @@ func TestStateMachine(t *testing.T) {
 					t.Errorf("%s -> %s: err = %v, want invalid_transition", end, to, err)
 				}
 			}
-			_, _, err = w.Sessions.Heartbeat(ctx, s.ID)
+			_, _, err = w.Sessions.Heartbeat(ctx, s.ID, nil)
 			if ae, ok := apperr.As(err); !ok || ae.Code != "session_ended" {
 				t.Errorf("heartbeat after end: err = %v, want session_ended", err)
 			}

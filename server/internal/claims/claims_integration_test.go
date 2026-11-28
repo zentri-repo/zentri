@@ -348,7 +348,7 @@ func TestClaimTTLExpiry(t *testing.T) {
 	t.Run("a heartbeat renews claims", func(t *testing.T) {
 		claim(a, "c.go")
 		w.Clock.Advance(20 * time.Minute)
-		if _, n, err := w.Sessions.Heartbeat(ctx, a.id); err != nil || n < 1 {
+		if _, n, err := w.Sessions.Heartbeat(ctx, a.id, nil); err != nil || n < 1 {
 			t.Fatalf("heartbeat extended %d claims, err %v", n, err)
 		}
 		w.Clock.Advance(20 * time.Minute)

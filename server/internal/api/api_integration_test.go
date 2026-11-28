@@ -364,3 +364,90 @@ func TestClaimConflictOverHTTP(t *testing.T) {
 		t.Fatalf("ended session's token: %d, want 401", res.Status)
 	}
 }
+
+func TestHeartbeatActivityAndDigest(t *testing.T) {
+	c := newCast(t)
+	hbPath := "/v1/sessions/" + c.session.String() + "/heartbeat"
+	type hbResponse struct {
+		Session struct {
+			Activity *string `json:"activity"`
+		} `json:"session"`
+		Digest *string `json:"digest"`
+	}
+	beat := func(body any) hbResponse {
+		t.Helper()
+		res := c.w.Do(t, "POST", hbPath, c.own.Token, body)
+		if res.Status != http.StatusOK {
+			t.Fatalf("heartbeat %v: %d %s", body, res.Status, res.Body)
+		}
+		var out hbResponse
+		res.JSON(t, &out)
+		return out
+	}
+	activity := func(r hbResponse) string {
+		if r.Session.Activity == nil {
+			return "<null>"
+		}
+		return *r.Session.Activity
+	}
+
+	if r := beat(nil); activity(r) != "<null>" || r.Digest != nil {
+		t.Fatalf("empty heartbeat: activity %s, digest %v", activity(r), r.Digest)
+	}
+	if r := beat(map[string]any{"activity": "fixing\n the\tparser"}); activity(r) != "fixing the parser" {
+		t.Fatalf("activity = %s, want one clean line", activity(r))
+	}
+	if r := beat(map[string]any{}); activity(r) != "fixing the parser" {
+		t.Fatalf("a heartbeat without activity changed it to %s", activity(r))
+	}
+	if r := beat(map[string]any{"activity": strings.Repeat("é", 120)}); activity(r) != strings.Repeat("é", 120) {
+		t.Fatalf("120 characters: activity = %s", activity(r))
+	}
+	res := c.w.Do(t, "POST", hbPath, c.own.Token, map[string]any{"activity": strings.Repeat("é", 121)})
+	if res.Status != http.StatusBadRequest || res.ErrorCode() != "invalid_request" {
+		t.Fatalf("121 characters: %d %s, want 400", res.Status, res.Body)
+	}
+
+	// Another session in the project sees the activity in the summary view.
+	beat(map[string]any{"activity": "reviewing the claims table"})
+	res = c.w.Do(t, "GET", "/v1/projects/"+c.project.String()+"/sessions", c.peer.Token, nil)
+	var list struct {
+		Sessions []map[string]any `json:"sessions"`
+	}
+	res.JSON(t, &list)
+	found := false
+	for _, s := range list.Sessions {
+		if s["id"] == c.session.String() {
+			found = true
+			if _, full := s["user_id"]; full || s["activity"] != "reviewing the claims table" {
+				t.Fatalf("peer's view of the session = %v, want the summary with its activity", s)
+			}
+		}
+	}
+	if res.Status != http.StatusOK || !found {
+		t.Fatalf("list: %d %s", res.Status, res.Body)
+	}
+
+	// The digest comes only when asked for.
+	if res := c.w.Do(t, "POST", "/v1/sessions/"+c.session.String()+"/claims", c.own.Token,
+		map[string]any{"paths": []string{"go.mod"}}); res.Status != http.StatusOK {
+		t.Fatalf("claim: %d %s", res.Status, res.Body)
+	}
+	if res := c.w.Do(t, "POST", "/v1/sessions/"+c.peerSess.String()+"/claims", c.peer.Token,
+		map[string]any{"paths": []string{"go.mod"}}); res.Status != http.StatusOK {
+		t.Fatalf("peer claim: %d %s", res.Status, res.Body)
+	}
+	if r := beat(nil); r.Digest != nil {
+		t.Fatalf("digest without asking: %q", *r.Digest)
+	}
+	r := beat(map[string]any{"digest": true})
+	if r.Digest == nil || !strings.Contains(*r.Digest, "@eng's session asked for go.mod, which you hold.") {
+		t.Fatalf("digest = %v, want the holder's conflict line", r.Digest)
+	}
+	if r := beat(map[string]any{"digest": true}); r.Digest != nil {
+		t.Fatalf("second digest = %q, want none once delivered", *r.Digest)
+	}
+	if r := beat(map[string]any{"activity": ""}); activity(r) != "<null>" {
+		t.Fatalf("empty activity left %s, want it cleared", activity(r))
+	}
+}

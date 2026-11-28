@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"slices"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -22,6 +23,7 @@ import (
 	"zentri.dev/zentri/server/internal/claims"
 	"zentri.dev/zentri/server/internal/clock"
 	"zentri.dev/zentri/server/internal/domain"
+	"zentri.dev/zentri/server/internal/oneline"
 	"zentri.dev/zentri/server/internal/store"
 	"zentri.dev/zentri/server/internal/telemetry"
 )
@@ -42,15 +44,18 @@ func CanTransition(from, to domain.SessionStatus) bool {
 
 // Session is the full view of a session.
 type Session struct {
-	ID              uuid.UUID            `json:"id"`
-	ProjectID       uuid.UUID            `json:"project_id"`
-	UserID          uuid.UUID            `json:"user_id"`
-	UserHandle      string               `json:"user_handle"`
-	IntentID        *uuid.UUID           `json:"intent_id"`
-	Status          domain.SessionStatus `json:"status"`
-	CreatedAt       time.Time            `json:"created_at"`
-	LastHeartbeatAt time.Time            `json:"last_heartbeat_at"`
-	EndedAt         *time.Time           `json:"ended_at"`
+	ID         uuid.UUID            `json:"id"`
+	ProjectID  uuid.UUID            `json:"project_id"`
+	UserID     uuid.UUID            `json:"user_id"`
+	UserHandle string               `json:"user_handle"`
+	IntentID   *uuid.UUID           `json:"intent_id"`
+	Status     domain.SessionStatus `json:"status"`
+	// Activity is what the agent last said it is doing, one line. It is
+	// null until a heartbeat sets it.
+	Activity        *string    `json:"activity"`
+	CreatedAt       time.Time  `json:"created_at"`
+	LastHeartbeatAt time.Time  `json:"last_heartbeat_at"`
+	EndedAt         *time.Time `json:"ended_at"`
 
 	orgID uuid.UUID
 }
@@ -61,12 +66,16 @@ type Summary struct {
 	ProjectID  uuid.UUID            `json:"project_id"`
 	UserHandle string               `json:"user_handle"`
 	Status     domain.SessionStatus `json:"status"`
+	Activity   *string              `json:"activity"`
 }
 
 // Summary returns the reduced view.
 func (s Session) Summary() Summary {
-	return Summary{ID: s.ID, ProjectID: s.ProjectID, UserHandle: s.UserHandle, Status: s.Status}
+	return Summary{ID: s.ID, ProjectID: s.ProjectID, UserHandle: s.UserHandle, Status: s.Status, Activity: s.Activity}
 }
+
+// MaxActivity bounds a session's activity line, in characters.
+const MaxActivity = 120
 
 // Resource is the session as the authorizer sees it.
 func (s Session) Resource() auth.Resource {
@@ -91,7 +100,7 @@ func NewService(db store.DB, c clock.Clock, cl *claims.Service, m *telemetry.Met
 	return &Service{db: db, clock: c, claims: cl, metrics: m, log: log}
 }
 
-const columns = `s.id, s.project_id, s.user_id, u.handle, s.intent_id, s.status,
+const columns = `s.id, s.project_id, s.user_id, u.handle, s.intent_id, s.status, s.activity,
 	s.created_at, s.last_heartbeat_at, s.ended_at, p.org_id`
 
 const from = ` FROM sessions s JOIN users u ON u.id = s.user_id JOIN projects p ON p.id = s.project_id `
@@ -99,7 +108,7 @@ const from = ` FROM sessions s JOIN users u ON u.id = s.user_id JOIN projects p 
 func scan(row pgx.Row) (Session, error) {
 	var s Session
 	var status string
-	err := row.Scan(&s.ID, &s.ProjectID, &s.UserID, &s.UserHandle, &s.IntentID, &status,
+	err := row.Scan(&s.ID, &s.ProjectID, &s.UserID, &s.UserHandle, &s.IntentID, &status, &s.Activity,
 		&s.CreatedAt, &s.LastHeartbeatAt, &s.EndedAt, &s.orgID)
 	s.Status = domain.SessionStatus(status)
 	return s, err
@@ -270,13 +279,21 @@ func settleIntent(ctx context.Context, tx pgx.Tx, l *audit.Log, actor audit.Acto
 
 // Heartbeat records that a session's agent is alive and extends its live
 // claims by the claim TTL. It returns the session and how many claims it
-// extended. Heartbeats are not audited. They change no ownership.
-func (s *Service) Heartbeat(ctx context.Context, id uuid.UUID) (Session, int64, error) {
+// extended. A non-nil activity replaces the session's activity line, and an
+// empty one clears it. Heartbeats are not audited. They change no ownership.
+func (s *Service) Heartbeat(ctx context.Context, id uuid.UUID, activity *string) (Session, int64, error) {
+	set, line, err := cleanActivity(activity)
+	if err != nil {
+		return Session{}, 0, err
+	}
 	var out Session
 	var extended int64
-	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+	err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
 		now := s.clock.Now()
-		tag, err := tx.Exec(ctx, `UPDATE sessions SET last_heartbeat_at = GREATEST(last_heartbeat_at, $2) WHERE id = $1 AND ended_at IS NULL`, id, now)
+		tag, err := tx.Exec(ctx, `
+			UPDATE sessions SET last_heartbeat_at = GREATEST(last_heartbeat_at, $2),
+			       activity = CASE WHEN $3::boolean THEN $4::text ELSE activity END
+			WHERE id = $1 AND ended_at IS NULL`, id, now, set, line)
 		if err != nil {
 			return fmt.Errorf("sessions: heartbeat: %w", err)
 		}
@@ -293,4 +310,20 @@ func (s *Service) Heartbeat(ctx context.Context, id uuid.UUID) (Session, int64, 
 		return err
 	})
 	return out, extended, err
+}
+
+// cleanActivity checks an activity line and cuts it to one line. It says
+// whether to set the column at all: nil keeps the current line, and a line
+// with nothing left clears it.
+func cleanActivity(a *string) (set bool, line *string, err error) {
+	if a == nil {
+		return false, nil, nil
+	}
+	if utf8.RuneCountInString(*a) > MaxActivity {
+		return false, nil, apperr.Invalid(fmt.Sprintf("activity is at most %d characters", MaxActivity))
+	}
+	if c := oneline.Clean(*a); c != "" {
+		return true, &c, nil
+	}
+	return true, nil, nil
 }

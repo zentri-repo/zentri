@@ -332,9 +332,16 @@ func setSessionStatus(c *call) (int, any, error) {
 	return http.StatusOK, out, nil
 }
 
+// heartbeatRequest is optional. An empty body only keeps the session alive.
+type heartbeatRequest struct {
+	Activity *string `json:"activity"`
+	Digest   bool    `json:"digest"`
+}
+
 type heartbeatResponse struct {
 	Session        sessions.Session `json:"session"`
 	ClaimsExtended int64            `json:"claims_extended"`
+	Digest         string           `json:"digest,omitempty"`
 }
 
 func heartbeatSession(c *call) (int, any, error) {
@@ -342,11 +349,19 @@ func heartbeatSession(c *call) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	out, n, err := c.s.d.Sessions.Heartbeat(c.r.Context(), s.ID)
+	var in heartbeatRequest
+	if err := c.decode(&in); err != nil {
+		return 0, nil, err
+	}
+	out, n, err := c.s.d.Sessions.Heartbeat(c.r.Context(), s.ID, in.Activity)
 	if err != nil {
 		return 0, nil, err
 	}
-	return http.StatusOK, heartbeatResponse{Session: out, ClaimsExtended: n}, nil
+	res := heartbeatResponse{Session: out, ClaimsExtended: n}
+	if in.Digest {
+		res.Digest = c.digest(s.ID)
+	}
+	return http.StatusOK, res, nil
 }
 
 func refreshSessionToken(c *call) (int, any, error) {

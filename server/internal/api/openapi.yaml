@@ -413,9 +413,31 @@ paths:
       operationId: heartbeatSession
       tags: [sessions]
       summary: Report that the agent is alive and extend its live claims by 30 minutes
-      description: A session without a heartbeat for 10 minutes is abandoned by the sweeper.
+      description: |
+        A session without a heartbeat for 10 minutes is abandoned by the
+        sweeper. The body is optional. An empty body only keeps the session
+        alive.
       parameters:
         - $ref: "#/components/parameters/SessionID"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                activity:
+                  type: string
+                  maxLength: 120
+                  description: |
+                    What the agent is doing now, at most 120 characters. It is
+                    stored on one line. An empty string clears it, and leaving
+                    it out keeps the current line.
+                digest:
+                  type: boolean
+                  default: false
+                  description: Return the notice digest with the response.
       responses:
         "200":
           description: The session and how many claims were extended.
@@ -427,6 +449,7 @@ paths:
                 properties:
                   session: { $ref: "#/components/schemas/Session" }
                   claims_extended: { type: integer, minimum: 0 }
+                  digest: { $ref: "#/components/schemas/Digest" }
         "400": { $ref: "#/components/responses/Invalid" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -1037,7 +1060,7 @@ components:
         created_at: { type: string, format: date-time }
     Session:
       type: object
-      required: [id, project_id, user_id, user_handle, intent_id, status, created_at, last_heartbeat_at, ended_at]
+      required: [id, project_id, user_id, user_handle, intent_id, status, activity, created_at, last_heartbeat_at, ended_at]
       properties:
         id: { type: string, format: uuid }
         project_id: { type: string, format: uuid }
@@ -1045,17 +1068,23 @@ components:
         user_handle: { type: string }
         intent_id: { type: [string, "null"], format: uuid, description: "Set from M2." }
         status: { $ref: "#/components/schemas/SessionStatus" }
+        activity: { $ref: "#/components/schemas/Activity" }
         created_at: { type: string, format: date-time }
         last_heartbeat_at: { type: string, format: date-time }
         ended_at: { type: [string, "null"], format: date-time }
     SessionSummary:
       type: object
-      required: [id, project_id, user_handle, status]
+      required: [id, project_id, user_handle, status, activity]
       properties:
         id: { type: string, format: uuid }
         project_id: { type: string, format: uuid }
         user_handle: { type: string }
         status: { $ref: "#/components/schemas/SessionStatus" }
+        activity: { $ref: "#/components/schemas/Activity" }
+    Activity:
+      type: [string, "null"]
+      maxLength: 120
+      description: What the agent last said it is doing, set by a heartbeat. Null until one sets it.
     SessionOrSummary:
       anyOf:
         - $ref: "#/components/schemas/Session"
