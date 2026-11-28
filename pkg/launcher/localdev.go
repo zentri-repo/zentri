@@ -93,9 +93,9 @@ func (l *LocalDev) Name() string { return localDevName }
 // Warning returns the insecure-launcher warning.
 func (l *LocalDev) Warning() string { return localDevWarning }
 
-// Launch creates a worktree on a new branch from HEAD and starts the agent in
-// a detached tmux session. If tmux fails, Launch removes the worktree and the
-// branch again.
+// Launch creates a worktree on a new branch from HEAD, runs s.Prepare in it,
+// and starts the agent in a detached tmux session. If Prepare or tmux fails,
+// Launch removes the worktree and the branch again.
 func (l *LocalDev) Launch(ctx context.Context, s Spec) (Handle, error) {
 	id, err := checkSpec(s)
 	if err != nil {
@@ -140,11 +140,47 @@ func (l *LocalDev) Launch(ctx context.Context, s Spec) (Handle, error) {
 	if _, err := l.git(ctx, top, "worktree", "add", "-b", h.Branch, h.Worktree, "HEAD"); err != nil {
 		return Handle{}, fmt.Errorf("launcher: %w", err)
 	}
-	if err := l.startTmux(ctx, s, h); err != nil {
-		// A canceled ctx must not stop the cleanup.
+	// A canceled ctx must not stop the cleanup.
+	final, err := prepare(ctx, s, h.Worktree)
+	if err != nil {
+		return Handle{}, errors.Join(err, l.rollback(context.WithoutCancel(ctx), top, h))
+	}
+	if err := l.startTmux(ctx, final, h); err != nil {
 		return Handle{}, errors.Join(fmt.Errorf("launcher: %w", err), l.rollback(context.WithoutCancel(ctx), top, h))
 	}
 	return h, nil
+}
+
+// prepare runs s.Prepare in the worktree and returns s with the agent's
+// final Env and AgentCommand, checked again.
+func prepare(ctx context.Context, s Spec, worktree string) (Spec, error) {
+	var env map[string]string
+	var args []string
+	if s.Prepare != nil {
+		var err error
+		if env, args, err = s.Prepare(ctx, worktree); err != nil {
+			return Spec{}, fmt.Errorf("launcher: prepare the worktree: %w", err)
+		}
+	}
+	merged := make(map[string]string, len(s.Env)+len(env))
+	maps.Copy(merged, s.Env)
+	for _, k := range slices.Sorted(maps.Keys(env)) {
+		if _, ok := merged[k]; ok {
+			return Spec{}, fmt.Errorf("%w: Prepare sets Env key %q again", ErrInvalidSpec, k)
+		}
+		merged[k] = env[k]
+	}
+	final := s
+	final.Env = merged
+	final.AgentCommand = slices.Concat(s.AgentCommand, args)
+	if s.Prompt != "" {
+		final.AgentCommand = append(final.AgentCommand, s.Prompt)
+	}
+	final.Prompt, final.Prepare = "", nil
+	if _, err := checkSpec(final); err != nil {
+		return Spec{}, err
+	}
+	return final, nil
 }
 
 // checkSpec validates s before Launch changes anything and returns the
@@ -178,6 +214,9 @@ func checkSpec(s Spec) (string, error) {
 		if tokenPattern.MatchString(a) {
 			return "", fmt.Errorf("%w: AgentCommand[%d]", ErrTokenInSpec, i)
 		}
+	}
+	if tokenPattern.MatchString(s.Prompt) {
+		return "", fmt.Errorf("%w: Prompt", ErrTokenInSpec)
 	}
 	for i, a := range s.Sidecar {
 		if tokenPattern.MatchString(a) {

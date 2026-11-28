@@ -4,6 +4,7 @@ package launcher
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -310,16 +311,7 @@ func TestLaunchRollsBackWhenTmuxFails(t *testing.T) {
 			if msg := err.Error(); !strings.HasSuffix(msg, "fake tmux: "+sub+" failed") || strings.Contains(msg, "\n") {
 				t.Fatalf("error = %q, want the trimmed tmux stderr and nothing else", msg)
 			}
-			wt := filepath.Join(e.root, "my-repo", "task-"+shortID)
-			if _, err := os.Lstat(wt); !errors.Is(err, fs.ErrNotExist) {
-				t.Fatalf("worktree still exists: %v", err)
-			}
-			if got := zentriBranches(t, e.repo); got != "" {
-				t.Fatalf("branches left behind: %q", got)
-			}
-			if got := gitT(t, e.repo, "worktree", "list", "--porcelain"); strings.Count(got, "worktree ") != 1 {
-				t.Fatalf("git still lists the worktree:\n%s", got)
-			}
+			assertRolledBack(t, e)
 			if alive, err := e.l.Alive(t.Context(), handle("zentri-"+shortID)); err != nil || alive {
 				t.Fatalf("Alive = %v, %v; want the session gone", alive, err)
 			}
@@ -330,6 +322,125 @@ func TestLaunchRollsBackWhenTmuxFails(t *testing.T) {
 			if _, err := e.l.Launch(t.Context(), spec); err != nil {
 				t.Fatalf("retry after rollback: %v", err)
 			}
+		})
+	}
+}
+
+// assertRolledBack checks that a failed Launch left no worktree or branch.
+func assertRolledBack(t *testing.T, e env) {
+	t.Helper()
+	wt := filepath.Join(e.root, "my-repo", "task-"+shortID)
+	if _, err := os.Lstat(wt); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("worktree still exists: %v", err)
+	}
+	if got := zentriBranches(t, e.repo); got != "" {
+		t.Fatalf("branches left behind: %q", got)
+	}
+	if got := gitT(t, e.repo, "worktree", "list", "--porcelain"); strings.Count(got, "worktree ") != 1 {
+		t.Fatalf("git still lists the worktree:\n%s", got)
+	}
+}
+
+func TestLaunchPreparesTheWorktreeBeforeTheAgent(t *testing.T) {
+	e := setup(t)
+	wt := filepath.Join(e.root, "my-repo", "task-"+shortID)
+	var prepared []string
+	spec := Spec{
+		SessionID:    sessionID,
+		RepoDir:      e.repo,
+		AgentCommand: []string{"claude", "--model", "opus"},
+		Prompt:       "fix the login bug",
+		Env:          map[string]string{"ZENTRI_SERVER": "http://127.0.0.1:8080"},
+		Sidecar:      []string{"zt", "heartbeat"},
+		Prepare: func(_ context.Context, worktree string) (map[string]string, []string, error) {
+			prepared = append(prepared, worktree)
+			if _, err := os.Stat(filepath.Join(worktree, "sub", "README.md")); err != nil {
+				t.Errorf("Prepare ran before the checkout: %v", err)
+			}
+			if calls := e.tmux.calls(t); calls != nil {
+				t.Errorf("tmux ran before Prepare: %q", calls)
+			}
+			return map[string]string{"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.hooksPath"},
+				[]string{"--plugin-dir", worktree + "/.zentri/claude-code"}, nil
+		},
+	}
+	if _, err := e.l.Launch(t.Context(), spec); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(prepared, []string{wt}) {
+		t.Fatalf("Prepare ran in %q, want once in %q", prepared, wt)
+	}
+	env := []string{
+		"-e", "GIT_CONFIG_COUNT=1",
+		"-e", "GIT_CONFIG_KEY_0=core.hooksPath",
+		"-e", "ZENTRI_SERVER=http://127.0.0.1:8080",
+		"-e", "ZENTRI_SESSION_ID=" + sessionID,
+		"-e", "ZENTRI_WORKTREE=" + wt,
+	}
+	assertCalls(t, e.tmux.calls(t), [][]string{
+		slices.Concat([]string{"new-session", "-d", "-s", "zentri-" + shortID, "-c", wt}, env,
+			[]string{"--", "claude", "--model", "opus", "--plugin-dir", wt + "/.zentri/claude-code", "fix the login bug"}),
+		slices.Concat([]string{"new-window", "-d", "-t", "=zentri-" + shortID + ":", "-n", "zentri", "-c", wt}, env,
+			[]string{"--", "zt", "heartbeat"}),
+	})
+}
+
+func TestLaunchPutsThePromptLastWithoutPrepare(t *testing.T) {
+	e := setup(t)
+	if _, err := e.l.Launch(t.Context(), Spec{SessionID: sessionID, RepoDir: e.repo, AgentCommand: []string{"agent"}, Prompt: "go"}); err != nil {
+		t.Fatal(err)
+	}
+	calls := e.tmux.calls(t)
+	if len(calls) != 1 || !slices.Equal(calls[0][len(calls[0])-3:], []string{"--", "agent", "go"}) {
+		t.Fatalf("tmux calls = %q, want the agent run as [agent go]", calls)
+	}
+}
+
+func TestLaunchRollsBackWhenPrepareFails(t *testing.T) {
+	token := "zt_s_" + strings.Repeat("A1b2C", 8)
+	cases := []struct {
+		name    string
+		env     map[string]string
+		args    []string
+		err     error
+		wantErr error
+	}{
+		{name: "Prepare fails", err: errors.New("disk full"), wantErr: nil},
+		{name: "token in env", env: map[string]string{"OPENCODE_CONFIG_CONTENT": `{"key":"` + token + `"}`}, wantErr: ErrTokenInSpec},
+		{name: "token in args", args: []string{"--header", "Bearer " + token}, wantErr: ErrTokenInSpec},
+		{name: "bad env key", env: map[string]string{"git-config": "x"}, wantErr: ErrInvalidSpec},
+		{name: "env key Env sets", env: map[string]string{"ZENTRI_SERVER": "http://elsewhere"}, wantErr: ErrInvalidSpec},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := setup(t)
+			spec := Spec{
+				SessionID:    sessionID,
+				RepoDir:      e.repo,
+				AgentCommand: []string{"claude"},
+				Prompt:       "go",
+				Env:          map[string]string{"ZENTRI_SERVER": "http://127.0.0.1:8080"},
+				Prepare: func(context.Context, string) (map[string]string, []string, error) {
+					return c.env, c.args, c.err
+				},
+			}
+			_, err := e.l.Launch(t.Context(), spec)
+			switch {
+			case err == nil:
+				t.Fatal("Launch succeeded")
+			case c.wantErr != nil && !errors.Is(err, c.wantErr):
+				t.Fatalf("err = %v, want %v", err, c.wantErr)
+			case c.err != nil && !errors.Is(err, c.err):
+				t.Fatalf("err = %v, want it to wrap %v", err, c.err)
+			case strings.Contains(err.Error(), "A1b2C"):
+				t.Fatalf("error leaks the token: %v", err)
+			case strings.Contains(err.Error(), "\n"):
+				t.Fatalf("the rollback failed too: %v", err)
+			}
+			if calls := e.tmux.calls(t); calls != nil {
+				t.Fatalf("tmux ran: %q", calls)
+			}
+			assertRolledBack(t, e)
 		})
 	}
 }
@@ -346,6 +457,7 @@ func TestLaunchRefusesTokens(t *testing.T) {
 		{"agent argv", func(s *Spec) { s.AgentCommand = []string{"claude", "--token=zt_a_AbCdEf12"} }},
 		{"sidecar argv", func(s *Spec) { s.Sidecar = []string{"zt", "session", "keepalive", "--token", "zt_i_AbCdEf12"} }},
 		{"slug", func(s *Spec) { s.Slug = "zt_u_AbCdEf12" }},
+		{"prompt", func(s *Spec) { s.Prompt = "log in with zt_s_AbCdEf12" }},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
