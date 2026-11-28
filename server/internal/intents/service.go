@@ -63,7 +63,7 @@ func (m ModelLLM) Extract(ctx context.Context, prompt string) (LLMOutput, error)
 	if err != nil {
 		return LLMOutput{}, err
 	}
-	return LLMOutput{NormalizedText: e.NormalizedText, TouchedAreas: e.TouchedAreas, TicketRef: e.TicketRef}, nil
+	return LLMOutput{NormalizedText: e.NormalizedText, TouchedAreas: e.TouchedAreas, TicketRef: e.TicketRef, MentionedTickets: e.MentionedTickets}, nil
 }
 
 // Config wires the model side of the pipeline.
@@ -81,8 +81,15 @@ type Config struct {
 	Timeout time.Duration
 }
 
-// DefaultTimeout bounds one model call (ADR-0006).
+// DefaultTimeout bounds one model call (ADR-0006). The calls of one check
+// also share CheckModelBudget, so a longer timeout lets one slow call finish
+// but never lets a check run long.
 const DefaultTimeout = 5 * time.Second
+
+// CheckModelBudget is all the model time one check may spend: extraction,
+// embedding, and every judge call share it. It keeps a check inside the
+// server's 30 s write timeout whatever the per-call timeout.
+const CheckModelBudget = 25 * time.Second
 
 // Degraded steps.
 const (
@@ -100,6 +107,8 @@ type Service struct {
 	judge   Comparer
 	sealer  *Sealer
 	timeout time.Duration
+	// budget is CheckModelBudget, shorter in tests.
+	budget  time.Duration
 	metrics *telemetry.Metrics
 	log     *slog.Logger
 }
@@ -116,7 +125,7 @@ func NewService(db store.DB, c clock.Clock, cfg Config, m *telemetry.Metrics, lo
 		log = slog.New(slog.DiscardHandler)
 	}
 	return &Service{db: db, clock: c, emb: cfg.Embedder, llm: cfg.LLM, judge: cfg.Judge, sealer: cfg.Sealer,
-		timeout: cfg.Timeout, metrics: m, log: log}
+		timeout: cfg.Timeout, budget: CheckModelBudget, metrics: m, log: log}
 }
 
 // EmbeddingModel names the configured embedder.
@@ -187,7 +196,9 @@ type prepared struct {
 }
 
 // prepare validates the prompt and runs extraction and embedding. Model
-// calls happen here, outside any transaction (ADR-0006).
+// calls happen here, outside any transaction (ADR-0006). They share one
+// context that ends at the check's model budget, and each call also has its
+// own timeout. Database queries use the request's context.
 func (s *Service) prepare(ctx context.Context, project projects.Project, in Input) (*prepared, error) {
 	if err := ValidatePrompt(in.Prompt); err != nil {
 		return nil, apperr.Invalid(err.Error())
@@ -205,14 +216,16 @@ func (s *Service) prepare(ctx context.Context, project projects.Project, in Inpu
 	opt := paths.Options{CaseInsensitive: project.CaseInsensitivePaths}
 	p := &prepared{project: project, th: th, model: s.emb.Model(), degraded: []string{}}
 	p.ex = Heuristic(in.Prompt, tp, opt)
+	mctx, cancel := context.WithTimeout(ctx, s.budget)
+	defer cancel()
 	if s.llm != nil {
-		p.ex = s.extractLLM(ctx, in.Prompt, p, opt)
+		p.ex = s.extractLLM(mctx, in.Prompt, p, tp, opt)
 	}
 	if p.ex.NormalizedText == "" && p.ex.TicketRef == nil && len(p.ex.weakTickets) == 0 && len(p.ex.TouchedAreas) == 0 {
 		return nil, apperr.Invalid("the prompt has no words, ticket, or paths to match on")
 	}
 	if p.ex.NormalizedText != "" {
-		if v, err := s.embed(ctx, p.ex.NormalizedText); err != nil {
+		if v, err := s.embed(mctx, p.ex.NormalizedText); err != nil {
 			p.fail(s, StepEmbed, err)
 		} else {
 			p.vec = &v
@@ -229,7 +242,7 @@ func (s *Service) prepare(ctx context.Context, project projects.Project, in Inpu
 		}
 		p.forkRoot = &root
 	}
-	if err := s.judgeClose(ctx, in.Prompt, p); err != nil {
+	if err := s.judgeClose(ctx, mctx, in.Prompt, p); err != nil {
 		return nil, err
 	}
 	return p, nil
@@ -242,7 +255,7 @@ func (p *prepared) fail(s *Service, step string, err error) {
 	s.log.Warn("intents: model step failed, continuing degraded", "step", step, "reason", reason(err))
 }
 
-func (s *Service) extractLLM(ctx context.Context, prompt string, p *prepared, opt paths.Options) Extraction {
+func (s *Service) extractLLM(ctx context.Context, prompt string, p *prepared, tp TicketPatterns, opt paths.Options) Extraction {
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 	out, err := s.llm.Extract(ctx, prompt)
@@ -250,7 +263,7 @@ func (s *Service) extractLLM(ctx context.Context, prompt string, p *prepared, op
 		p.fail(s, StepExtract, err)
 		return p.ex
 	}
-	merged, err := mergeLLM(prompt, p.ex, out, opt)
+	merged, err := mergeLLM(prompt, p.ex, out, tp, opt)
 	if err != nil {
 		p.fail(s, StepExtract, errRejected)
 		return p.ex

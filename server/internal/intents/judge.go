@@ -38,10 +38,11 @@ type judgeCandidate struct {
 // A same answer is asked again with the texts swapped, and the second answer
 // stands. A small model reads a superset or a related task as the same work,
 // and on the training set the swapped reading removed 4 of its 10 false
-// duplicates. The model calls together get judgeCandidates model timeouts,
-// which at the default timeout keeps a check well inside the server's write
-// timeout.
-func (s *Service) judgeClose(ctx context.Context, prompt string, p *prepared) error {
+// duplicates. The candidate query runs on ctx, and the model calls on mctx,
+// which ends at the check's model budget, so a slow judge cannot hold a
+// check past the server's write timeout. The judge stops at its first
+// failure, the budget running out included.
+func (s *Service) judgeClose(ctx, mctx context.Context, prompt string, p *prepared) error {
 	if s.judge == nil || s.sealer == nil || p.vec == nil || !judgeFits(prompt) {
 		return nil
 	}
@@ -73,8 +74,6 @@ func (s *Service) judgeClose(ctx context.Context, prompt string, p *prepared) er
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, judgeCandidates*s.timeout)
-	defer cancel()
 	for _, c := range cands {
 		cos := round3(c.cosine)
 		if !Judgeable(signalsFor(p.ex, &cos, c.ticket, c.areas), p.th) {
@@ -86,9 +85,9 @@ func (s *Service) judgeClose(ctx context.Context, prompt string, p *prepared) er
 			continue
 		}
 		text := string(b)
-		rel, err := s.compare(ctx, prompt, text)
+		rel, err := s.compare(mctx, prompt, text)
 		if err == nil && rel == RelationSame {
-			rel, err = s.compare(ctx, text, prompt)
+			rel, err = s.compare(mctx, text, prompt)
 		}
 		if err != nil {
 			// A judge that failed once is likely down. Stop rather than wait

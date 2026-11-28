@@ -100,9 +100,10 @@ type ScoreOptions struct {
 	// pair's own. 0 judges only the pair's own existing task, wherever it
 	// ranks.
 	JudgeTop int
-	// Timeout is the per-call model timeout. A check's judge step gets
-	// judgeCandidates of them, as in the coordinator. 0 sets no budget.
-	Timeout time.Duration
+	// Budget is the model time one check may spend, as CheckModelBudget is
+	// in the coordinator: the incoming task's extraction and embedding run
+	// under it, and its judge calls get what is left. 0 means none.
+	Budget time.Duration
 }
 
 // candidate is a stored task from another pair that a check would weigh
@@ -166,7 +167,7 @@ func ScoreWith(ctx context.Context, pairs []Pair, emb Embedder, opt ScoreOptions
 	if err != nil {
 		return nil, st, err
 	}
-	extract := func(prompt string) Extraction {
+	extract := func(ctx context.Context, prompt string) Extraction {
 		ex := Heuristic(prompt, tp, paths.Options{})
 		if opt.Extractor == nil {
 			return ex
@@ -174,7 +175,7 @@ func ScoreWith(ctx context.Context, pairs []Pair, emb Embedder, opt ScoreOptions
 		out, err := opt.Extractor.Extract(ctx, prompt)
 		if err == nil {
 			var merged Extraction
-			if merged, err = mergeLLM(prompt, ex, out, paths.Options{}); err == nil {
+			if merged, err = mergeLLM(prompt, ex, out, tp, paths.Options{}); err == nil {
 				return merged
 			}
 		}
@@ -195,7 +196,7 @@ func ScoreWith(ctx context.Context, pairs []Pair, emb Embedder, opt ScoreOptions
 	// embed is nil when the embedder fails, as a degraded check has no
 	// vector. Only an embedder that never answers ends the run.
 	var embedErr error
-	embed := func(text string) []float32 {
+	embed := func(ctx context.Context, text string) []float32 {
 		vs, err := emb.Embed(ctx, []string{text})
 		if err == nil && len(vs) != 1 {
 			err = fmt.Errorf("embedder returned %d vectors for 1 text", len(vs))
@@ -207,15 +208,24 @@ func ScoreWith(ctx context.Context, pairs []Pair, emb Embedder, opt ScoreOptions
 		}
 		return vs[0]
 	}
+	// budget bounds the incoming side's model calls, as a check's are.
+	budget := func(d time.Duration) (context.Context, context.CancelFunc) {
+		if d <= 0 {
+			return ctx, func() {}
+		}
+		return context.WithTimeout(ctx, d)
+	}
 	out := make([]scored, len(pairs))
 	olds := make([]stored, len(pairs))
 	ins := make([]Extraction, len(pairs))
 	for i, p := range pairs {
-		old := extract(p.Existing.Prompt)
-		vo := embed(text(p.Existing.Prompt, old))
+		old := extract(ctx, p.Existing.Prompt)
+		vo := embed(ctx, text(p.Existing.Prompt, old))
 		start := time.Now()
-		in := extract(p.Incoming.Prompt)
-		vi := embed(text(p.Incoming.Prompt, in))
+		bctx, cancel := budget(opt.Budget)
+		in := extract(bctx, p.Incoming.Prompt)
+		vi := embed(bctx, text(p.Incoming.Prompt, in))
+		cancel()
 		var c *float64
 		if vo != nil && vi != nil {
 			// The coordinator rounds cosine before it classifies.
@@ -264,16 +274,17 @@ func ScoreWith(ctx context.Context, pairs []Pair, emb Embedder, opt ScoreOptions
 		}
 		return rel, true
 	}
-	// step is the context for one check's judge step.
-	step := func() (context.Context, context.CancelFunc) {
-		if opt.Timeout <= 0 {
+	// step is the context for check i's judge calls: what is left of the
+	// budget after its extraction and embedding.
+	step := func(i int) (context.Context, context.CancelFunc) {
+		if opt.Budget <= 0 {
 			return ctx, func() {}
 		}
-		return context.WithTimeout(ctx, judgeCandidates*opt.Timeout)
+		return context.WithTimeout(ctx, opt.Budget-out[i].latency)
 	}
 	if opt.JudgeTop <= 0 {
 		for i := range out {
-			sctx, cancel := step()
+			sctx, cancel := step(i)
 			out[i].rel, _ = judge(sctx, i, i, out[i].signals)
 			cancel()
 		}
@@ -295,7 +306,7 @@ func ScoreWith(ctx context.Context, pairs []Pair, emb Embedder, opt ScoreOptions
 		if out[i].vecs[1] == nil {
 			continue
 		}
-		sctx, cancel := step()
+		sctx, cancel := step(i)
 		near := slices.Clone(store)
 		cos := make(map[int]float64, len(near))
 		for _, j := range near {
@@ -387,6 +398,24 @@ type ClassStats struct {
 	Precision float64 `json:"precision"`
 	Recall    float64 `json:"recall"`
 	F1        float64 `json:"f1"`
+	// PrecisionCI and RecallCI are 95% Wilson intervals, which stay
+	// honest for the small counts a class has here. [0, 1] when there is
+	// nothing to count.
+	PrecisionCI [2]float64 `json:"precision_ci"`
+	RecallCI    [2]float64 `json:"recall_ci"`
+}
+
+// wilson is the 95% Wilson score interval for k successes in n trials.
+func wilson(k, n int) [2]float64 {
+	if n == 0 {
+		return [2]float64{0, 1}
+	}
+	const z = 1.96
+	p, fn := float64(k)/float64(n), float64(n)
+	d := 1 + z*z/fn
+	c := p + z*z/(2*fn)
+	h := z * math.Sqrt(p*(1-p)/fn+z*z/(4*fn*fn))
+	return [2]float64{round3(max(0, (c-h)/d)), round3(min(1, (c+h)/d))}
 }
 
 // KindStats are one kind's results.
@@ -449,6 +478,7 @@ func Evaluate(ps []scored, th Thresholds) Result {
 		st := r.Classes[c]
 		st.Precision = ratio(st.Correct, st.Predicted)
 		st.Recall = ratio(st.Correct, st.Support)
+		st.PrecisionCI, st.RecallCI = wilson(st.Correct, st.Predicted), wilson(st.Correct, st.Support)
 		if st.Precision+st.Recall > 0 {
 			st.F1 = round3(2 * st.Precision * st.Recall / (st.Precision + st.Recall))
 		}
@@ -639,14 +669,15 @@ type Report struct {
 	CosineByKind map[string][3]float64 `json:"cosine_by_kind"`
 	Latency      Latency               `json:"latency"`
 	Retrieval    Retrieval             `json:"retrieval"`
-	// HeldOut scores a separate set with the defaults and with the
-	// thresholds Best fitted. Nothing is fitted on it.
-	HeldOut *HeldOutReport `json:"held_out,omitempty"`
+	// HeldOut scores each separate set with the defaults and with the
+	// thresholds Best fitted. Nothing is fitted on them.
+	HeldOut []HeldOutReport `json:"held_out,omitempty"`
 }
 
 // HeldOutReport is how a setup does on pairs it was not fitted on. Stats,
 // Latency, and Retrieval come from the pass under the defaults.
 type HeldOutReport struct {
+	Name      string     `json:"name"`
 	Pairs     int        `json:"pairs"`
 	Stats     ScoreStats `json:"stats"`
 	Defaults  Result     `json:"defaults"`
@@ -655,11 +686,18 @@ type HeldOutReport struct {
 	Retrieval Retrieval  `json:"retrieval"`
 }
 
-// CalibrateOptions extend ScoreOptions with a held-out set.
+// HeldOutSet is a named labeled set that is scored and never swept.
+type HeldOutSet struct {
+	Name  string
+	Pairs []Pair
+}
+
+// CalibrateOptions extend ScoreOptions with held-out sets.
 type CalibrateOptions struct {
 	ScoreOptions
-	// HeldOut is scored with the same options and never swept.
-	HeldOut []Pair
+	// HeldOut are scored one after another with the same options and
+	// never swept.
+	HeldOut []HeldOutSet
 }
 
 // Calibrate scores the pairs with emb and reports the shipped defaults, the
@@ -704,28 +742,28 @@ func CalibrateWith(ctx context.Context, pairs []Pair, emb Embedder, opt Calibrat
 		sort.Float64s(cs)
 		rep.CosineByKind[k] = [3]float64{round3(cs[0]), round3(cs[len(cs)/2]), round3(cs[len(cs)-1])}
 	}
-	if opt.HeldOut != nil {
-		// The judge reads only what a check under the scored thresholds
-		// would ask it, so the held-out calls and latency are a check's.
-		band := func(th Thresholds) ScoreOptions {
-			o := opt.ScoreOptions
-			o.JudgeFloor, o.JudgeCeiling = th.JudgeCosine, th.DuplicateCosine
-			return o
-		}
-		hs, hst, err := ScoreWith(ctx, opt.HeldOut, emb, band(def))
+	// The judge reads only what a check under the scored thresholds would
+	// ask it, so the held-out calls and latency are a check's.
+	band := func(th Thresholds) ScoreOptions {
+		o := opt.ScoreOptions
+		o.JudgeFloor, o.JudgeCeiling = th.JudgeCosine, th.DuplicateCosine
+		return o
+	}
+	for _, set := range opt.HeldOut {
+		hs, hst, err := ScoreWith(ctx, set.Pairs, emb, band(def))
 		if err != nil {
-			return Report{}, fmt.Errorf("held-out: %w", err)
+			return Report{}, fmt.Errorf("held-out %s: %w", set.Name, err)
 		}
 		fs, fit := hs, rep.Best.Thresholds
 		if opt.Judge != nil && (fit.JudgeCosine != def.JudgeCosine || fit.DuplicateCosine != def.DuplicateCosine) {
-			if fs, _, err = ScoreWith(ctx, opt.HeldOut, emb, band(fit)); err != nil {
-				return Report{}, fmt.Errorf("held-out: %w", err)
+			if fs, _, err = ScoreWith(ctx, set.Pairs, emb, band(fit)); err != nil {
+				return Report{}, fmt.Errorf("held-out %s: %w", set.Name, err)
 			}
 		}
-		rep.HeldOut = &HeldOutReport{
-			Pairs: len(hs), Stats: hst, Latency: latencyOf(hs), Retrieval: retrievalOf(hs),
+		rep.HeldOut = append(rep.HeldOut, HeldOutReport{
+			Name: set.Name, Pairs: len(hs), Stats: hst, Latency: latencyOf(hs), Retrieval: retrievalOf(hs),
 			Defaults: Evaluate(hs, def), Fitted: Evaluate(fs, fit),
-		}
+		})
 	}
 	return rep, nil
 }

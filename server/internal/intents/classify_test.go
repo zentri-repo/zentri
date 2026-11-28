@@ -9,10 +9,46 @@ import (
 	"strings"
 	"testing"
 
+	"zentri.dev/zentri/pkg/paths"
 	"zentri.dev/zentri/server/internal/domain"
 )
 
 func f(x float64) *float64 { return &x }
+
+// A task that only names a stored task's ticket in passing shares no ticket
+// with it, so the ticket cannot make it a duplicate, and a stored task with
+// another ticket is not a different ticket either. The task that is about
+// the ticket still matches it. A weak ticket only ever matches.
+func TestPassingTicketGivesNoTicketSignal(t *testing.T) {
+	stored, other := "LED-88", "LED-90"
+	th := DefaultsFor("")
+	for _, tc := range []struct {
+		prompt string
+		// same against LED-88, different against LED-90
+		same, different bool
+	}{
+		{"Add webhook retries like we did in LED-88", false, false},
+		{"LED-88 already added retries for emails, do the same for webhooks", false, false},
+		{"Pick up LED-88", true, true},
+		{"Pick up led-88", true, false},
+	} {
+		in := Heuristic(tc.prompt, defaults(t), paths.Options{})
+		s := signalsFor(in, f(0.1), &stored, nil)
+		if s.SameTicket != tc.same || s.DifferentTickets {
+			t.Errorf("%q: same %v different %v, want same %v", tc.prompt, s.SameTicket, s.DifferentTickets, tc.same)
+		}
+		want := domain.ClassNew
+		if tc.same {
+			want = domain.ClassActiveDuplicate
+		}
+		if v := Judge(s, domain.IntentActive, th); v.Class != want {
+			t.Errorf("%q: class %s, want %s", tc.prompt, v.Class, want)
+		}
+		if s := signalsFor(in, f(0.1), &other, nil); s.SameTicket || s.DifferentTickets != tc.different {
+			t.Errorf("%q against %s: same %v different %v", tc.prompt, other, s.SameTicket, s.DifferentTickets)
+		}
+	}
+}
 
 func TestJudge(t *testing.T) {
 	// A band between the partial and duplicate thresholds, which the shipped

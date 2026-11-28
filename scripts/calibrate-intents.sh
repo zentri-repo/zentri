@@ -12,7 +12,8 @@
 # and removes the container and the volume. That needs Docker and a network.
 #
 # Other arguments go to `zentri-server intents calibrate`. For example:
-#   --heldout examples/intents/heldout/pairs.jsonl  also score the frozen test set
+#   --heldout examples/intents/heldout/pairs.jsonl  also score a frozen test
+#             set; repeat it for heldout-v2/pairs.jsonl
 #   --judge   ask the chat model in ZENTRI_LLM_MODEL (on the same Ollama unless
 #             ZENTRI_LLM_BASE_URL is set) about the closest stored tasks of
 #             each check, as the coordinator does
@@ -66,7 +67,8 @@ fi
 
 # A chat model named without a URL is served by the same Ollama. The first
 # call loads a model, so model calls get 60 s unless ZENTRI_MODEL_TIMEOUT is
-# set. Latency and judge failures at the coordinator's 5 s default need it set.
+# set. Each check's calls still share the coordinator's 25 s model budget.
+# Latency and judge failures at the coordinator's default need it set.
 export ZENTRI_MODEL_TIMEOUT=${ZENTRI_MODEL_TIMEOUT:-60s}
 if [[ -n ${ZENTRI_LLM_MODEL:-} && -z ${ZENTRI_LLM_BASE_URL:-} ]]; then
   export ZENTRI_LLM_BASE_URL=$url/v1

@@ -65,13 +65,64 @@ func TestHashCalibration(t *testing.T) {
 			t.Errorf("injection pair misclassified: %s", m)
 		}
 	}
-	// Paraphrases are a quarter of the set and hash-v1 catches none, so its
-	// macro F1 sits near 0.6.
-	if d.MacroF1 < 0.60 {
-		t.Errorf("macro F1 %.3f fell below 0.60", d.MacroF1)
+	// Paraphrases, symptoms against fixes, and stories against code are
+	// over a quarter of the set. Hash-v1 catches no paraphrase and few of the
+	// others, so its macro F1 sits near 0.56 (0.565 on 349 pairs).
+	if d.MacroF1 < 0.55 {
+		t.Errorf("macro F1 %.3f fell below 0.55", d.MacroF1)
 	}
 	if rep.Best.MacroF1 > d.MacroF1+0.02 {
 		t.Errorf("the sweep found %.3f at %+v, well above the defaults' %.3f; recalibrate", rep.Best.MacroF1, rep.Best.Thresholds, d.MacroF1)
+	}
+}
+
+// Each held-out set is scored on its own, under its name, and its class
+// counts carry Wilson intervals.
+func TestCalibrateScoresEachHeldOutSet(t *testing.T) {
+	pairs := loadDataset(t)
+	rep, err := CalibrateWith(context.Background(), pairs, NewHash(), CalibrateOptions{HeldOut: []HeldOutSet{
+		{Name: "first", Pairs: pairs[:40]},
+		{Name: "second", Pairs: pairs[40:100]},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.HeldOut) != 2 || rep.HeldOut[0].Name != "first" || rep.HeldOut[0].Pairs != 40 ||
+		rep.HeldOut[1].Name != "second" || rep.HeldOut[1].Pairs != 60 {
+		t.Fatalf("held-out reports %+v", rep.HeldOut)
+	}
+	whole := Evaluate(must(ScoreWith(context.Background(), pairs[:40], NewHash(), ScoreOptions{})), DefaultsFor(NewHash().Model()))
+	if got := rep.HeldOut[0].Defaults.MacroF1; got != whole.MacroF1 {
+		t.Fatalf("held-out macro F1 %.3f, want %.3f as scored alone", got, whole.MacroF1)
+	}
+	for _, st := range rep.HeldOut[1].Defaults.Classes {
+		if st.Predicted > 0 && (st.PrecisionCI[0] > st.Precision || st.PrecisionCI[1] < st.Precision) {
+			t.Fatalf("precision %.3f outside its interval %v", st.Precision, st.PrecisionCI)
+		}
+	}
+}
+
+func must(ps []scored, _ ScoreStats, err error) []scored {
+	if err != nil {
+		panic(err)
+	}
+	return ps
+}
+
+func TestWilson(t *testing.T) {
+	for _, tc := range []struct {
+		k, n int
+		want [2]float64
+	}{
+		// The M2.5 held-out duplicate precision, 35 of 38.
+		{35, 38, [2]float64{0.792, 0.973}},
+		{15, 15, [2]float64{0.796, 1}},
+		{0, 10, [2]float64{0, 0.278}},
+		{0, 0, [2]float64{0, 1}},
+	} {
+		if got := wilson(tc.k, tc.n); got != tc.want {
+			t.Errorf("wilson(%d, %d) = %v, want %v", tc.k, tc.n, got, tc.want)
+		}
 	}
 }
 
@@ -148,6 +199,73 @@ func (j *tableJudge) Compare(_ context.Context, incoming, existing string) (Rela
 		return r, nil
 	}
 	return RelationNone, errors.New("judge down")
+}
+
+// slowEmbedder is a vecEmbedder that takes delay[text] to embed text, or
+// until its context ends.
+type slowEmbedder struct {
+	vecEmbedder
+	delay map[string]time.Duration
+}
+
+func (e slowEmbedder) Embed(ctx context.Context, texts []string) ([][]float32, error) {
+	for _, t := range texts {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(e.delay[t]):
+		}
+	}
+	return e.vecEmbedder.Embed(ctx, texts)
+}
+
+// slowJudge answers same after delay, or fails when its context ends first.
+type slowJudge struct{ delay time.Duration }
+
+func (slowJudge) Model() string { return "slow-judge" }
+
+func (j slowJudge) Compare(ctx context.Context, _, _ string) (Relation, error) {
+	select {
+	case <-ctx.Done():
+		return RelationNone, ctx.Err()
+	case <-time.After(j.delay):
+		return RelationSame, nil
+	}
+}
+
+// One budget covers all of a check's model time, as in the coordinator: the
+// judge gets what the incoming task's extraction and embedding left, and a
+// judge slower than that fails. The existing task's side is not part of the
+// check, so its time never counts.
+func TestJudgeGetsWhatIsLeftOfTheBudget(t *testing.T) {
+	p := Pair{ID: "a", Kind: "k", Label: domain.ClassActiveDuplicate}
+	p.Existing.Prompt, p.Existing.Status, p.Incoming.Prompt = "ea", domain.IntentActive, "ia"
+	emb := slowEmbedder{
+		vecEmbedder: vecEmbedder{"ea": {1, 0, 0}, "ia": {0.8, 0.6, 0}},
+		delay:       map[string]time.Duration{"ea": 300 * time.Millisecond, "ia": 150 * time.Millisecond},
+	}
+	score := func(budget time.Duration) ([]scored, ScoreStats) {
+		t.Helper()
+		ps, st, err := ScoreWith(context.Background(), []Pair{p}, emb, ScoreOptions{
+			Text: TextRaw, Judge: slowJudge{delay: 100 * time.Millisecond}, JudgeFloor: 0.4, Budget: budget,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ps, st
+	}
+	if ps, st := score(200 * time.Millisecond); st.JudgeFailures != 1 || st.EmbedFailures != 0 || ps[0].rel != RelationNone {
+		t.Fatalf("a judge slower than what is left: %+v, rel %q", st, ps[0].rel)
+	}
+	if ps, st := score(600 * time.Millisecond); st.JudgeFailures != 0 || ps[0].rel != RelationSame {
+		t.Fatalf("a judge inside the budget: %+v, rel %q", st, ps[0].rel)
+	}
+	if ps, st := score(100 * time.Millisecond); st.EmbedFailures != 1 || ps[0].signals.Cosine != nil || st.Judged != 0 {
+		t.Fatalf("an embedder slower than the budget: %+v, cosine %v", st, ps[0].signals.Cosine)
+	}
+	if ps, st := score(0); st.JudgeFailures != 0 || ps[0].rel != RelationSame {
+		t.Fatalf("no budget: %+v, rel %q", st, ps[0].rel)
+	}
 }
 
 // With JudgeTop set, a check weighs the closest stored tasks of the whole
@@ -236,13 +354,13 @@ func (j *blockingJudge) Compare(ctx context.Context, incoming, existing string) 
 	case <-ctx.Done():
 		j.err = ctx.Err()
 	case <-time.After(5 * time.Second):
-		j.err = errors.New("no step budget")
+		j.err = errors.New("no budget")
 	}
 	return RelationNone, j.err
 }
 
 // Calibration asks the judge only what a check would: inside the band, with
-// a vector, and within the step budget.
+// a vector, and within the check's model budget.
 func TestScoringKeepsTheLimitsOfACheck(t *testing.T) {
 	pair := func(id, existing, incoming string) Pair {
 		p := Pair{ID: id, Kind: "k", Label: domain.ClassNew}
@@ -256,13 +374,12 @@ func TestScoringKeepsTheLimitsOfACheck(t *testing.T) {
 	j := &blockingJudge{block: [2]string{"ia", "eb"}}
 	start := time.Now()
 	ps, st, err := ScoreWith(context.Background(), pairs, emb, ScoreOptions{
-		Text: TextRaw, Judge: j, JudgeFloor: 0.4, JudgeCeiling: 0.95, JudgeTop: 3, Timeout: 50 * time.Millisecond,
+		Text: TextRaw, Judge: j, JudgeFloor: 0.4, JudgeCeiling: 0.95, JudgeTop: 3, Budget: 150 * time.Millisecond,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// a: same from ea twice, then eb blocks until the budget of three
-	// timeouts ends. b: eb is above the ceiling and ea below the floor. c:
+	// a: same from ea twice, then eb blocks until the check's budget ends. b: eb is above the ceiling and ea below the floor. c:
 	// no vector, so no candidates.
 	if j.calls != 3 || !errors.Is(j.err, context.DeadlineExceeded) || st.CheckFailures != 1 || time.Since(start) < 150*time.Millisecond {
 		t.Fatalf("budget: %d calls, err %v, %+v after %v", j.calls, j.err, st, time.Since(start))

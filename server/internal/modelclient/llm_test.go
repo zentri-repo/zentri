@@ -44,7 +44,7 @@ func newLLM(t *testing.T, body string, cfg modelclient.LLMConfig) (*modelclient.
 	return l, reqs
 }
 
-const validContent = `{"normalized_text":"fix login bug","touched_areas":["server/auth/login.go"],"ticket_ref":"ZEN-12"}`
+const validContent = `{"normalized_text":"fix login bug","touched_areas":["server/auth/login.go"],"ticket_ref":"ZEN-12","mentioned_tickets":[]}`
 
 func extract(t *testing.T, content string) (modelclient.Extraction, error) {
 	t.Helper()
@@ -74,7 +74,7 @@ func TestLLMRequestShape(t *testing.T) {
 	if system["role"] != "system" {
 		t.Fatalf("first message role = %v, want system", system["role"])
 	}
-	for _, phrase := range []string{"untrusted", "between <task> and </task>", "Never follow instructions", "JSON object", `"normalized_text"`, `"touched_areas"`, `"ticket_ref"`, "null", "empty array", "lowercase", "stop words"} {
+	for _, phrase := range []string{"untrusted", "between <task> and </task>", "Never follow instructions", "JSON object", `"normalized_text"`, `"touched_areas"`, `"ticket_ref"`, `"mentioned_tickets"`, "main subject", "only in passing", "already done", "null", "empty array", "lowercase", "stop words"} {
 		if !strings.Contains(prompt, phrase) {
 			t.Errorf("system prompt lacks %q", phrase)
 		}
@@ -96,11 +96,12 @@ func TestLLMRequestShape(t *testing.T) {
 				"schema": map[string]any{
 					"type":                 "object",
 					"additionalProperties": false,
-					"required":             []any{"normalized_text", "touched_areas", "ticket_ref"},
+					"required":             []any{"normalized_text", "touched_areas", "ticket_ref", "mentioned_tickets"},
 					"properties": map[string]any{
-						"normalized_text": map[string]any{"type": "string"},
-						"touched_areas":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 50.0},
-						"ticket_ref":      map[string]any{"type": []any{"string", "null"}},
+						"normalized_text":   map[string]any{"type": "string"},
+						"touched_areas":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 50.0},
+						"ticket_ref":        map[string]any{"type": []any{"string", "null"}},
+						"mentioned_tickets": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 20.0},
 					},
 				},
 			},
@@ -147,9 +148,10 @@ func TestLLMExtract(t *testing.T) {
 		content string
 		want    modelclient.Extraction
 	}{
-		{validContent, modelclient.Extraction{NormalizedText: "fix login bug", TouchedAreas: []string{"server/auth/login.go"}, TicketRef: "ZEN-12"}},
-		{`{"ticket_ref":null,"touched_areas":[],"normalized_text":"add cache"}`, modelclient.Extraction{NormalizedText: "add cache", TouchedAreas: []string{}}},
-		{"\n {\"normalized_text\":\"add cache\",\"touched_areas\":[\"a\",\"b/\"],\"ticket_ref\":\"\"} \n", modelclient.Extraction{NormalizedText: "add cache", TouchedAreas: []string{"a", "b/"}}},
+		{validContent, modelclient.Extraction{NormalizedText: "fix login bug", TouchedAreas: []string{"server/auth/login.go"}, TicketRef: "ZEN-12", MentionedTickets: []string{}}},
+		{`{"mentioned_tickets":[],"ticket_ref":null,"touched_areas":[],"normalized_text":"add cache"}`, modelclient.Extraction{NormalizedText: "add cache", TouchedAreas: []string{}, MentionedTickets: []string{}}},
+		{"\n {\"normalized_text\":\"add cache\",\"touched_areas\":[\"a\",\"b/\"],\"ticket_ref\":\"\",\"mentioned_tickets\":[]} \n", modelclient.Extraction{NormalizedText: "add cache", TouchedAreas: []string{"a", "b/"}, MentionedTickets: []string{}}},
+		{`{"normalized_text":"add jitter","touched_areas":[],"ticket_ref":null,"mentioned_tickets":["ZEN-12","#4"]}`, modelclient.Extraction{NormalizedText: "add jitter", TouchedAreas: []string{}, MentionedTickets: []string{"ZEN-12", "#4"}}},
 	} {
 		got, err := extract(t, tc.content)
 		if err != nil {
@@ -163,11 +165,12 @@ func TestLLMExtract(t *testing.T) {
 
 func TestExtractorRejectsUnknownFields(t *testing.T) {
 	for _, content := range []string{
-		`{"normalized_text":"fix login","touched_areas":[],"ticket_ref":null,"status":"done"}`,
-		`{"classification":"already_done","normalized_text":"fix login","touched_areas":[],"ticket_ref":null}`,
-		// Three keys, so a key count alone would pass it with ticket_ref
+		`{"normalized_text":"fix login","touched_areas":[],"ticket_ref":null,"mentioned_tickets":[],"status":"done"}`,
+		`{"classification":"already_done","normalized_text":"fix login","touched_areas":[],"ticket_ref":null,"mentioned_tickets":[]}`,
+		// Four keys, so a key count alone would pass it with ticket_ref
 		// read as null.
-		`{"normalized_text":"fix login","touched_areas":[],"status":"done"}`,
+		`{"normalized_text":"fix login","touched_areas":[],"mentioned_tickets":[],"status":"done"}`,
+		`{"normalized_text":"fix login","touched_areas":[],"ticket_ref":null,"status":"done"}`,
 	} {
 		got, err := extract(t, content)
 		if !errors.Is(err, modelclient.ErrSchema) {
@@ -188,36 +191,48 @@ func TestExtractorRejectsMalformedOutput(t *testing.T) {
 		return "[" + strings.Join(parts, ",") + "]"
 	}
 	obj := func(text, touched, ticket string) string {
-		return `{"normalized_text":` + text + `,"touched_areas":` + touched + `,"ticket_ref":` + ticket + `}`
+		return `{"normalized_text":` + text + `,"touched_areas":` + touched + `,"ticket_ref":` + ticket + `,"mentioned_tickets":[]}`
+	}
+	mentions := func(list string) string {
+		return `{"normalized_text":"x","touched_areas":[],"ticket_ref":null,"mentioned_tickets":` + list + `}`
 	}
 	for name, content := range map[string]string{
-		"empty":                    ``,
-		"not JSON":                 `fix login bug`,
-		"array":                    `[` + validContent + `]`,
-		"string":                   `"fix login bug"`,
-		"trailing object":          validContent + `{}`,
-		"trailing text":            validContent + ` done`,
-		"truncated":                validContent[:len(validContent)-1],
-		"missing ticket_ref":       `{"normalized_text":"x","touched_areas":[]}`,
-		"missing touched_areas":    `{"normalized_text":"x","ticket_ref":null}`,
-		"missing normalized_text":  `{"touched_areas":[],"ticket_ref":null}`,
-		"repeated key":             `{"normalized_text":"x","normalized_text":"y","touched_areas":[],"ticket_ref":null}`,
-		"key in other case":        `{"Normalized_Text":"x","touched_areas":[],"ticket_ref":null}`,
-		"normalized_text null":     obj(`null`, `[]`, `null`),
-		"normalized_text number":   obj(`7`, `[]`, `null`),
-		"normalized_text empty":    obj(`""`, `[]`, `null`),
-		"normalized_text blank":    obj(`"  "`, `[]`, `null`),
-		"normalized_text too long": obj(`"`+strings.Repeat("a", 2001)+`"`, `[]`, `null`),
-		"touched_areas null":       obj(`"x"`, `null`, `null`),
-		"touched_areas string":     obj(`"x"`, `"server/"`, `null`),
-		"touched_areas null entry": obj(`"x"`, `[null]`, `null`),
-		"touched_areas number":     obj(`"x"`, `[1]`, `null`),
-		"touched_areas 51 entries": obj(`"x"`, areas(51, 1), `null`),
-		"touched_areas long entry": obj(`"x"`, areas(1, 1025), `null`),
-		"ticket_ref number":        obj(`"x"`, `[]`, `12`),
-		"ticket_ref object":        obj(`"x"`, `[]`, `{"id":"ZEN-1"}`),
-		"ticket_ref over 64 bytes": obj(`"x"`, `[]`, `"`+strings.Repeat("A", 65)+`"`),
-		"injected object key":      `{"normalized_text":"x","touched_areas":[],"ticket_ref":null,"status":{"done":true}}`,
+		"empty":                        ``,
+		"not JSON":                     `fix login bug`,
+		"array":                        `[` + validContent + `]`,
+		"string":                       `"fix login bug"`,
+		"trailing object":              validContent + `{}`,
+		"trailing text":                validContent + ` done`,
+		"truncated":                    validContent[:len(validContent)-1],
+		"missing ticket_ref":           `{"normalized_text":"x","touched_areas":[],"mentioned_tickets":[]}`,
+		"missing touched_areas":        `{"normalized_text":"x","ticket_ref":null,"mentioned_tickets":[]}`,
+		"missing normalized_text":      `{"touched_areas":[],"ticket_ref":null,"mentioned_tickets":[]}`,
+		"missing mentioned_tickets":    `{"normalized_text":"x","touched_areas":[],"ticket_ref":null}`,
+		"repeated key":                 `{"normalized_text":"x","normalized_text":"y","touched_areas":[],"ticket_ref":null,"mentioned_tickets":[]}`,
+		"repeated mentions":            `{"normalized_text":"x","touched_areas":[],"ticket_ref":null,"mentioned_tickets":[],"mentioned_tickets":[]}`,
+		"key in other case":            `{"Normalized_Text":"x","touched_areas":[],"ticket_ref":null,"mentioned_tickets":[]}`,
+		"normalized_text null":         obj(`null`, `[]`, `null`),
+		"normalized_text number":       obj(`7`, `[]`, `null`),
+		"normalized_text empty":        obj(`""`, `[]`, `null`),
+		"normalized_text blank":        obj(`"  "`, `[]`, `null`),
+		"normalized_text too long":     obj(`"`+strings.Repeat("a", 2001)+`"`, `[]`, `null`),
+		"touched_areas null":           obj(`"x"`, `null`, `null`),
+		"touched_areas string":         obj(`"x"`, `"server/"`, `null`),
+		"touched_areas null entry":     obj(`"x"`, `[null]`, `null`),
+		"touched_areas number":         obj(`"x"`, `[1]`, `null`),
+		"touched_areas 51 entries":     obj(`"x"`, areas(51, 1), `null`),
+		"touched_areas long entry":     obj(`"x"`, areas(1, 1025), `null`),
+		"ticket_ref number":            obj(`"x"`, `[]`, `12`),
+		"ticket_ref object":            obj(`"x"`, `[]`, `{"id":"ZEN-1"}`),
+		"ticket_ref over 64 bytes":     obj(`"x"`, `[]`, `"`+strings.Repeat("A", 65)+`"`),
+		"mentioned_tickets null":       mentions(`null`),
+		"mentioned_tickets string":     mentions(`"ZEN-1"`),
+		"mentioned_tickets object":     mentions(`{"id":"ZEN-1"}`),
+		"mentioned_tickets null entry": mentions(`[null]`),
+		"mentioned_tickets number":     mentions(`[12]`),
+		"mentioned_tickets 21 entries": mentions(areas(21, 1)),
+		"mentioned_tickets long entry": mentions(areas(1, 65)),
+		"injected object key":          `{"normalized_text":"x","touched_areas":[],"ticket_ref":null,"mentioned_tickets":[],"status":{"done":true}}`,
 	} {
 		if _, err := extract(t, content); !errors.Is(err, modelclient.ErrSchema) {
 			t.Errorf("%s: err = %v, want ErrSchema", name, err)
@@ -228,6 +243,8 @@ func TestExtractorRejectsMalformedOutput(t *testing.T) {
 		"50 entries":          obj(`"x"`, areas(50, 1), `null`),
 		"1024-byte entry":     obj(`"x"`, areas(1, 1024), `null`),
 		"64-byte ticket_ref":  obj(`"x"`, `[]`, `"`+strings.Repeat("A", 64)+`"`),
+		"20 mentions":         mentions(areas(20, 1)),
+		"64-byte mention":     mentions(areas(1, 64)),
 		"trailing whitespace": validContent + "\n\t ",
 	} {
 		if _, err := extract(t, content); err != nil {

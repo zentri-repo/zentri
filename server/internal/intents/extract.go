@@ -42,14 +42,19 @@ type Extraction struct {
 	Summary *string `json:"summary"`
 	// TouchedAreas are normalized repository paths the prompt names.
 	TouchedAreas []string `json:"touched_areas"`
-	// TicketRef is the first ticket ID that matched the project's patterns,
-	// upper-cased.
+	// TicketRef is the ticket the task is about, upper-cased: the first that
+	// matched the project's patterns and is not named only in passing (see
+	// ticketRoles).
 	TicketRef *string `json:"ticket_ref"`
 	Extractor string  `json:"extractor"`
-	// weakTickets are lowercase IDs such as "led-512". They count only when
-	// an existing intent has that exact ticket, because lowercase prose has
-	// too many look-alikes ("utf-8", "gpt-4").
+	// weakTickets are lowercase IDs such as "led-512", read only when there
+	// is no TicketRef. They count only when an existing intent has that
+	// exact ticket, because lowercase prose has too many look-alikes
+	// ("utf-8", "gpt-4").
 	weakTickets []string
+	// mentioned are the tickets the prompt names only in passing, such as
+	// "see LED-88". They never decide a match.
+	mentioned []string
 }
 
 // DefaultTicketPatterns are used when a project sets none. A pattern's first
@@ -107,29 +112,6 @@ func mustCompile(src []string) []*regexp.Regexp {
 		out[i] = regexp.MustCompile(s)
 	}
 	return out
-}
-
-// find returns the first ticket in text.
-func (tp TicketPatterns) find(text string) string {
-	for _, re := range tp.res {
-		for _, m := range re.FindAllStringSubmatch(text, 8) {
-			t := m[0]
-			if len(m) > 1 && m[1] != "" {
-				t = m[1]
-			}
-			t = strings.ToUpper(strings.TrimSpace(t))
-			if t == "" || len(t) > maxTicketLen {
-				continue
-			}
-			if tp.defaults {
-				if prefix, _, ok := strings.Cut(t, "-"); ok && notTickets[prefix] {
-					continue
-				}
-			}
-			return t
-		}
-	}
-	return ""
 }
 
 // stopWords are dropped from normalized text. The list is plain English
@@ -258,19 +240,7 @@ func ValidatePrompt(prompt string) error {
 // words.
 func Heuristic(prompt string, tickets TicketPatterns, pathOpt paths.Options) Extraction {
 	ex := Extraction{Extractor: ExtractorHeuristic, TouchedAreas: []string{}}
-	if t := tickets.find(prompt); t != "" {
-		ex.TicketRef = &t
-	} else if tickets.defaults {
-		for _, m := range weakTicket.FindAllStringSubmatch(prompt, -1) {
-			w := strings.ToUpper(m[1])
-			if prefix, _, _ := strings.Cut(w, "-"); notTickets[prefix] || slices.Contains(ex.weakTickets, w) {
-				continue
-			}
-			if ex.weakTickets = append(ex.weakTickets, w); len(ex.weakTickets) == maxWeakTickets {
-				break
-			}
-		}
-	}
+	ex.TicketRef, ex.weakTickets, ex.mentioned = tickets.ticketRoles(prompt)
 	for _, tok := range strings.Fields(prompt) {
 		p, ok := pathToken(tok)
 		if !ok {
@@ -319,21 +289,48 @@ func normalizeText(prompt string) string {
 type LLMOutput struct {
 	NormalizedText string
 	TouchedAreas   []string
-	TicketRef      string
+	// TicketRef is the ticket the task is about, or "".
+	TicketRef string
+	// MentionedTickets are the tickets the task names only in passing.
+	MentionedTickets []string
 }
 
-// mergeLLM folds a model's output into the heuristic result. The model only
-// adds: a summary and extra touched areas. The ticket, the embedded text, and
-// therefore the duplicate decision stay with the heuristic, so text in a
-// prompt that steers the model cannot hide a ticket match or a near-identical
-// prompt. Any output that fails a check is discarded whole.
-func mergeLLM(prompt string, h Extraction, out LLMOutput, pathOpt paths.Options) (Extraction, error) {
+// mergeLLM folds a model's output into the heuristic result. The model adds
+// a summary and extra touched areas. On tickets it may only demote: the
+// heuristic's ticket stays when the model names the same one as the task's
+// subject and not as a passing mention, and the model never adds a ticket
+// the heuristic did not read as the subject. The embedded text stays with
+// the heuristic. So text in a prompt that steers the model can hide a ticket
+// match, which leaves the check to the thresholds and the judge, but can
+// never create one, and cannot hide a near-identical prompt. Any output that
+// fails a check is discarded whole.
+func mergeLLM(prompt string, h Extraction, out LLMOutput, tickets TicketPatterns, pathOpt paths.Options) (Extraction, error) {
 	summary := strings.TrimSpace(out.NormalizedText)
 	if summary == "" || len(summary) > maxSummaryBytes || !utf8.ValidString(summary) {
 		return h, fmt.Errorf("summary is empty or too long")
 	}
-	if out.TicketRef != "" && !strings.Contains(prompt, out.TicketRef) {
-		return h, fmt.Errorf("ticket_ref does not appear in the prompt")
+	if len(out.MentionedTickets) > maxMentioned {
+		return h, fmt.Errorf("more than %d mentioned tickets", maxMentioned)
+	}
+	lower := strings.ToLower(prompt)
+	ticket := strings.TrimSpace(out.TicketRef)
+	for _, t := range append([]string{ticket}, out.MentionedTickets...) {
+		if !strings.Contains(lower, strings.ToLower(strings.TrimSpace(t))) {
+			return h, fmt.Errorf("a ticket does not appear in the prompt")
+		}
+	}
+	// names reports whether the model's text s names id: as written, or as
+	// the project's patterns read it, so a pattern such as `job-([0-9]+)`
+	// that stores "4411" still matches the model's "job-4411".
+	names := func(s, id string) bool {
+		s = strings.TrimSpace(s)
+		return strings.EqualFold(s, id) || slices.ContainsFunc(tickets.hits(s), func(t ticketHit) bool { return t.id == id })
+	}
+	// subject reports whether the model reads id as the task's subject.
+	subject := func(id string) bool {
+		return ticket != "" && names(ticket, id) && !slices.ContainsFunc(out.MentionedTickets, func(m string) bool {
+			return names(m, id)
+		})
 	}
 	if len(out.TouchedAreas) > MaxTouchedAreas {
 		return h, fmt.Errorf("more than %d touched areas", MaxTouchedAreas)
@@ -349,6 +346,25 @@ func mergeLLM(prompt string, h Extraction, out LLMOutput, pathOpt paths.Options)
 		}
 	}
 	slices.Sort(areas)
+	mentioned := slices.Clone(h.mentioned)
+	demote := func(id string) {
+		if len(mentioned) < maxMentioned && !slices.Contains(mentioned, id) {
+			mentioned = append(mentioned, id)
+		}
+	}
+	if h.TicketRef != nil && !subject(*h.TicketRef) {
+		demote(*h.TicketRef)
+		h.TicketRef = nil
+	}
+	var weak []string
+	for _, w := range h.weakTickets {
+		if subject(w) {
+			weak = append(weak, w)
+		} else {
+			demote(w)
+		}
+	}
+	h.weakTickets, h.mentioned = weak, mentioned
 	h.TouchedAreas = areas
 	h.Summary = &summary
 	h.Extractor = ExtractorLLM

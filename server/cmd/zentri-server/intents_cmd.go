@@ -84,11 +84,12 @@ reads.`,
 
 func newCalibrateCmd() *cobra.Command {
 	var (
-		dataset, heldout, embedder, cacheDir string
-		text, judgeExisting, embedPrefix     string
-		extract, judge, asJSON               bool
-		judgeFloor                           float64
-		judgeTop                             int
+		dataset, embedder, cacheDir      string
+		heldout                          []string
+		text, judgeExisting, embedPrefix string
+		extract, judge, asJSON           bool
+		judgeFloor, judgeCeiling         float64
+		judgeTop                         int
 	)
 	cmd := &cobra.Command{
 		Use:   "calibrate",
@@ -136,8 +137,8 @@ is only meaningful without it.`,
 				}
 			}
 			opt := intents.CalibrateOptions{ScoreOptions: intents.ScoreOptions{
-				Text: text, JudgeFloor: judgeFloor, JudgeTop: judgeTop, JudgeExisting: judgeExisting,
-				Timeout: cmp.Or(models.Timeout, intents.DefaultTimeout),
+				Text: text, JudgeFloor: judgeFloor, JudgeCeiling: judgeCeiling, JudgeTop: judgeTop, JudgeExisting: judgeExisting,
+				Budget: intents.CheckModelBudget,
 			}}
 			if (extract || judge) && models.Judge == nil {
 				return fmt.Errorf("--extract and --judge need %s", envLLMBaseURL)
@@ -152,10 +153,12 @@ is only meaningful without it.`,
 			if err != nil {
 				return err
 			}
-			if heldout != "" {
-				if opt.HeldOut, err = loadPairs(heldout); err != nil {
+			for _, path := range heldout {
+				ps, err := loadPairs(path)
+				if err != nil {
 					return err
 				}
+				opt.HeldOut = append(opt.HeldOut, intents.HeldOutSet{Name: heldOutName(path), Pairs: ps})
 			}
 			rep, err := intents.CalibrateWith(cmd.Context(), pairs, models.Embedder, opt)
 			if err != nil {
@@ -173,18 +176,29 @@ is only meaningful without it.`,
 	}
 	f := cmd.Flags()
 	f.StringVar(&dataset, "dataset", "examples/intents/pairs.jsonl", "labeled pairs, JSON Lines")
-	f.StringVar(&heldout, "heldout", "", "a second labeled set to score without fitting on it")
+	f.StringArrayVar(&heldout, "heldout", nil, "a labeled set to score without fitting on it; repeat for more sets")
 	f.StringVar(&embedder, "embedder", "", "hash, ollama, or openai (default "+envEmbedder+")")
 	f.StringVar(&embedPrefix, "embed-prefix", "", "text put before each prompt the ollama embedder reads (an experiment)")
 	f.StringVar(&text, "text", intents.TextNormalized, "what is embedded: normalized, raw, or summary")
 	f.BoolVar(&extract, "extract", false, "run the LLM extractor on both prompts")
 	f.BoolVar(&judge, "judge", false, "ask the LLM judge about each pair at or above --judge-floor")
 	f.Float64Var(&judgeFloor, "judge-floor", 0.3, "lowest cosine the judge reads; the sweep places judge_cosine at or above it")
+	f.Float64Var(&judgeCeiling, "judge-ceiling", 0, "cosine from which the judge is not asked, as duplicate_cosine is in a check; 0 asks at any cosine")
 	f.IntVar(&judgeTop, "judge-top", 0, "score each pair as a check: the judge reads the closest N of the set's existing tasks and the most blocking class wins; 0 judges only the pair's own task")
 	f.StringVar(&judgeExisting, "judge-existing", intents.JudgeSeesRaw, "what the judge reads of the existing task: raw or stored")
 	f.StringVar(&cacheDir, "cache", "", "directory that keeps model answers between runs")
 	f.BoolVar(&asJSON, "json", false, "print the full report as JSON")
 	return cmd
+}
+
+// heldOutName names a held-out set by its directory, such as "heldout-v2"
+// for examples/intents/heldout-v2/pairs.jsonl, or by its file name.
+func heldOutName(path string) string {
+	clean := filepath.Clean(path)
+	if base := filepath.Base(clean); base != "pairs.jsonl" {
+		return strings.TrimSuffix(base, filepath.Ext(base))
+	}
+	return filepath.Base(filepath.Dir(clean))
 }
 
 func loadPairs(path string) ([]intents.Pair, error) {
@@ -227,8 +241,8 @@ func printReport(w io.Writer, rep intents.Report) {
 	for _, m := range rep.Defaults.Misses {
 		fmt.Fprintln(w, "  "+m)
 	}
-	if h := rep.HeldOut; h != nil {
-		fmt.Fprintf(w, "\nheld-out set, %d pairs, nothing fitted on it\n", h.Pairs)
+	for _, h := range rep.HeldOut {
+		fmt.Fprintf(w, "\nheld-out set %s, %d pairs, nothing fitted on it\n", h.Name, h.Pairs)
 		printStats(w, h.Stats, h.Latency, h.Retrieval)
 		fmt.Fprintln(w)
 		printResult(w, "held-out at the shipped defaults", h.Defaults)
@@ -251,10 +265,11 @@ func printResult(w io.Writer, title string, r intents.Result) {
 		title, t.DuplicateCosine, t.PartialCosine, t.AreaJaccard, t.JudgeCosine)
 	fmt.Fprintf(w, "  accuracy %.3f, macro F1 %.3f\n", r.Accuracy, r.MacroF1)
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', tabwriter.AlignRight)
-	fmt.Fprintln(tw, "  class\tsupport\tpredicted\tprecision\trecall\tF1\t")
+	fmt.Fprintln(tw, "  class\tsupport\tpredicted\tprecision\t95% CI\trecall\t95% CI\tF1\t")
 	for _, c := range domain.IntentClasses {
 		st := r.Classes[c]
-		fmt.Fprintf(tw, "  %s\t%d\t%d\t%.3f\t%.3f\t%.3f\t\n", c, st.Support, st.Predicted, st.Precision, st.Recall, st.F1)
+		fmt.Fprintf(tw, "  %s\t%d\t%d\t%.3f\t%.2f-%.2f\t%.3f\t%.2f-%.2f\t%.3f\t\n", c, st.Support, st.Predicted,
+			st.Precision, st.PrecisionCI[0], st.PrecisionCI[1], st.Recall, st.RecallCI[0], st.RecallCI[1], st.F1)
 	}
 	_ = tw.Flush()
 	kinds := make([]string, 0, len(r.Kinds))
