@@ -97,10 +97,15 @@ const (
 	// NoticeIntentWatcher tells an intent's owner that someone joined it as a
 	// watcher instead of starting the same work.
 	NoticeIntentWatcher NoticeKind = "intent_watcher"
+	// NoticeUnclaimedEdit tells two sessions that one of them edited a path
+	// the other holds, before it asked for the claim (ADR-0007).
+	NoticeUnclaimedEdit NoticeKind = "unclaimed_edit"
+	// NoticeNote carries a short message one session posted to another.
+	NoticeNote NoticeKind = "note"
 )
 
 // NoticeKinds mirrors notices_kind_check.
-var NoticeKinds = []NoticeKind{NoticeClaimConflict, NoticeIntentEscalated, NoticeIntentWatcher}
+var NoticeKinds = []NoticeKind{NoticeClaimConflict, NoticeIntentEscalated, NoticeIntentWatcher, NoticeUnclaimedEdit, NoticeNote}
 
 // IntentStatus is an intent's lifecycle state (ADR-0006).
 type IntentStatus string

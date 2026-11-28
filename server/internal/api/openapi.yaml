@@ -1117,7 +1117,7 @@ components:
         acked_at: { type: string, format: date-time }
     NoticeKind:
       type: string
-      enum: [claim_conflict, intent_escalated, intent_watcher]
+      enum: [claim_conflict, intent_escalated, intent_watcher, unclaimed_edit, note]
     UserNotice:
       type: object
       required: [id, kind, payload, created_at]
