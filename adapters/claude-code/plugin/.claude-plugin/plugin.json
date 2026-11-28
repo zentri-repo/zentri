@@ -1,0 +1,9 @@
+{
+  "name": "zentri",
+  "version": "0.3.0",
+  "description": "Zentri coordination for one Claude Code session: a claim on every file before Claude edits it, notices from the other sessions, and the coordinator's MCP tools.",
+  "author": {
+    "name": "Zentri"
+  },
+  "license": "Apache-2.0"
+}

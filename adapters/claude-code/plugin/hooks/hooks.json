@@ -1,0 +1,52 @@
+{
+  "description": "Zentri claims each file before Claude edits it, checks what shell commands changed, and passes on notices from other sessions.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "@ZENTRI_SH@ hook claude-code pre-edit",
+            "timeout": 30,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "@ZENTRI_SH@ hook claude-code post-shell",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "@ZENTRI_SH@ hook claude-code session-start",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "@ZENTRI_SH@ hook claude-code prompt",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

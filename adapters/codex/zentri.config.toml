@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Zentri's Codex profile. zentri writes it to $CODEX_HOME/zentri.config.toml
+# and starts Codex with --profile zentri; the session's own paths come on the
+# command line with -c. Do not edit it: zentri rewrites it when it changes.
+# It holds no secret. The MCP server and the hooks run zentri, which reads
+# the session token from the file that ZENTRI_SESSION_TOKEN_FILE names.
+
+approval_policy = "on-request"
+sandbox_mode = "workspace-write"
+
+[sandbox_workspace_write]
+network_access = true
+
+[mcp_servers.zentri]
+command = "@ZENTRI@"
+args = ["mcp"]
+env_vars = ["ZENTRI_SERVER", "ZENTRI_SESSION_ID", "ZENTRI_SESSION_TOKEN_FILE", "ZENTRI_WORKTREE"]
+default_tools_approval_mode = "approve"
+
+# Claim every file before Codex writes it. A Bash call is checked only when
+# it carries a patch; post-shell checks the rest after they run.
+[[hooks.PreToolUse]]
+matcher = "^(apply_patch|Bash)$"
+
+[[hooks.PreToolUse.hooks]]
+type = "command"
+command = "@ZENTRI_SH@ hook codex pre-edit"
+timeout = 30
+statusMessage = "Zentri: claiming the file"
+
+[[hooks.PostToolUse]]
+matcher = "^Bash$"
+
+[[hooks.PostToolUse.hooks]]
+type = "command"
+command = "@ZENTRI_SH@ hook codex post-shell"
+timeout = 30
+
+[[hooks.SessionStart]]
+
+[[hooks.SessionStart.hooks]]
+type = "command"
+command = "@ZENTRI_SH@ hook codex session-start"
+timeout = 30
+
+[[hooks.UserPromptSubmit]]
+
+[[hooks.UserPromptSubmit.hooks]]
+type = "command"
+command = "@ZENTRI_SH@ hook codex prompt"
+timeout = 30

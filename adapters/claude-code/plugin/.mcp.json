@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "zentri": {
+      "type": "stdio",
+      "command": "@ZENTRI@",
+      "args": ["mcp"],
+      "env": {
+        "ZENTRI_SERVER": "${ZENTRI_SERVER}",
+        "ZENTRI_SESSION_ID": "${ZENTRI_SESSION_ID}",
+        "ZENTRI_SESSION_TOKEN_FILE": "${ZENTRI_SESSION_TOKEN_FILE}",
+        "ZENTRI_WORKTREE": "${ZENTRI_WORKTREE}"
+      }
+    }
+  }
+}
