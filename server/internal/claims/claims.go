@@ -336,13 +336,13 @@ func writeConflictNotices(ctx context.Context, tx pgx.Tx, now time.Time, si sess
 		g := groups[sid]
 		holder := map[string]any{"session_id": g.holder.SessionID, "user_id": g.holder.UserID,
 			"user_handle": g.holder.UserHandle, "intent_id": g.holder.IntentID}
-		if err := notices.Insert(ctx, tx, now, si.id, domain.NoticeClaimConflict, map[string]any{
+		if err := notices.Insert(ctx, tx, now, si.id, domain.NoticeClaimConflict, notices.DedupKey("requester", sid, g.paths), map[string]any{
 			"role": "requester", "paths": g.paths, "holder": holder,
 			"message": fmt.Sprintf("%d path(s) are held by %s's session", len(g.paths), g.holder.UserHandle),
 		}); err != nil {
 			return err
 		}
-		if err := notices.Insert(ctx, tx, now, sid, domain.NoticeClaimConflict, map[string]any{
+		if err := notices.Insert(ctx, tx, now, sid, domain.NoticeClaimConflict, notices.DedupKey("holder", si.id, g.paths), map[string]any{
 			"role": "holder", "paths": g.paths, "requester": requester,
 			"message": fmt.Sprintf("%s's session asked for %d path(s) you hold", si.handle, len(g.paths)),
 		}); err != nil {

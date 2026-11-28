@@ -1107,12 +1107,16 @@ components:
               holder: { $ref: "#/components/schemas/Holder" }
     Notice:
       type: object
-      required: [id, session_id, kind, payload, created_at]
+      required: [id, session_id, kind, payload, count, created_at]
       properties:
         id: { type: string, format: uuid }
         session_id: { type: string, format: uuid }
         kind: { $ref: "#/components/schemas/NoticeKind" }
-        payload: { type: object }
+        payload: { type: object, description: "The latest payload when the notice repeated." }
+        count:
+          type: integer
+          minimum: 1
+          description: How many times the same notice arrived before the session acknowledged it.
         created_at: { type: string, format: date-time }
         acked_at: { type: string, format: date-time }
     NoticeKind:

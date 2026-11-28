@@ -565,7 +565,7 @@ func notify(ctx context.Context, tx pgx.Tx, now time.Time, caller auth.Principal
 	switch *row.resolution {
 	case domain.ResolutionJoinAsWatcher:
 		if top.SessionID != nil {
-			if err := notices.Insert(ctx, tx, now, *top.SessionID, domain.NoticeIntentWatcher, payload); err != nil {
+			if err := notices.Insert(ctx, tx, now, *top.SessionID, domain.NoticeIntentWatcher, "", payload); err != nil {
 				return err
 			}
 		}

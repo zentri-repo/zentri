@@ -180,6 +180,10 @@ func TestPartialGrantNamesHolderAndNotifiesBoth(t *testing.T) {
 		res.Denied[0].Holder.UserHandle != "eng" {
 		t.Fatalf("denied = %+v, want y.go held by session a of eng", res.Denied)
 	}
+	// Asking again for the same path folds into the same notices.
+	if _, err := w.Claims.Request(ctx, b.caller.P.Actor(), b.id, []string{"y.go"}); err != nil {
+		t.Fatal(err)
+	}
 
 	for _, tc := range []struct {
 		session uuid.UUID
@@ -189,8 +193,8 @@ func TestPartialGrantNamesHolderAndNotifiesBoth(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(ns) != 1 || ns[0].Kind != domain.NoticeClaimConflict {
-			t.Fatalf("%s notices = %+v, want one claim_conflict", tc.role, ns)
+		if len(ns) != 1 || ns[0].Kind != domain.NoticeClaimConflict || ns[0].Count != 2 {
+			t.Fatalf("%s notices = %+v, want one claim_conflict seen twice", tc.role, ns)
 		}
 		var payload map[string]any
 		if err := json.Unmarshal(ns[0].Payload, &payload); err != nil {
