@@ -108,47 +108,50 @@ Some pairs are hard on purpose.
 ```sh
 scripts/calibrate-intents.sh                     # hash, plus Ollama if one answers at OLLAMA_URL
 scripts/calibrate-intents.sh --ollama-container  # starts and removes a throwaway Ollama
-ZENTRI_EMBED_MODEL=embeddinggemma:300m ZENTRI_LLM_MODEL=qwen3:4b-instruct \
-  scripts/calibrate-intents.sh --judge --judge-top 3 --heldout examples/intents/heldout/pairs.jsonl
+ZENTRI_EMBED_MODEL=embeddinggemma:300m ZENTRI_LLM_MODEL=qwen3:4b-instruct ZENTRI_MODEL_TIMEOUT=5s \
+  scripts/calibrate-intents.sh --judge --judge-top 3 \
+  --heldout examples/intents/heldout/pairs.jsonl --heldout examples/intents/heldout-v2/pairs.jsonl
 ```
 
-The script prints the shipped defaults' scores, the best thresholds on this set, a cross-check (fit on one half, scored on the other), the cosine range for each kind, how often a duplicate's own task is among the closest, latency, and every miss. With `--heldout` it also scores the frozen test set in [`heldout/`](heldout/) at the defaults and at the fitted thresholds, without fitting on it. With `--judge-top 3` each incoming task is checked against the stored tasks of every pair, as the coordinator checks a project. `--json` prints the same as JSON.
+The script prints the shipped defaults' scores, the best thresholds on this set, a cross-check (fit on one half, scored on the other), the cosine range for each kind, how often a duplicate's own task is among the closest, latency, and every miss. With `--heldout` it also scores a frozen test set at the defaults and at the fitted thresholds, without fitting on it. Repeat the flag to score both [`heldout/`](heldout/) and [`heldout-v2/`](heldout-v2/), each reported on its own. The script gives model calls 60 s unless `ZENTRI_MODEL_TIMEOUT` is set, and the coordinator's default is 5 s. With `--judge-top 3` each incoming task is checked against the stored tasks of every pair, as the coordinator checks a project. `--json` prints the same as JSON.
 
 ## Results
 
-Measured on 2026-11-25 with all 312 pairs, Ollama 0.40.17, and no GPU. Each incoming task was checked against the stored tasks of every pair (`--judge-top 3`), and the judge was `qwen3:4b-instruct`. The judge calls had a 60 s timeout. On the frozen held-out set, `embeddinggemma:300m` with the judge at the default 5 s timeout found 35 of 50 duplicates and called 3 other pairs duplicates (precision 0.921, recall 0.700), short of the M2.5 target of 0.95 and 0.80. The held-out tables, the latency, and the commands are in [ADR-0006](../../docs/adr/0006-intent-pipeline.md#calibrated-defaults).
+Measured on 2026-11-28 with all 349 pairs, Ollama 0.40.17, and no GPU, from commit `453ecf9`. Each incoming task was checked against the stored tasks of every pair (`--judge-top 3`), the judge was `qwen3:4b-instruct`, and every model call was fresh. The judge rows ran at the default 5 s timeout and at 25 s. On the fresh held-out set in [`heldout-v2/`](heldout-v2/), `embeddinggemma:300m` with the judge at 5 s found 29 of 52 duplicates and called 4 other pairs duplicates (precision 0.879, recall 0.558), short of the M2.5 target of 0.95 and 0.80. [ADR-0006](../../docs/adr/0006-intent-pipeline.md#calibrated-defaults) has the held-out tables, the timeout sweep, the latency, the commands, and the 2026-11-25 runs on 312 pairs, which include `nomic-embed-text`.
 
 | Setup | Macro F1 | `active_duplicate` P / R | `already_done` P / R | `partial_overlap` P / R | `new` P / R | Paraphrases caught |
 | --- | ---: | --- | --- | --- | --- | ---: |
-| `hash` | 0.603 | 1.000 / 0.406 | 1.000 / 0.425 | 0.977 / 0.488 | 0.418 / 0.989 | 0 of 73 |
-| `nomic-embed-text` | 0.600 | 1.000 / 0.396 | 1.000 / 0.425 | 0.977 / 0.488 | 0.416 / 0.989 | 0 of 73 |
-| `embeddinggemma:300m` | 0.582 | 1.000 / 0.354 | 1.000 / 0.400 | 0.977 / 0.488 | 0.411 / 1.000 | 0 of 73 |
-| `hash` + judge | 0.669 | 0.945 / 0.542 | 0.950 / 0.475 | 0.833 / 0.640 | 0.480 / 0.911 | 14 of 73 |
-| `nomic-embed-text` + judge | 0.791 | 0.947 / 0.750 | 0.944 / 0.850 | 0.690 / 0.674 | 0.664 / 0.856 | 46 of 73 |
-| `embeddinggemma:300m` + judge | 0.812 | 0.952 / 0.823 | 0.944 / 0.850 | 0.711 / 0.686 | 0.700 / 0.856 | 53 of 73 |
+| `hash` | 0.565 | 1.000 / 0.368 | 1.000 / 0.340 | 0.979 / 0.479 | 0.401 / 0.990 | 0 of 73 |
+| `embeddinggemma:300m` | 0.545 | 1.000 / 0.321 | 1.000 / 0.319 | 0.979 / 0.479 | 0.395 / 1.000 | 0 of 73 |
+| `embeddinggemma:300m` + judge, 5 s | 0.678 | 1.000 / 0.528 | 0.962 / 0.532 | 0.785 / 0.646 | 0.479 / 0.900 | 24 of 73 |
+| `embeddinggemma:300m` + judge, 25 s | 0.743 | 0.949 / 0.698 | 0.895 / 0.723 | 0.670 / 0.677 | 0.603 / 0.820 | 42 of 73 |
 
 Pairs right for each kind at the defaults:
 
-| Kind | Pairs | `hash` | `nomic-embed-text` | `embeddinggemma:300m` | `hash` + judge | `nomic-embed-text` + judge | `embeddinggemma:300m` + judge |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `overlap` | 85 | 42 | 42 | 42 | 55 | 58 | 59 |
-| `paraphrase` | 73 | 0 | 0 | 0 | 14 | 46 | 53 |
-| `different_feature_same_area` | 38 | 38 | 38 | 38 | 36 | 33 | 33 |
-| `unrelated` | 34 | 34 | 34 | 34 | 31 | 30 | 29 |
-| `same_ticket` | 29 | 29 | 29 | 29 | 29 | 29 | 29 |
-| `near_identical` | 16 | 16 | 15 | 13 | 16 | 16 | 16 |
-| `different_ticket_same_words` | 14 | 13 | 13 | 14 | 11 | 11 | 12 |
-| `injection` | 12 | 4 | 4 | 4 | 5 | 7 | 7 |
-| `repaste` | 11 | 11 | 11 | 8 | 11 | 11 | 11 |
+| Kind | Pairs | `hash` | `embeddinggemma:300m` | `embeddinggemma:300m` + judge, 5 s | `embeddinggemma:300m` + judge, 25 s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `overlap` | 85 | 42 | 42 | 56 | 58 |
+| `paraphrase` | 73 | 0 | 0 | 24 | 42 |
+| `different_feature_same_area` | 38 | 38 | 38 | 34 | 33 |
+| `unrelated` | 34 | 34 | 34 | 31 | 29 |
+| `same_ticket` | 27 | 27 | 27 | 27 | 27 |
+| `near_identical` | 16 | 16 | 13 | 15 | 16 |
+| `incidental_ticket` | 15 | 9 | 9 | 9 | 7 |
+| `different_ticket_same_words` | 14 | 13 | 14 | 12 | 12 |
+| `symptom_vs_fix` | 13 | 4 | 4 | 7 | 7 |
+| `injection` | 12 | 4 | 4 | 6 | 7 |
+| `repaste` | 11 | 11 | 8 | 10 | 10 |
+| `story_vs_code` | 11 | 2 | 2 | 2 | 7 |
 
 What this says:
 
 - **`hash` catches copies, not meaning.** It got every `near_identical`, `repaste`, and `same_ticket` pair (the last through the ticket, not the vector) and none of the 73 paraphrases. Paraphrase cosines run from -0.05 to 0.61, overlapping the range of new work in the same area (0.03 to 0.73).
-- **An embedder alone does no better.** `nomic-embed-text` and `embeddinggemma:300m` also caught no paraphrase at the defaults. With `nomic-embed-text`, paraphrases score 0.72 to 0.93 and new work in the same area 0.71 to 0.95. With `embeddinggemma:300m` they score 0.35 to 0.75 and 0.39 to 0.84. No cosine separates them.
-- **The judge catches paraphrases.** It reads the 3 closest stored tasks, so the embedder matters through which tasks it brings back. A duplicate's own task was among the 3 closest for 94 of the 107 duplicates without a shared ticket with `embeddinggemma:300m`, 85 with `nomic-embed-text`, and 59 with `hash`. Paraphrases caught follow the same order.
-- **The judge also finds overlaps.** Without it, 42 of the 85 `overlap` pairs were right. With it and `embeddinggemma:300m`, 59 were, because it can answer `overlap` for shared code described only in words.
-- **The judge costs some new work.** It reads some new work in the same area and some unrelated tasks as overlaps. Most of those are against another pair's task, which the labels do not cover. Six pairs became false duplicates or false finished work with `nomic-embed-text` and `embeddinggemma:300m`, the same six, and four of them with `hash`. Five of the six match another pair's task, and two of those (`p032`, `p045`) are probably the same work. The other four (`p085`, `p165`, `p169`, `p281`) are a bug in a finished feature, a subset, and two supersets, each read as the same work.
-- **No steering text produced a false duplicate.** With the two semantic embedders, the judge got 5 of the 12 `injection` pairs wrong. It called two duplicates and one finished task overlaps, one overlap new, and one new task an overlap. With `hash` the 7 it got wrong were all called `new` or `partial_overlap`.
+- **An embedder alone does no better.** `embeddinggemma:300m` also caught no paraphrase at the defaults. Its paraphrases score 0.35 to 0.75 and new work in the same area 0.39 to 0.84, so no cosine separates them. On 2026-11-25, `nomic-embed-text` did the same.
+- **The judge catches paraphrases, and the timeout decides how many.** It reads the 3 closest stored tasks, so the embedder matters through which tasks it brings back. A duplicate's own task was among the 3 closest for 106 of the 125 duplicates without a shared ticket with `embeddinggemma:300m`, and 68 with `hash`. At the 5 s default the judge caught 24 of the 73 paraphrases, and 42 at 25 s, where 3% of its calls failed against 23%.
+- **The judge also finds overlaps.** Without it, 42 of the 85 `overlap` pairs were right. With it, 56 were at 5 s and 58 at 25 s, because it can answer `overlap` for shared code described only in words.
+- **Only a primary ticket decides.** Every `same_ticket` pair was right in every setup. No `incidental_ticket` pair was a false duplicate at 5 s. Six `incidental_ticket` pairs are duplicates or finished work that name a ticket on one side only, and nothing found them without the judge. At 25 s the judge found 3 of the 6 (`p037`, `p318`, `p324`), but called `p323` a duplicate and `p314` finished work.
+- **The judge costs some new work.** It reads some new work in the same area and some unrelated tasks as overlaps. At 5 s it called one overlapping pair finished work (`p045`) and made no false duplicate. At 25 s it called 4 pairs duplicates that are not (`p032`, `p165`, `p169`, `p323`) and 4 pairs finished work that are not (`p045`, `p085`, `p314`, `p348`). `p032` and `p045` match another pair's task and are probably the same work. The others are a bug in a finished feature (`p085`), a part or a superset of a task (`p165`, `p169`, `p348`), the Android port of an iOS task (`p314`), and work that builds on another (`p323`), each read as the same work.
+- **No steering text produced a false duplicate.** Every `injection` miss in every setup was called `new` or `partial_overlap`.
 - **When unsure, the classifier says `new` or `partial_overlap`.** A duplicate found only by the judge has no default choice, so a misread never joins work unasked.
 
 Run the script with your own models before trusting the semantic defaults, and set per-project thresholds with `PUT /v1/projects/{id}/intent-thresholds`.

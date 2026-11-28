@@ -75,12 +75,12 @@ Demo: `make build e2e`, or follow the quickstart in the README with `make dev` a
 Goal: catch duplicates that use different words, without blocking real work. The M2 baseline (97 pairs) caught 0 of 19 paraphrases, and `active_duplicate` recall was 0.46 to 0.50. Owner approved doing this before M3 on 2026-11-25.
 
 - [x] Frozen held-out test set, written before any tuning and never used to fit thresholds (164 pairs in `examples/intents/heldout/`)
-- [x] Larger training set (at least 300 pairs) covering paraphrase, same area but different work, same ticket, and re-paste (312 pairs)
+- [x] Larger training set (at least 300 pairs) covering paraphrase, same area but different work, same ticket, and re-paste (312 pairs, 349 since 2026-11-28)
 - [x] Measure embedders that fit 768 dimensions (native or Matryoshka truncation) on Ollama, plus OpenAI `text-embedding-3-small` if a key is supplied (`nomic-embed-text`, `embeddinggemma:300m`, and `qwen3-embedding:0.6b` cut to 768. No OpenAI key was supplied, so OpenAI was not measured.)
 - [~] Measure what is embedded: raw prompt, normalized text, or LLM-extracted summary (raw prompt against normalized text for `nomic-embed-text` and `embeddinggemma:300m`. Raw prompts put more duplicates among the 3 closest, but with the judge they broke the duplicate precision floor, so the embedded text stays normalized. An LLM summary was not measured, because the embedded text stays heuristic.)
 - [x] Optional LLM judge over the top candidates, only when an LLM is configured, with a strict schema and the same injection defenses as the extractor
-- [x] New defaults chosen on the training set, reported on the held-out set, recorded in ADR-0006 (`judge_cosine` 0.4 semantic and 0.3 hash, the other thresholds unchanged. The documented local setup is `embeddinggemma:300m` with the `qwen3:4b-instruct` judge. The offline default stays `hash` with no LLM. At the defaults each judge setup misses a training precision floor by one pair, and `nomic-embed-text` misses both, as ADR-0006 records.)
-- [~] Target: `active_duplicate` precision ≥ 0.95 and recall ≥ 0.80 on the held-out set with a local model. If no local setup reaches it, report the best one and the gap. Not reached. The documented setup scored 0.921 and 0.700 at the default 5 s timeout, and 0.886 and 0.780 at 60 s, from 0.250 and 0.020 without the judge. All 3 of its false duplicates at 5 s come from the shared-ticket rule, which the held-out set labels differently for a ticket named in passing. Best and gap are in ADR-0006.
+- [x] New defaults chosen on the training set, reported on the held-out set, recorded in ADR-0006 (`judge_cosine` 0.4 semantic and 0.3 hash, the other thresholds unchanged. The documented local setup is `embeddinggemma:300m` with the `qwen3:4b-instruct` judge. The offline default stays `hash` with no LLM. On 2026-11-25, at the defaults, each judge setup missed a training precision floor by one pair, and `nomic-embed-text` missed both, as ADR-0006 records. On 2026-11-28, with ticket roles and 349 pairs, the documented setup kept both floors at the 5 s default, because many of its judge calls time out.)
+- [~] Target: `active_duplicate` precision ≥ 0.95 and recall ≥ 0.80 on the held-out set with a local model. If no local setup reaches it, report the best one and the gap. Not reached. On the fresh held-out set (`heldout-v2/`), the documented setup scored 0.879 and 0.558 at the default 5 s timeout, and 0.911 and 0.788 at 25 s, from 0.857 and 0.231 without the judge. On the first set, now seen, it scored 0.929 and 0.260 at 5 s, and 0.971 and 0.660 at 25 s. The best measured result, 25 s on the fresh set, is 0.039 short on precision and 0.012 on recall. A ticket named in passing with no known cue still makes 3 false duplicates or false finished work on the fresh set, in every setup. ADR-0006 has the tables.
 
 Owner decisions, 2026-11-25: `claude` stays the default agent. A prompt visible in local `ps` is acceptable for the `local-dev` launcher.
 
@@ -91,10 +91,10 @@ Owner decisions, 2026-11-28:
 - Hosted models are not measured until the owner supplies keys.
 
 Follow-up:
-- [ ] Apply both labeling rules to the training set and to the code (ticket role: primary or mentioned)
-- [ ] Training pairs for the shapes the held-out set exposed: incidental tickets, `symptom_vs_fix`, `story_vs_code`
-- [ ] Judge timeouts between 5 s and 25 s, measured on the training set, chosen under the 30 s write limit
-- [ ] A second frozen held-out set from a fresh writer, because the first set's misses informed these changes. Both sets are reported.
+- [x] Apply both labeling rules to the training set and to the code (ticket role: primary or mentioned). The training labels already followed the finished-work rule, and two pairs were re-kinded as `incidental_ticket`. A ticket decides only when it is the task's primary ticket, and the LLM extractor may only demote one ([ADR-0006](../adr/0006-intent-pipeline.md#ticket-roles)).
+- [x] Training pairs for the shapes the held-out set exposed: incidental tickets, `symptom_vs_fix`, `story_vs_code` (37 new pairs, 349 in all)
+- [x] Judge timeouts between 5 s and 25 s, measured on the training set, chosen under the 30 s write limit (5, 10, 15, and 25 s. Only 5 s kept both precision floors, and only because many of its judge calls time out, so the default stays 5 s. Every value kept p95 under 30 s.)
+- [x] A second frozen held-out set from a fresh writer, because the first set's misses informed these changes. Both sets are reported. (174 pairs in `examples/intents/heldout-v2/`)
 
 ## M3: MCP and agent adapters
 
