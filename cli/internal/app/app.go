@@ -95,6 +95,7 @@ func NewRoot(name string, d Deps) *cobra.Command {
 		newAttachCmd(d),
 		newStatusCmd(d),
 		newDoneCmd(d),
+		newMCPCmd(d),
 	)
 	return root
 }

@@ -272,6 +272,8 @@ type harness struct {
 	repo   string
 	tty    bool
 	stdin  string
+	in     io.Reader // when set, replaces stdin
+	tap    io.Writer // when set, also sees stdout as it is written
 	now    time.Time
 }
 
@@ -318,9 +320,17 @@ func (h *harness) store() local.Store {
 func (h *harness) run(args ...string) (stdout, stderr string, err error) {
 	h.t.Helper()
 	var out, errOut bytes.Buffer
+	var in io.Reader = strings.NewReader(h.stdin)
+	if h.in != nil {
+		in = h.in
+	}
+	var outW io.Writer = &out
+	if h.tap != nil {
+		outW = io.MultiWriter(&out, h.tap)
+	}
 	d := Deps{
-		Stdin:             strings.NewReader(h.stdin),
-		Stdout:            &out,
+		Stdin:             in,
+		Stdout:            outW,
 		Stderr:            &errOut,
 		IsTTY:             func() bool { return h.tty },
 		Getenv:            func(k string) string { return h.env[k] },
