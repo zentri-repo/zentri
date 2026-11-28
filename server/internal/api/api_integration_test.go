@@ -144,6 +144,7 @@ func TestAuthorizationEveryRoute(t *testing.T) {
 		"setIntentThresholds":    "1 1 0 0 0 0 0 0 0 0 0",
 		"listUserNotices":        "1 1 1 1 1 1 0 0 0 0 1",
 		"ackUserNotices":         "1 1 1 1 1 1 0 0 0 0 1",
+		"mcpConnect":             "0 0 0 0 0 0 1 1 1 0 0",
 	}
 
 	seen := map[string]bool{}

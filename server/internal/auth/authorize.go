@@ -53,6 +53,8 @@ const (
 	IntentThresholdsUpdate Action = "intent_thresholds.update"
 	UserNoticesList        Action = "user_notices.list"
 	UserNoticesAck         Action = "user_notices.ack"
+
+	MCPConnect Action = "mcp.connect"
 )
 
 // Resource is what an action touches. Zero IDs mean "not applicable".
@@ -132,6 +134,11 @@ var rules = map[Action][]rule{
 	IntentThresholdsUpdate: {role(domain.RoleLead)},
 	UserNoticesList:        {human},
 	UserNoticesAck:         {human},
+
+	// The MCP endpoint serves session tokens only. Its resource is always
+	// the caller's own session, and each tool then authorizes its own
+	// actions (ADR-0007).
+	MCPConnect: {ownSession("")},
 }
 
 // Actions lists every action in the table, for tests and route checks.

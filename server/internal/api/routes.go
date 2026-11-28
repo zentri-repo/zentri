@@ -67,6 +67,10 @@ var routes = []Route{
 	{Method: "PUT", Pattern: "/v1/projects/{project_id}/intent-thresholds", OperationID: "setIntentThresholds", Action: auth.IntentThresholdsUpdate, h: setIntentThresholds},
 	{Method: "GET", Pattern: "/v1/me/notices", OperationID: "listUserNotices", Action: auth.UserNoticesList, h: listUserNotices},
 	{Method: "POST", Pattern: "/v1/me/notices/ack", OperationID: "ackUserNotices", Action: auth.UserNoticesAck, h: ackUserNotices},
+
+	// The MCP SDK reads the body and writes the answer, so the route is raw
+	// and serveMCP runs the token checks itself.
+	{Method: "POST", Pattern: "/mcp", OperationID: "mcpConnect", Action: auth.MCPConnect, raw: (*Server).serveMCP},
 }
 
 // Routes returns a copy of the route table, for tests and docs.

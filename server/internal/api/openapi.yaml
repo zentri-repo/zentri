@@ -25,6 +25,8 @@ tags:
   - name: claims
   - name: notices
   - name: intents
+  - name: mcp
+    description: The coordinator's tools over MCP (ADR-0007).
 paths:
   /healthz:
     get:
@@ -969,6 +971,40 @@ paths:
         "400": { $ref: "#/components/responses/Invalid" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /mcp:
+    post:
+      operationId: mcpConnect
+      tags: [mcp]
+      summary: Call the coordinator's tools over MCP (the session's own token)
+      description: |
+        Streamable HTTP in stateless mode, with JSON responses and no SSE
+        stream (ADR-0007). Only a session token may connect, and each tool
+        acts as that token's session. A tool result ends with the notice
+        digest as a second text block when the session has news. GET and
+        DELETE return 405. A cross-site browser request gets 403.
+      requestBody:
+        required: true
+        description: One JSON-RPC 2.0 message, per the MCP specification.
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: The JSON-RPC response.
+          content:
+            application/json:
+              schema: { type: object }
+        "202":
+          description: A notification or response was accepted. There is no body.
+        "400":
+          description: The message is not valid MCP, or the Accept header is missing.
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413":
+          description: The body is over 1 MiB.
+        "415":
+          description: The body is not application/json.
         "429": { $ref: "#/components/responses/TooMany" }
 components:
   securitySchemes:

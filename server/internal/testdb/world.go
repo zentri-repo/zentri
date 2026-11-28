@@ -236,6 +236,15 @@ func (r Response) ErrorCode() string {
 	return e.Error.Code
 }
 
+// Server serves the world's API over a real loopback listener, for clients
+// that need a URL. It closes when the test ends.
+func (w *World) Server(t testing.TB) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(w.api)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
 // Do sends one request to the API. body is marshaled to JSON unless it is
 // nil or a string.
 func (w *World) Do(t testing.TB, method, path, token string, body any) Response {

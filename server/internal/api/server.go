@@ -27,6 +27,7 @@ import (
 	"zentri.dev/zentri/server/internal/clock"
 	"zentri.dev/zentri/server/internal/domain"
 	"zentri.dev/zentri/server/internal/intents"
+	"zentri.dev/zentri/server/internal/mcp"
 	"zentri.dev/zentri/server/internal/notices"
 	"zentri.dev/zentri/server/internal/projects"
 	"zentri.dev/zentri/server/internal/ratelimit"
@@ -68,6 +69,9 @@ type Deps struct {
 type Server struct {
 	d       Deps
 	handler http.Handler
+	mcp     *mcp.Handler
+	// mcpOrigin refuses cross-site browser requests to /mcp (ADR-0007).
+	mcpOrigin *http.CrossOriginProtection
 
 	sessionLimit, userLimit, anonLimit *ratelimit.Keyed
 }
@@ -90,6 +94,9 @@ func newServer(d Deps, table []Route) *Server {
 		sessionLimit: ratelimit.New(ratelimit.SessionToken, d.Clock),
 		userLimit:    ratelimit.New(ratelimit.UserToken, d.Clock),
 		anonLimit:    ratelimit.New(ratelimit.Anonymous, d.Clock),
+		mcp: mcp.NewHandler(mcp.Deps{Sessions: d.Sessions, Claims: d.Claims, Notices: d.Notices, Intents: d.Intents,
+			Log: d.Log, MaxBodyBytes: MaxBodyBytes}),
+		mcpOrigin: http.NewCrossOriginProtection(),
 	}
 	mux := http.NewServeMux()
 	for _, rt := range table {
@@ -109,6 +116,14 @@ type reqInfo struct {
 }
 
 type infoKey struct{}
+
+// requestInfo is the request's reqInfo, or a throwaway one outside observe.
+func requestInfo(r *http.Request) *reqInfo {
+	if info, _ := r.Context().Value(infoKey{}).(*reqInfo); info != nil {
+		return info
+	}
+	return &reqInfo{}
+}
 
 type statusWriter struct {
 	http.ResponseWriter
@@ -184,10 +199,7 @@ func (c *call) orgResource() auth.Resource { return auth.Resource{OrgID: c.p.Org
 
 func (s *Server) route(rt Route) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		info, _ := r.Context().Value(infoKey{}).(*reqInfo)
-		if info == nil {
-			info = &reqInfo{}
-		}
+		info := requestInfo(r)
 		info.route = rt.Pattern
 		trace.SpanFromContext(r.Context()).SetName(rt.Method + " " + rt.Pattern)
 

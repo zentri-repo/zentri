@@ -92,6 +92,7 @@ var expected = map[Action]string{
 	IntentThresholdsUpdate:  "FFF.........",
 	UserNoticesList:         "FFFFFFF.....",
 	UserNoticesAck:          "FFFFFFF.....",
+	MCPConnect:              ".......F....",
 }
 
 func grantLetter(g Grant) byte {
