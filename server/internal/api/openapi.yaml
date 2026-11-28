@@ -454,10 +454,11 @@ paths:
       summary: Claim paths for writing (the session's own token)
       description: |
         Each path is granted or denied on its own. A denied path names the
-        session that holds it, and both sessions get a claim_conflict notice.
-        Claims expire after 30 minutes unless a heartbeat extends them. A
-        session holds at most 500 claims and makes at most 60 claim requests a
-        minute.
+        session that holds it, and both sessions get a claim_conflict notice,
+        or an unclaimed_edit notice when already_edited is true. Repeats of
+        the same denial fold into one notice. Claims expire after 30 minutes
+        unless a heartbeat extends them. A session holds at most 500 claims
+        and makes at most 60 claim requests a minute.
       parameters:
         - $ref: "#/components/parameters/SessionID"
       requestBody:
@@ -474,6 +475,10 @@ paths:
                   minItems: 1
                   maxItems: 500
                   items: { type: string, maxLength: 1024, description: "Repository-relative path." }
+                already_edited:
+                  type: boolean
+                  default: false
+                  description: The caller edited the paths before it asked, as an edit hook reports after the fact.
       responses:
         "200":
           description: Granted and denied paths.
@@ -1088,12 +1093,25 @@ components:
         user_id: { type: string, format: uuid }
         user_handle: { type: string }
         intent_id: { type: string, format: uuid }
+        intent_summary:
+          type: string
+          maxLength: 480
+          description: What the holder works on, at most 160 characters on one line. Absent when it has no intent.
         acquired_at: { type: string, format: date-time }
         expires_at: { type: string, format: date-time }
+    Digest:
+      type: string
+      description: |
+        Up to three of the session's most urgent undelivered notices, one
+        line each, after a "Zentri notices:" header. A last line says how many
+        more wait. Showing a notice here marks it delivered but not acked.
+        Absent when nothing is undelivered or the caller is not the session's
+        own token.
     ClaimResult:
       type: object
       required: [granted, denied]
       properties:
+        digest: { $ref: "#/components/schemas/Digest" }
         granted:
           type: array
           items: { $ref: "#/components/schemas/Claim" }

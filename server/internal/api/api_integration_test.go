@@ -286,6 +286,7 @@ func TestOtherOrgsSeeNothing(t *testing.T) {
 
 func TestClaimConflictOverHTTP(t *testing.T) {
 	c := newCast(t)
+	var digest string
 	claim := func(tok testdb.Caller, sess uuid.UUID, paths ...string) (granted, denied []map[string]any) {
 		t.Helper()
 		res := c.w.Do(t, "POST", fmt.Sprintf("/v1/sessions/%s/claims", sess), tok.Token, map[string]any{"paths": paths})
@@ -295,12 +296,20 @@ func TestClaimConflictOverHTTP(t *testing.T) {
 		var out struct {
 			Granted []map[string]any `json:"granted"`
 			Denied  []map[string]any `json:"denied"`
+			Digest  *string          `json:"digest"`
 		}
 		res.JSON(t, &out)
+		digest = ""
+		if out.Digest != nil {
+			if *out.Digest == "" {
+				t.Fatalf("claim response sent an empty digest: %s", res.Body)
+			}
+			digest = *out.Digest
+		}
 		return out.Granted, out.Denied
 	}
-	if g, _ := claim(c.own, c.session, "cmd/main.go", "README.md"); len(g) != 2 {
-		t.Fatalf("first claim granted %v", g)
+	if g, _ := claim(c.own, c.session, "cmd/main.go", "README.md"); len(g) != 2 || digest != "" {
+		t.Fatalf("first claim granted %v, digest %q", g, digest)
 	}
 	g, d := claim(c.peer, c.peerSess, "README.md", "go.mod")
 	if len(g) != 1 || len(d) != 1 || d[0]["path"] != "README.md" {
@@ -309,6 +318,13 @@ func TestClaimConflictOverHTTP(t *testing.T) {
 	holder, _ := d[0]["holder"].(map[string]any)
 	if holder["session_id"] != c.session.String() || holder["user_handle"] != "owner" {
 		t.Fatalf("holder = %v", holder)
+	}
+	if _, ok := holder["intent_summary"]; ok {
+		t.Fatalf("holder without an intent shows intent_summary: %v", holder)
+	}
+	// The denial reaches the requester in the same response.
+	if want := "Zentri notices:\n- README.md is held by @owner's session. Do not write it another way."; digest != want {
+		t.Fatalf("digest = %q, want %q", digest, want)
 	}
 
 	res := c.w.Do(t, "GET", "/v1/sessions/"+c.session.String()+"/notices?unacked=true", c.own.Token, nil)

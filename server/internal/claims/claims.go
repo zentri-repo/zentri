@@ -29,6 +29,7 @@ import (
 	"zentri.dev/zentri/server/internal/clock"
 	"zentri.dev/zentri/server/internal/domain"
 	"zentri.dev/zentri/server/internal/notices"
+	"zentri.dev/zentri/server/internal/oneline"
 	"zentri.dev/zentri/server/internal/ratelimit"
 	"zentri.dev/zentri/server/internal/store"
 	"zentri.dev/zentri/server/internal/telemetry"
@@ -63,9 +64,15 @@ type Holder struct {
 	UserID     uuid.UUID  `json:"user_id"`
 	UserHandle string     `json:"user_handle"`
 	IntentID   *uuid.UUID `json:"intent_id,omitempty"`
-	AcquiredAt time.Time  `json:"acquired_at"`
-	ExpiresAt  time.Time  `json:"expires_at"`
+	// IntentSummary says what the holder is working on: its intent's summary,
+	// else the intent's normalized text, cut to one line.
+	IntentSummary string    `json:"intent_summary,omitempty"`
+	AcquiredAt    time.Time `json:"acquired_at"`
+	ExpiresAt     time.Time `json:"expires_at"`
 }
+
+// MaxIntentSummary bounds Holder.IntentSummary, in runes.
+const MaxIntentSummary = 160
 
 // Denial is a path the caller did not get.
 type Denial struct {
@@ -78,6 +85,14 @@ type Denial struct {
 type Result struct {
 	Granted []Claim  `json:"granted"`
 	Denied  []Denial `json:"denied"`
+}
+
+// Options change how a claim request treats denials.
+type Options struct {
+	// AlreadyEdited says the caller edited the paths before it asked, as an
+	// edit hook reports after the fact. A denial then tells both sessions
+	// with an unclaimed_edit notice instead of a claim_conflict notice.
+	AlreadyEdited bool
 }
 
 // Service grants and releases claims.
@@ -151,7 +166,7 @@ type expiredClaim struct {
 
 // Request claims paths for a session. Granted claims expire after the TTL
 // unless a heartbeat renews them.
-func (s *Service) Request(ctx context.Context, actor audit.Actor, sessionID uuid.UUID, raw []string) (Result, error) {
+func (s *Service) Request(ctx context.Context, actor audit.Actor, sessionID uuid.UUID, raw []string, opts Options) (Result, error) {
 	if ok, _ := s.limiter.Allow(sessionID.String()); !ok {
 		s.metrics.RateLimited("claims")
 		return Result{}, apperr.TooMany("claim_rate_limited", "at most 60 claim requests a minute per session")
@@ -202,11 +217,15 @@ func (s *Service) Request(ctx context.Context, actor audit.Actor, sessionID uuid
 		}
 		renewed, expired = len(renewedPaths), len(expiredList)
 
-		if err := writeConflictNotices(ctx, tx, now, si, res.Denied); err != nil {
+		if err := writeConflictNotices(ctx, tx, now, si, res.Denied, opts.AlreadyEdited); err != nil {
 			return err
 		}
 		var l audit.Log
-		l.Add(requestEntry(now, actor, si, res, renewedPaths, expiredList))
+		entry := requestEntry(now, actor, si, res, renewedPaths, expiredList)
+		if opts.AlreadyEdited {
+			entry.Detail["already_edited"] = true
+		}
+		l.Add(entry)
 		return l.Flush(ctx, tx)
 	})
 	if err != nil {
@@ -280,14 +299,20 @@ func claimOne(ctx context.Context, tx pgx.Tx, si sessionInfo, path string, now, 
 
 		var h Holder
 		var claimID uuid.UUID
+		var summary *string
 		err = tx.QueryRow(ctx, `
-			SELECT c.id, c.session_id, c.acquired_at, c.expires_at, s.user_id, u.handle, s.intent_id
+			SELECT c.id, c.session_id, c.acquired_at, c.expires_at, s.user_id, u.handle, s.intent_id,
+			       COALESCE(i.summary, i.normalized_text)
 			FROM file_claims c
 			JOIN sessions s ON s.id = c.session_id
 			JOIN users u ON u.id = s.user_id
+			LEFT JOIN intents i ON i.id = s.intent_id
 			WHERE c.project_id = $1 AND c.path = $2 AND c.released_at IS NULL
 			FOR UPDATE OF c`, si.projectID, path).Scan(
-			&claimID, &h.SessionID, &h.AcquiredAt, &h.ExpiresAt, &h.UserID, &h.UserHandle, &h.IntentID)
+			&claimID, &h.SessionID, &h.AcquiredAt, &h.ExpiresAt, &h.UserID, &h.UserHandle, &h.IntentID, &summary)
+		if summary != nil {
+			h.IntentSummary = oneline.Truncate(oneline.Clean(*summary), MaxIntentSummary)
+		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue // The holder released it after our insert. Try again.
 		}
@@ -314,8 +339,9 @@ func claimOne(ctx context.Context, tx pgx.Tx, si sessionInfo, path string, now, 
 }
 
 // writeConflictNotices tells both sides of every denial, one notice per
-// pair of sessions.
-func writeConflictNotices(ctx context.Context, tx pgx.Tx, now time.Time, si sessionInfo, denied []Denial) error {
+// pair of sessions. A denial of a path the requester already edited is an
+// unclaimed edit, which both sessions need to hear about first.
+func writeConflictNotices(ctx context.Context, tx pgx.Tx, now time.Time, si sessionInfo, denied []Denial, edited bool) error {
 	type group struct {
 		holder Holder
 		paths  []string
@@ -331,20 +357,24 @@ func writeConflictNotices(ctx context.Context, tx pgx.Tx, now time.Time, si sess
 		}
 		g.paths = append(g.paths, d.Path)
 	}
+	kind, role, asked := domain.NoticeClaimConflict, "requester", "asked for"
+	if edited {
+		kind, role, asked = domain.NoticeUnclaimedEdit, "editor", "edited"
+	}
 	requester := map[string]any{"session_id": si.id, "user_id": si.userID, "user_handle": si.handle, "intent_id": si.intentID}
 	for _, sid := range order {
 		g := groups[sid]
 		holder := map[string]any{"session_id": g.holder.SessionID, "user_id": g.holder.UserID,
 			"user_handle": g.holder.UserHandle, "intent_id": g.holder.IntentID}
-		if err := notices.Insert(ctx, tx, now, si.id, domain.NoticeClaimConflict, notices.DedupKey("requester", sid, g.paths), map[string]any{
-			"role": "requester", "paths": g.paths, "holder": holder,
+		if err := notices.Insert(ctx, tx, now, si.id, kind, notices.DedupKey(role, sid, g.paths), map[string]any{
+			"role": role, "paths": g.paths, "holder": holder,
 			"message": fmt.Sprintf("%d path(s) are held by %s's session", len(g.paths), g.holder.UserHandle),
 		}); err != nil {
 			return err
 		}
-		if err := notices.Insert(ctx, tx, now, sid, domain.NoticeClaimConflict, notices.DedupKey("holder", si.id, g.paths), map[string]any{
-			"role": "holder", "paths": g.paths, "requester": requester,
-			"message": fmt.Sprintf("%s's session asked for %d path(s) you hold", si.handle, len(g.paths)),
+		if err := notices.Insert(ctx, tx, now, sid, kind, notices.DedupKey("holder", si.id, g.paths), map[string]any{
+			"role": "holder", "paths": g.paths, role: requester,
+			"message": fmt.Sprintf("%s's session %s %d path(s) you hold", si.handle, asked, len(g.paths)),
 		}); err != nil {
 			return err
 		}

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"zentri.dev/zentri/server/internal/audit"
 	"zentri.dev/zentri/server/internal/claims"
 	"zentri.dev/zentri/server/internal/domain"
+	"zentri.dev/zentri/server/internal/intents"
 	"zentri.dev/zentri/server/internal/testdb"
 )
 
@@ -49,7 +51,7 @@ func race(t *testing.T, w *testdb.World, rs []racer, pathsFor func(i int) []stri
 	for i, r := range rs {
 		wg.Go(func() {
 			<-gate
-			results[i], errs[i] = w.Claims.Request(ctx, r.caller.P.Actor(), r.id, pathsFor(i))
+			results[i], errs[i] = w.Claims.Request(ctx, r.caller.P.Actor(), r.id, pathsFor(i), claims.Options{})
 		})
 	}
 	close(gate)
@@ -166,10 +168,10 @@ func TestPartialGrantNamesHolderAndNotifiesBoth(t *testing.T) {
 	a, b := rs[0], rs[1]
 	ctx := testdb.Ctx(t)
 
-	if _, err := w.Claims.Request(ctx, a.caller.P.Actor(), a.id, []string{"x.go", "y.go"}); err != nil {
+	if _, err := w.Claims.Request(ctx, a.caller.P.Actor(), a.id, []string{"x.go", "y.go"}, claims.Options{}); err != nil {
 		t.Fatal(err)
 	}
-	res, err := w.Claims.Request(ctx, b.caller.P.Actor(), b.id, []string{"./z.go", "y.go"})
+	res, err := w.Claims.Request(ctx, b.caller.P.Actor(), b.id, []string{"./z.go", "y.go"}, claims.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,11 +179,11 @@ func TestPartialGrantNamesHolderAndNotifiesBoth(t *testing.T) {
 		t.Fatalf("granted = %+v, want z.go", res.Granted)
 	}
 	if len(res.Denied) != 1 || res.Denied[0].Path != "y.go" || res.Denied[0].Holder.SessionID != a.id ||
-		res.Denied[0].Holder.UserHandle != "eng" {
-		t.Fatalf("denied = %+v, want y.go held by session a of eng", res.Denied)
+		res.Denied[0].Holder.UserHandle != "eng" || res.Denied[0].Holder.IntentSummary != "" {
+		t.Fatalf("denied = %+v, want y.go held by session a of eng, with no intent", res.Denied)
 	}
 	// Asking again for the same path folds into the same notices.
-	if _, err := w.Claims.Request(ctx, b.caller.P.Actor(), b.id, []string{"y.go"}); err != nil {
+	if _, err := w.Claims.Request(ctx, b.caller.P.Actor(), b.id, []string{"y.go"}, claims.Options{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -209,9 +211,77 @@ func TestPartialGrantNamesHolderAndNotifiesBoth(t *testing.T) {
 	if err != nil || len(released) != 1 {
 		t.Fatalf("release = %v, %v", released, err)
 	}
-	res, err = w.Claims.Request(ctx, b.caller.P.Actor(), b.id, []string{"y.go"})
+	res, err = w.Claims.Request(ctx, b.caller.P.Actor(), b.id, []string{"y.go"}, claims.Options{})
 	if err != nil || len(res.Granted) != 1 {
 		t.Fatalf("after release: %+v, %v", res, err)
+	}
+	verifyChain(t, w)
+}
+
+// A hook that reports an edit after the fact makes the denial an unclaimed
+// edit, which both sessions hear about ahead of a plain conflict.
+func TestUnclaimedEditNotifiesBoth(t *testing.T) {
+	w := testdb.NewWorld(t)
+	ctx := testdb.Ctx(t)
+	alice := w.User(t, "alice", domain.RoleEngineer)
+	bob := w.User(t, "bob", domain.RoleEngineer)
+	proj := w.Project(t, "core")
+	reg, err := w.Intents.Register(ctx, alice.P, proj, intents.RegisterInput{
+		Input: intents.Input{Prompt: "retry failed billing webhooks with backoff"}})
+	if err != nil || reg.Session == nil {
+		t.Fatalf("register = %+v, %v, want a session", reg, err)
+	}
+	a, aTok := reg.Session.ID, w.Caller(t, reg.Token)
+	bs, bTok := w.Session(t, bob, proj.ID)
+	b := bs.ID
+
+	if _, err := w.Claims.Request(ctx, aTok.P.Actor(), a, []string{"pay.go"}, claims.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		res, err := w.Claims.Request(ctx, bTok.P.Actor(), b, []string{"pay.go"}, claims.Options{AlreadyEdited: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Denied) != 1 || res.Denied[0].Holder.SessionID != a {
+			t.Fatalf("denied = %+v, want pay.go held by a", res.Denied)
+		}
+		if got := res.Denied[0].Holder.IntentSummary; !strings.Contains(got, "billing webhooks") {
+			t.Fatalf("holder intent_summary = %q, want the holder's task", got)
+		}
+	}
+
+	for _, tc := range []struct {
+		session      uuid.UUID
+		role, other  string
+		otherSession uuid.UUID
+		digest       string
+	}{
+		{b, "editor", "holder", a, "- You edited pay.go, which @alice's session holds."},
+		{a, "holder", "editor", b, "- @bob's session edited pay.go, which you hold, without a claim."},
+	} {
+		ns, err := w.Notices.List(ctx, tc.session, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(ns) != 1 || ns[0].Kind != domain.NoticeUnclaimedEdit || ns[0].Count != 2 {
+			t.Fatalf("%s notices = %+v, want one unclaimed_edit seen twice", tc.role, ns)
+		}
+		var payload map[string]any
+		if err := json.Unmarshal(ns[0].Payload, &payload); err != nil {
+			t.Fatal(err)
+		}
+		other, _ := payload[tc.other].(map[string]any)
+		if payload["role"] != tc.role || other["session_id"] != tc.otherSession.String() {
+			t.Errorf("%s payload = %s", tc.role, ns[0].Payload)
+		}
+		d, err := w.Notices.Digest(ctx, tc.session)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(d, tc.digest) || !strings.HasSuffix(d, "(x2)") {
+			t.Errorf("%s digest = %q, want %q and a count of 2", tc.role, d, tc.digest)
+		}
 	}
 	verifyChain(t, w)
 }
@@ -223,7 +293,7 @@ func TestClaimTTLExpiry(t *testing.T) {
 	ctx := testdb.Ctx(t)
 	claim := func(r racer, path string) claims.Result {
 		t.Helper()
-		res, err := w.Claims.Request(ctx, r.caller.P.Actor(), r.id, []string{path})
+		res, err := w.Claims.Request(ctx, r.caller.P.Actor(), r.id, []string{path}, claims.Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -300,22 +370,22 @@ func TestClaimQuotaPerSession(t *testing.T) {
 		for i := range many {
 			many[i] = fmt.Sprintf("gen/f%03d.go", i)
 		}
-		res, err := w.Claims.Request(ctx, r.caller.P.Actor(), r.id, many)
+		res, err := w.Claims.Request(ctx, r.caller.P.Actor(), r.id, many, claims.Options{})
 		if err != nil || len(res.Granted) != len(many) {
 			t.Fatalf("500 paths: granted %d, err %v", len(res.Granted), err)
 		}
-		_, err = w.Claims.Request(ctx, r.caller.P.Actor(), r.id, []string{"one-more.go"})
+		_, err = w.Claims.Request(ctx, r.caller.P.Actor(), r.id, []string{"one-more.go"}, claims.Options{})
 		if ae, ok := apperr.As(err); !ok || ae.Code != "claim_quota_exceeded" || ae.Status != 429 {
 			t.Fatalf("501st claim: err = %v, want claim_quota_exceeded (429)", err)
 		}
 		// Renewing a held path does not count against the quota.
-		if _, err := w.Claims.Request(ctx, r.caller.P.Actor(), r.id, many[:1]); err != nil {
+		if _, err := w.Claims.Request(ctx, r.caller.P.Actor(), r.id, many[:1], claims.Options{}); err != nil {
 			t.Fatalf("renewing a held path: %v", err)
 		}
 		if _, err := w.Claims.Release(ctx, r.caller.P.Actor(), r.id, many[:1], false); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := w.Claims.Request(ctx, r.caller.P.Actor(), r.id, []string{"one-more.go"}); err != nil {
+		if _, err := w.Claims.Request(ctx, r.caller.P.Actor(), r.id, []string{"one-more.go"}, claims.Options{}); err != nil {
 			t.Fatalf("after a release: %v", err)
 		}
 	})
@@ -323,16 +393,16 @@ func TestClaimQuotaPerSession(t *testing.T) {
 	t.Run("at most 60 requests a minute", func(t *testing.T) {
 		r := rs[1]
 		for i := range 60 {
-			if _, err := w.Claims.Request(ctx, r.caller.P.Actor(), r.id, []string{fmt.Sprintf("r/%d.go", i)}); err != nil {
+			if _, err := w.Claims.Request(ctx, r.caller.P.Actor(), r.id, []string{fmt.Sprintf("r/%d.go", i)}, claims.Options{}); err != nil {
 				t.Fatalf("request %d: %v", i+1, err)
 			}
 		}
-		_, err := w.Claims.Request(ctx, r.caller.P.Actor(), r.id, []string{"r/late.go"})
+		_, err := w.Claims.Request(ctx, r.caller.P.Actor(), r.id, []string{"r/late.go"}, claims.Options{})
 		if ae, ok := apperr.As(err); !ok || ae.Code != "claim_rate_limited" {
 			t.Fatalf("61st request: err = %v, want claim_rate_limited", err)
 		}
 		w.Clock.Advance(time.Second)
-		if _, err := w.Claims.Request(ctx, r.caller.P.Actor(), r.id, []string{"r/late.go"}); err != nil {
+		if _, err := w.Claims.Request(ctx, r.caller.P.Actor(), r.id, []string{"r/late.go"}, claims.Options{}); err != nil {
 			t.Fatalf("a second later: %v", err)
 		}
 	})

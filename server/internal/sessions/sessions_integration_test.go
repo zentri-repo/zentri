@@ -13,6 +13,7 @@ import (
 
 	"zentri.dev/zentri/server/internal/apperr"
 	"zentri.dev/zentri/server/internal/audit"
+	"zentri.dev/zentri/server/internal/claims"
 	"zentri.dev/zentri/server/internal/domain"
 	"zentri.dev/zentri/server/internal/sessions"
 	"zentri.dev/zentri/server/internal/testdb"
@@ -77,7 +78,7 @@ func TestSweeperAbandonsSilentSessions(t *testing.T) {
 		id  uuid.UUID
 		tok testdb.Caller
 	}{{quiet.ID, quietTok}, {alive.ID, aliveTok}} {
-		if _, err := w.Claims.Request(ctx, s.tok.P.Actor(), s.id, []string{"shared/" + s.id.String()}); err != nil {
+		if _, err := w.Claims.Request(ctx, s.tok.P.Actor(), s.id, []string{"shared/" + s.id.String()}, claims.Options{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -138,7 +139,7 @@ func TestStateMachine(t *testing.T) {
 		if _, err := w.Sessions.Transition(ctx, actor, s.ID, domain.SessionRunning); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := w.Claims.Request(ctx, actor, s.ID, []string{"a.go", "b.go"}); err != nil {
+		if _, err := w.Claims.Request(ctx, actor, s.ID, []string{"a.go", "b.go"}, claims.Options{}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := w.Sessions.Transition(ctx, actor, s.ID, domain.SessionWaitingHuman); err != nil {
@@ -161,7 +162,7 @@ func TestStateMachine(t *testing.T) {
 	for _, end := range []domain.SessionStatus{domain.SessionDone, domain.SessionFailed, domain.SessionAbandoned} {
 		t.Run("ending as "+string(end)+" releases claims and revokes the token", func(t *testing.T) {
 			s, tok := w.Session(t, eng, proj.ID)
-			if _, err := w.Claims.Request(ctx, tok.P.Actor(), s.ID, []string{"end/" + string(end)}); err != nil {
+			if _, err := w.Claims.Request(ctx, tok.P.Actor(), s.ID, []string{"end/" + string(end)}, claims.Options{}); err != nil {
 				t.Fatal(err)
 			}
 			from := domain.SessionRunning
@@ -239,7 +240,7 @@ func TestClaimWaitsForTransitionLock(t *testing.T) {
 		errc := make(chan error, 1)
 		go func() {
 			<-gate
-			_, err := w.Claims.Request(ctx, tok.P.Actor(), s.ID, []string{"race.go"})
+			_, err := w.Claims.Request(ctx, tok.P.Actor(), s.ID, []string{"race.go"}, claims.Options{})
 			errc <- err
 		}()
 		close(gate)

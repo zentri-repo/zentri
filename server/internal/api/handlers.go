@@ -11,6 +11,7 @@ import (
 
 	"zentri.dev/zentri/server/internal/apperr"
 	"zentri.dev/zentri/server/internal/auth"
+	"zentri.dev/zentri/server/internal/claims"
 	"zentri.dev/zentri/server/internal/domain"
 	"zentri.dev/zentri/server/internal/sessions"
 )
@@ -361,7 +362,13 @@ func refreshSessionToken(c *call) (int, any, error) {
 }
 
 type claimsRequest struct {
-	Paths []string `json:"paths"`
+	Paths         []string `json:"paths"`
+	AlreadyEdited bool     `json:"already_edited"`
+}
+
+type claimsResponse struct {
+	claims.Result
+	Digest string `json:"digest,omitempty"`
 }
 
 func requestClaims(c *call) (int, any, error) {
@@ -373,11 +380,27 @@ func requestClaims(c *call) (int, any, error) {
 	if err := c.decode(&in); err != nil {
 		return 0, nil, err
 	}
-	res, err := c.s.d.Claims.Request(c.r.Context(), c.p.Actor(), s.ID, in.Paths)
+	res, err := c.s.d.Claims.Request(c.r.Context(), c.p.Actor(), s.ID, in.Paths, claims.Options{AlreadyEdited: in.AlreadyEdited})
 	if err != nil {
 		return 0, nil, err
 	}
-	return http.StatusOK, res, nil
+	return http.StatusOK, claimsResponse{Result: res, Digest: c.digest(s.ID)}, nil
+}
+
+// digest renders the notice digest for a response to a session's own token.
+// Other callers get none, so a person reading the session never marks its
+// notices delivered. A failure costs only the digest: the notices stay
+// undelivered for the next response.
+func (c *call) digest(sessionID uuid.UUID) string {
+	if c.p.Kind != domain.TokenSession || c.p.SessionID != sessionID {
+		return ""
+	}
+	d, err := c.s.d.Notices.Digest(c.r.Context(), sessionID)
+	if err != nil {
+		c.s.d.Log.Warn("notice digest failed", "session_id", sessionID, "error", err)
+		return ""
+	}
+	return d
 }
 
 func listSessionClaims(c *call) (int, any, error) {
