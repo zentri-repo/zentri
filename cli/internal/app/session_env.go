@@ -55,3 +55,6 @@ func (d Deps) sessionFromEnv() (agentSession, error) {
 	s.token = t
 	return s, nil
 }
+
+// api is a coordinator client that authenticates as the session.
+func (s agentSession) api() (*client.Client, error) { return client.New(s.Server, s.token) }

@@ -21,6 +21,7 @@ import (
 	"golang.org/x/term"
 
 	"zentri.dev/zentri/cli/internal/client"
+	"zentri.dev/zentri/cli/internal/hook"
 	"zentri.dev/zentri/cli/internal/local"
 	"zentri.dev/zentri/pkg/launcher"
 	"zentri.dev/zentri/pkg/version"
@@ -45,6 +46,8 @@ type Deps struct {
 	Getwd             func() (string, error)
 	Hostname          func() (string, error)
 	HeartbeatInterval time.Duration
+	// HookTimings bound zt hook; the zero value means hook.DefaultTimings.
+	HookTimings hook.Timings
 }
 
 // SystemDeps returns the real outside world.
@@ -96,6 +99,7 @@ func NewRoot(name string, d Deps) *cobra.Command {
 		newStatusCmd(d),
 		newDoneCmd(d),
 		newMCPCmd(d),
+		newHookCmd(d),
 	)
 	return root
 }
