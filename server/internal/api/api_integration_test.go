@@ -133,6 +133,7 @@ func TestAuthorizationEveryRoute(t *testing.T) {
 		"releaseClaims":          "1 0 1 0 0 0 1 0 0 0 0",
 		"listNotices":            "1 0 1 0 0 0 1 0 0 0 0",
 		"ackNotices":             "0 0 1 0 0 0 1 0 0 0 0",
+		"postNote":               "0 0 0 0 0 0 1 0 0 0 0",
 		"checkIntent":            "1 1 1 1 1 0 0 0 0 0 0",
 		"registerIntent":         "1 1 1 1 1 0 0 0 0 0 0",
 		"listIntents":            "1 1 1 1 1 1 1 1 0 0 0",

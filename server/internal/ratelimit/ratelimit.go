@@ -31,6 +31,8 @@ var (
 	Anonymous = Limit{PerSecond: 5, Burst: 20}
 	// ClaimRequests limits claim requests per session: 60 a minute.
 	ClaimRequests = Limit{PerSecond: 1, Burst: 60}
+	// Notes limits the notes one session posts: 10 a minute (ADR-0007).
+	Notes = Limit{PerSecond: 10.0 / 60, Burst: 10}
 )
 
 // idleAfter is how long an unused bucket lives before it is dropped. A full

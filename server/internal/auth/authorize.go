@@ -41,6 +41,7 @@ const (
 	ProjectClaimsList Action = "project_claims.list"
 	NoticesList       Action = "notices.list"
 	NoticesAck        Action = "notices.ack"
+	NotesPost         Action = "notes.post"
 
 	IntentsCheck           Action = "intents.check"
 	IntentsCreate          Action = "intents.create"
@@ -115,6 +116,7 @@ var rules = map[Action][]rule{
 	ProjectClaimsList: {role(domain.RoleViewer), sessionInProject(ScopeSessionsRead, Summary)},
 	NoticesList:       {ownSession(ScopeNoticesOwn), resourceOwner, role(domain.RoleAdmin)},
 	NoticesAck:        {ownSession(ScopeNoticesOwn), resourceOwner},
+	NotesPost:         {ownSession(ScopeNotesPost)},
 
 	// A requester may check and register, but the intents service registers
 	// a requester's intent only as queued (ADR-0006).

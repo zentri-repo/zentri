@@ -81,6 +81,7 @@ var expected = map[Action]string{
 	ProjectClaimsList:       "FFFFFFFSS...",
 	NoticesList:             "FF.F...F....",
 	NoticesAck:              "...F...F....",
+	NotesPost:               ".......F....",
 	IntentsCheck:            "FFFFFF......",
 	IntentsCreate:           "FFFFFF......",
 	IntentsList:             "FFFFFFFSS...",

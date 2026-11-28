@@ -55,6 +55,7 @@ var routes = []Route{
 	{Method: "POST", Pattern: "/v1/sessions/{session_id}/claims/release", OperationID: "releaseClaims", Action: auth.ClaimsRelease, h: releaseClaims},
 	{Method: "GET", Pattern: "/v1/sessions/{session_id}/notices", OperationID: "listNotices", Action: auth.NoticesList, h: listNotices},
 	{Method: "POST", Pattern: "/v1/sessions/{session_id}/notices/ack", OperationID: "ackNotices", Action: auth.NoticesAck, h: ackNotices},
+	{Method: "POST", Pattern: "/v1/sessions/{session_id}/notes", OperationID: "postNote", Action: auth.NotesPost, h: postNote},
 
 	{Method: "POST", Pattern: "/v1/projects/{project_id}/intents/check", OperationID: "checkIntent", Action: auth.IntentsCheck, h: checkIntent},
 	{Method: "POST", Pattern: "/v1/projects/{project_id}/intents", OperationID: "registerIntent", Action: auth.IntentsCreate, h: registerIntent},

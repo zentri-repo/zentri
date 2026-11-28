@@ -13,6 +13,7 @@ import (
 	"zentri.dev/zentri/server/internal/auth"
 	"zentri.dev/zentri/server/internal/claims"
 	"zentri.dev/zentri/server/internal/domain"
+	"zentri.dev/zentri/server/internal/notices"
 	"zentri.dev/zentri/server/internal/sessions"
 )
 
@@ -400,6 +401,27 @@ func requestClaims(c *call) (int, any, error) {
 		return 0, nil, err
 	}
 	return http.StatusOK, claimsResponse{Result: res, Digest: c.digest(s.ID)}, nil
+}
+
+type noteResponse struct {
+	DeliveredTo []uuid.UUID `json:"delivered_to"`
+	Digest      string      `json:"digest,omitempty"`
+}
+
+func postNote(c *call) (int, any, error) {
+	s, _, err := c.session()
+	if err != nil {
+		return 0, nil, err
+	}
+	var in notices.NoteInput
+	if err := c.decode(&in); err != nil {
+		return 0, nil, err
+	}
+	to, err := c.s.d.Notices.Post(c.r.Context(), s.ID, in)
+	if err != nil {
+		return 0, nil, err
+	}
+	return http.StatusOK, noteResponse{DeliveredTo: to, Digest: c.digest(s.ID)}, nil
 }
 
 // digest renders the notice digest for a response to a session's own token.

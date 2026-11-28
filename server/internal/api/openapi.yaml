@@ -635,6 +635,59 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "429": { $ref: "#/components/responses/TooMany" }
+  /v1/sessions/{session_id}/notes:
+    post:
+      operationId: postNote
+      tags: [notices]
+      summary: Send a note to other sessions in the project (own session token only)
+      description: |
+        A note goes to exactly one target. With session_id it goes to that
+        session, which must be active and in the same project. With paths
+        it goes to every other active session whose live claims cover any
+        of the paths exactly, which may be none. A note never goes to the
+        sender. Each recipient gets a note notice, and the same text from
+        the same sender folds into one unacked notice. A session sends at
+        most 10 notes a minute.
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [text]
+              properties:
+                text:
+                  type: string
+                  minLength: 1
+                  description: The note, 1 to 1024 bytes of UTF-8. It must not be blank.
+                paths:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items: { type: string, maxLength: 1024, description: "Repository-relative path." }
+                session_id: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The sessions the note reached.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [delivered_to]
+                properties:
+                  delivered_to:
+                    type: array
+                    items: { type: string, format: uuid }
+                  digest: { $ref: "#/components/schemas/Digest" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooMany" }
   /v1/projects/{project_id}/intents/check:
     post:
       operationId: checkIntent

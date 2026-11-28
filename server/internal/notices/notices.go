@@ -21,6 +21,7 @@ import (
 
 	"zentri.dev/zentri/server/internal/clock"
 	"zentri.dev/zentri/server/internal/domain"
+	"zentri.dev/zentri/server/internal/ratelimit"
 	"zentri.dev/zentri/server/internal/store"
 )
 
@@ -109,14 +110,17 @@ func InsertUser(ctx context.Context, tx pgx.Tx, now time.Time, userID uuid.UUID,
 	return nil
 }
 
-// Service reads and acknowledges notices.
+// Service reads, acknowledges, and digests notices, and posts notes.
 type Service struct {
 	db    store.DB
 	clock clock.Clock
+	notes *ratelimit.Keyed
 }
 
 // NewService returns a notice service.
-func NewService(db store.DB, c clock.Clock) *Service { return &Service{db: db, clock: c} }
+func NewService(db store.DB, c clock.Clock) *Service {
+	return &Service{db: db, clock: c, notes: ratelimit.New(ratelimit.Notes, c)}
+}
 
 // maxList bounds one page of notices.
 const maxList = 500
