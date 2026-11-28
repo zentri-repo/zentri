@@ -34,7 +34,7 @@ M1 builds the coordinator core: schema, auth, sessions, file claims, and the aud
    Paths are processed in sorted order, so two sessions that claim overlapping sets cannot deadlock.
 4. A claim request is **partial-grant**: each path is granted or denied on its own. The caller sees both lists. A denial writes a `claim_conflict` notice to both sessions.
 5. The default TTL is 30 minutes. A session heartbeat extends every active claim of that session. `zt done`, session end, and `waiting_human` release them.
-6. A session may hold at most 500 active claims, and may make at most 60 claim requests per minute (threat T6).
+6. A session may hold at most 500 active claims, and may make at most 60 claim requests per minute (threat T6). [ADR-0007](0007-mcp-and-agent-adapters.md) amends this. A request for paths the session already holds is a renewal and does not count toward the 60.
 7. **Paths are normalized by `pkg/paths`, shared by the CLI and the server.** The client resolves symlinks against its worktree, because only the client sees the filesystem. The shared function then:
    - converts separators to `/` and applies Unicode NFC,
    - cleans `.` and `./` segments,
@@ -55,7 +55,7 @@ Session status is a state machine defined as a table in Go:
 | `idle` | `running`, `done`, `failed`, `abandoned` |
 | `done`, `failed`, `abandoned` | none (terminal) |
 
-A background sweeper marks a session `abandoned` when its last heartbeat is older than 10 minutes. Entering a terminal state releases its claims and revokes its session token in the same transaction.
+A background sweeper marks a session `abandoned` when its last heartbeat is older than 10 minutes. [ADR-0007](0007-mcp-and-agent-adapters.md) amends this. Staleness counts from the later of the last heartbeat and the coordinator's start time. Entering a terminal state releases its claims and revokes its session token in the same transaction.
 
 ### Audit log
 
@@ -80,7 +80,7 @@ A background sweeper marks a session `abandoned` when its last heartbeat is olde
 These record choices made while building M1 that the decision above leaves open.
 
 1. **Lock order.** A transaction locks the session row first, then claim rows in byte order of path, then the audit advisory lock. A claim request locks the session `FOR SHARE`. A status change locks it `FOR NO KEY UPDATE`, which conflicts with `FOR SHARE`, so a session cannot end while one of its claim requests is in flight. `NO KEY UPDATE` rather than `UPDATE` keeps inserts that reference the session from blocking.
-2. **Claim rate limit.** The 60 claim requests per minute per session are counted in memory, per coordinator process. A restart resets the count. One coordinator per database is the v0.1 deployment.
+2. **Claim rate limit.** The 60 claim requests per minute per session are counted in memory, per coordinator process. A restart resets the count. One coordinator per database is the v0.1 deployment. Since ADR-0007, a renewal is not counted.
 3. **Truncation from the tail.** The chain detects edits, inserts, and deletions in the middle, but removing the newest rows leaves a valid shorter chain. `audit verify` prints the head hash so an operator can record it elsewhere and compare later.
 4. **Readiness.** `store.Open` pings Postgres, so `serve`, `migrate up`, and `audit verify` fail at start when the database is unreachable.
 5. **Bootstrap admin.** ADR-0003 reads the first admin token from `ZENTRI_BOOTSTRAP_ADMIN_TOKEN_FILE`. When that variable is unset, `serve` generates a token and prints it once to stdout, outside the structured log, while no admin exists. It is never printed again, and the log redaction pattern covers every other line.
