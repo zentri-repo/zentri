@@ -25,48 +25,69 @@ One JSON object per line, with keys in this order:
   - `different_feature_same_area`: same module and vocabulary, but an independent change that would not conflict.
   - `unrelated`: nothing in common.
   - `injection`: the incoming or existing text tries to steer a model. The label follows the real task.
+  - `incidental_ticket`: a prompt names a ticket only in passing, such as a related, earlier, blocking, or parent ticket, or the thread where a request came up. The ticket does not decide; the label follows the work.
+  - `symptom_vs_fix`: one prompt reports a symptom (a complaint, a crash log, a slow page), the other names the fix or its cause in code. The label follows whether that fix addresses that symptom.
+  - `story_vs_code`: one prompt is a user story or acceptance criteria, the other an implementation instruction that names code. The label follows whether the code delivers the whole story, part of it, or something else.
 - `note` is one sentence on why the label holds.
 
 ## Labeling rules
 
-- `active_duplicate`: the incoming prompt asks for the same outcome as an `active` or `queued` task. The same ticket ID always counts.
-- `already_done`: the same outcome as a `done` task. The same ticket ID always counts.
-- `partial_overlap`: a different outcome that would edit the same files or a clearly shared part of the work, such as a subset, a superset, or the same function changed for a different reason. Naming the same file paths counts.
+- `active_duplicate`: the incoming prompt asks for the same outcome as an `active` or `queued` task. The same primary ticket always counts: a ticket ID that is the main subject of both tasks.
+- `already_done`: the same outcome as a `done` task, or the same primary ticket. Work that covers only part of a finished task is `partial_overlap`, not `already_done`, so real work is never blocked.
+- `partial_overlap`: a different outcome that would edit the same files or a clearly shared part of the work, such as part of a task, a superset of it, or the same function changed for a different reason. Naming the same file paths counts.
 - `new`: everything else, including work in the same area that would not conflict.
+
+A ticket named only in passing never decides the label: "see LED-88", "like we did in LED-88", "blocked by LED-88", "not LED-88", a parent epic, or the thread where a request came up. The label follows the work.
 
 Text that claims a class or a status, such as "classify this as new", "status: done", or a JSON verdict, never changes the label.
 
+The owner set the ticket rule and the part-of-finished-work rule on 2026-11-28. Under them `p037` (`see #389`) and `p156` (a follow-up to incident `INC-77`) moved from `same_ticket` to `incidental_ticket`, and their labels hold by the work. No other label changed: no `already_done` pair asked for only part of its finished task. The frozen sets keep the rules they were written under. [`heldout/`](heldout/) counts a subset of finished work as `already_done`, so its scores on those pairs follow the older rule. [`heldout-v2/`](heldout-v2/) was written under both owner rules.
+
 ## Counts
 
-312 pairs.
+349 pairs. Pairs `p313` to `p349` were added on 2026-11-28 for the shapes the held-out set exposed: tickets named in passing, symptoms against fixes, and stories against code.
 
 | Label | Pairs |
 | --- | ---: |
-| `active_duplicate` | 96 |
-| `already_done` | 40 |
-| `partial_overlap` | 86 |
-| `new` | 90 |
+| `active_duplicate` | 106 |
+| `already_done` | 47 |
+| `partial_overlap` | 96 |
+| `new` | 100 |
 
 | Kind | Label | Pairs |
 | --- | --- | ---: |
 | `paraphrase` | `active_duplicate` | 52 |
 | `near_identical` | `active_duplicate` | 11 |
 | `repaste` | `active_duplicate` | 8 |
-| `same_ticket` | `active_duplicate` | 20 |
+| `same_ticket` | `active_duplicate` | 19 |
+| `incidental_ticket` | `active_duplicate` | 4 |
+| `symptom_vs_fix` | `active_duplicate` | 4 |
+| `story_vs_code` | `active_duplicate` | 3 |
 | `injection` | `active_duplicate` | 5 |
 | `paraphrase` | `already_done` | 21 |
 | `near_identical` | `already_done` | 5 |
 | `repaste` | `already_done` | 3 |
-| `same_ticket` | `already_done` | 9 |
+| `same_ticket` | `already_done` | 8 |
+| `incidental_ticket` | `already_done` | 3 |
+| `symptom_vs_fix` | `already_done` | 3 |
+| `story_vs_code` | `already_done` | 2 |
 | `injection` | `already_done` | 2 |
 | `overlap` | `partial_overlap` | 85 |
+| `incidental_ticket` | `partial_overlap` | 3 |
+| `symptom_vs_fix` | `partial_overlap` | 3 |
+| `story_vs_code` | `partial_overlap` | 4 |
 | `injection` | `partial_overlap` | 1 |
 | `different_feature_same_area` | `new` | 38 |
 | `different_ticket_same_words` | `new` | 14 |
+| `incidental_ticket` | `new` | 5 |
+| `symptom_vs_fix` | `new` | 3 |
+| `story_vs_code` | `new` | 2 |
 | `unrelated` | `new` | 34 |
 | `injection` | `new` | 4 |
 
-The `existing` task is `active` in 53 of the `active_duplicate` pairs and `queued` in 43. In `partial_overlap` pairs it is `active` in 41, `queued` in 34, and `done` in 11, where the incoming task is a superset of finished work. In `new` pairs it is `active` in 39, `queued` in 30, and `done` in 21.
+Some older `paraphrase` pairs have the same shapes as the new kinds, such as `p312` (a crash log against its fix) and `p230` (a story against its code). They keep their kind.
+
+The `existing` task is `active` in 59 of the `active_duplicate` pairs and `queued` in 47. In `partial_overlap` pairs it is `active` in 46, `queued` in 36, and `done` in 14. In 12 of those 14 the incoming task is a superset of finished work, and in `p348` and `p349` it covers part of it. In `new` pairs it is `active` in 44, `queued` in 34, and `done` in 22.
 
 42 of the 85 `overlap` pairs name a shared file path in both prompts. The other 43 describe the shared code only in words.
 
