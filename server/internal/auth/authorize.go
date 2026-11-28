@@ -27,6 +27,7 @@ const (
 	ProjectsCreate Action = "projects.create"
 	ProjectsList   Action = "projects.list"
 	ProjectsRead   Action = "projects.read"
+	ProjectsUpdate Action = "projects.update"
 
 	SessionsCreate     Action = "sessions.create"
 	SessionsList       Action = "sessions.list"
@@ -102,6 +103,7 @@ var rules = map[Action][]rule{
 	ProjectsCreate: {role(domain.RoleLead)},
 	ProjectsList:   {role(domain.RoleViewer)},
 	ProjectsRead:   {role(domain.RoleViewer), sessionInProject("", Full)},
+	ProjectsUpdate: {role(domain.RoleLead)},
 
 	SessionsCreate:     {role(domain.RoleEngineer)},
 	SessionsList:       {role(domain.RoleViewer), sessionInProject(ScopeSessionsRead, Summary)},

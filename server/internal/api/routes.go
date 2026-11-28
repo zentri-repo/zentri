@@ -42,6 +42,7 @@ var routes = []Route{
 	{Method: "POST", Pattern: "/v1/projects", OperationID: "createProject", Action: auth.ProjectsCreate, h: createProject},
 	{Method: "GET", Pattern: "/v1/projects", OperationID: "listProjects", Action: auth.ProjectsList, h: listProjects},
 	{Method: "GET", Pattern: "/v1/projects/{project_id}", OperationID: "getProject", Action: auth.ProjectsRead, h: getProject},
+	{Method: "PATCH", Pattern: "/v1/projects/{project_id}", OperationID: "updateProject", Action: auth.ProjectsUpdate, h: updateProject},
 	{Method: "POST", Pattern: "/v1/projects/{project_id}/sessions", OperationID: "createSession", Action: auth.SessionsCreate, h: createSession},
 	{Method: "GET", Pattern: "/v1/projects/{project_id}/sessions", OperationID: "listSessions", Action: auth.SessionsList, h: listSessions},
 	{Method: "GET", Pattern: "/v1/projects/{project_id}/claims", OperationID: "listProjectClaims", Action: auth.ProjectClaimsList, h: listProjectClaims},

@@ -69,6 +69,7 @@ var expected = map[Action]string{
 	ProjectsCreate:          "FFF.........",
 	ProjectsList:            "FFFFFFF.....",
 	ProjectsRead:            "FFFFFFFFF...",
+	ProjectsUpdate:          "FFF.........",
 	SessionsCreate:          "FFFFF.......",
 	SessionsList:            "FFFFFFFSS...",
 	SessionsRead:            "FFFFFFFFS...",

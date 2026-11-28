@@ -163,7 +163,7 @@ func (w *World) User(t testing.TB, handle string, role domain.Role) Caller {
 // Project creates a project in the default org.
 func (w *World) Project(t testing.TB, name string) projects.Project {
 	t.Helper()
-	p, err := w.Projects.Create(Ctx(t), w.Admin.P.Actor(), w.Admin.P.OrgID, name, false)
+	p, err := w.Projects.Create(Ctx(t), w.Admin.P.Actor(), w.Admin.P.OrgID, name, projects.Settings{})
 	if err != nil {
 		t.Fatalf("create project %s: %v", name, err)
 	}

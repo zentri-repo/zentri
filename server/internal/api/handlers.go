@@ -14,6 +14,7 @@ import (
 	"zentri.dev/zentri/server/internal/claims"
 	"zentri.dev/zentri/server/internal/domain"
 	"zentri.dev/zentri/server/internal/notices"
+	"zentri.dev/zentri/server/internal/projects"
 	"zentri.dev/zentri/server/internal/sessions"
 )
 
@@ -191,6 +192,7 @@ func createIntegrationToken(c *call) (int, any, error) {
 type projectRequest struct {
 	Name                 string `json:"name"`
 	CaseInsensitivePaths bool   `json:"case_insensitive_paths"`
+	EditsFailOpen        bool   `json:"edits_fail_open"`
 }
 
 func createProject(c *call) (int, any, error) {
@@ -201,7 +203,8 @@ func createProject(c *call) (int, any, error) {
 	if err := c.decode(&in); err != nil {
 		return 0, nil, err
 	}
-	p, err := c.s.d.Projects.Create(c.r.Context(), c.p.Actor(), c.p.OrgID, in.Name, in.CaseInsensitivePaths)
+	p, err := c.s.d.Projects.Create(c.r.Context(), c.p.Actor(), c.p.OrgID, in.Name,
+		projects.Settings{CaseInsensitivePaths: in.CaseInsensitivePaths, EditsFailOpen: in.EditsFailOpen})
 	if err != nil {
 		return 0, nil, err
 	}
@@ -239,6 +242,29 @@ func getProject(c *call) (int, any, error) {
 		return 0, nil, err
 	}
 	p, err := c.s.d.Projects.Get(c.r.Context(), id)
+	if err != nil {
+		return 0, nil, err
+	}
+	return http.StatusOK, p, nil
+}
+
+type projectUpdate struct {
+	EditsFailOpen *bool `json:"edits_fail_open"`
+}
+
+func updateProject(c *call) (int, any, error) {
+	id, _, err := c.project()
+	if err != nil {
+		return 0, nil, err
+	}
+	var in projectUpdate
+	if err := c.decode(&in); err != nil {
+		return 0, nil, err
+	}
+	if in.EditsFailOpen == nil {
+		return 0, nil, apperr.Invalid("edits_fail_open is required")
+	}
+	p, err := c.s.d.Projects.SetEditsFailOpen(c.r.Context(), c.p.Actor(), id, *in.EditsFailOpen)
 	if err != nil {
 		return 0, nil, err
 	}

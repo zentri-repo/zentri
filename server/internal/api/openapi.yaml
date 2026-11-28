@@ -247,6 +247,10 @@ paths:
                   type: boolean
                   default: false
                   description: Fold path case before comparing claims, for repositories on case-insensitive filesystems.
+                edits_fail_open:
+                  type: boolean
+                  default: false
+                  description: Let agents' edits go ahead when the coordinator cannot be reached. Off, they are refused.
       responses:
         "201":
           description: The project.
@@ -284,6 +288,36 @@ paths:
       summary: Read a project
       parameters:
         - $ref: "#/components/parameters/ProjectID"
+      responses:
+        "200":
+          description: The project.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+    patch:
+      operationId: updateProject
+      tags: [projects]
+      summary: Change a project's settings (lead or admin)
+      description: Each change is audited, including setting the current value again.
+      parameters:
+        - $ref: "#/components/parameters/ProjectID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [edits_fail_open]
+              properties:
+                edits_fail_open:
+                  type: boolean
+                  description: Let agents' edits go ahead when the coordinator cannot be reached. Off, they are refused.
       responses:
         "200":
           description: The project.
@@ -1104,12 +1138,15 @@ components:
           items: { type: string }
     Project:
       type: object
-      required: [id, org_id, name, case_insensitive_paths, created_at]
+      required: [id, org_id, name, case_insensitive_paths, edits_fail_open, created_at]
       properties:
         id: { type: string, format: uuid }
         org_id: { type: string, format: uuid }
         name: { type: string }
         case_insensitive_paths: { type: boolean }
+        edits_fail_open:
+          type: boolean
+          description: Whether agents' edits go ahead when the coordinator cannot be reached.
         created_at: { type: string, format: date-time }
     Session:
       type: object
