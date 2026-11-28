@@ -83,7 +83,9 @@ func (s Session) Resource() auth.Resource {
 }
 
 // AbandonAfter is how long a session may go without a heartbeat before the
-// sweeper abandons it.
+// sweeper abandons it. Silence counts from the last heartbeat or from when
+// the service started, whichever is later, so a coordinator that was down
+// does not abandon sessions whose heartbeats it could not receive.
 const AbandonAfter = 10 * time.Minute
 
 // Service runs sessions.
@@ -93,11 +95,13 @@ type Service struct {
 	claims  *claims.Service
 	metrics *telemetry.Metrics
 	log     *slog.Logger
+	// startedAt is when this service started, read from the clock.
+	startedAt time.Time
 }
 
-// NewService returns a session service.
+// NewService returns a session service. Its start time is the clock's now.
 func NewService(db store.DB, c clock.Clock, cl *claims.Service, m *telemetry.Metrics, log *slog.Logger) *Service {
-	return &Service{db: db, clock: c, claims: cl, metrics: m, log: log}
+	return &Service{db: db, clock: c, claims: cl, metrics: m, log: log, startedAt: c.Now()}
 }
 
 const columns = `s.id, s.project_id, s.user_id, u.handle, s.intent_id, s.status, s.activity,

@@ -25,21 +25,14 @@ type SweepResult struct {
 // picks up the rest.
 const sweepBatch = 500
 
-// SweepOnce abandons sessions that missed heartbeats for AbandonAfter and
+// SweepOnce abandons sessions that stayed silent for AbandonAfter and
 // releases claims whose TTL passed. Each session ends in its own
 // transaction, so one failure does not block the others.
 func (s *Service) SweepOnce(ctx context.Context) (SweepResult, error) {
 	var res SweepResult
-	cutoff := s.clock.Now().Add(-AbandonAfter)
-	rows, err := s.db.Query(ctx, `
-		SELECT id FROM sessions WHERE ended_at IS NULL AND last_heartbeat_at < $1
-		ORDER BY last_heartbeat_at LIMIT $2`, cutoff, sweepBatch)
+	stale, err := s.findStale(ctx, s.clock.Now())
 	if err != nil {
-		return res, fmt.Errorf("sessions: find stale: %w", err)
-	}
-	stale, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
-	if err != nil {
-		return res, fmt.Errorf("sessions: find stale: %w", err)
+		return res, err
 	}
 	var firstErr error
 	for _, id := range stale {
@@ -63,6 +56,37 @@ func (s *Service) SweepOnce(ctx context.Context) (SweepResult, error) {
 	return res, firstErr
 }
 
+// stale reports whether a session whose last heartbeat was at lastHeartbeat
+// has been silent for AbandonAfter at now.
+func (s *Service) stale(lastHeartbeat, now time.Time) bool {
+	since := lastHeartbeat
+	if since.Before(s.startedAt) {
+		since = s.startedAt
+	}
+	return since.Before(now.Add(-AbandonAfter))
+}
+
+// findStale lists up to sweepBatch live sessions that are stale at now.
+func (s *Service) findStale(ctx context.Context, now time.Time) ([]uuid.UUID, error) {
+	cutoff := now.Add(-AbandonAfter)
+	if !s.startedAt.Before(cutoff) {
+		// Every silence counts from the start at the earliest, so none is
+		// long enough yet.
+		return nil, nil
+	}
+	rows, err := s.db.Query(ctx, `
+		SELECT id FROM sessions WHERE ended_at IS NULL AND last_heartbeat_at < $1
+		ORDER BY last_heartbeat_at LIMIT $2`, cutoff, sweepBatch)
+	if err != nil {
+		return nil, fmt.Errorf("sessions: find stale: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return nil, fmt.Errorf("sessions: find stale: %w", err)
+	}
+	return ids, nil
+}
+
 // abandon ends one stale session. It rechecks staleness under the row lock,
 // since a heartbeat may have landed after the scan.
 func (s *Service) abandon(ctx context.Context, id uuid.UUID) (bool, error) {
@@ -74,7 +98,7 @@ func (s *Service) abandon(ctx context.Context, id uuid.UUID) (bool, error) {
 		if err != nil {
 			return err
 		}
-		if sess.Status.Terminal() || !sess.LastHeartbeatAt.Before(now.Add(-AbandonAfter)) {
+		if sess.Status.Terminal() || !s.stale(sess.LastHeartbeatAt, now) {
 			return nil
 		}
 		var l audit.Log

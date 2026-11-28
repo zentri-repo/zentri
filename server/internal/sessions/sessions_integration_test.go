@@ -6,6 +6,7 @@ package sessions_test
 
 import (
 	"errors"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -125,6 +126,39 @@ func TestSweeperAbandonsSilentSessions(t *testing.T) {
 		t.Fatalf("second sweep = %+v, %v", res, err)
 	}
 	verifyChain(t, w)
+}
+
+// A coordinator that was down could not receive heartbeats, so a restart
+// counts every session's silence from the restart.
+func TestSweeperCountsSilenceFromRestart(t *testing.T) {
+	w := testdb.NewWorld(t)
+	ctx := testdb.Ctx(t)
+	eng := w.User(t, "eng", domain.RoleEngineer)
+	s, tok := w.Session(t, eng, w.Project(t, "core").ID)
+
+	// Thirty silent minutes, then the coordinator restarts.
+	w.Clock.Advance(30 * time.Minute)
+	restarted := sessions.NewService(w.App, w.Clock, w.Claims, w.Metrics, slog.New(slog.DiscardHandler))
+	sweep := func(when string, want int) {
+		t.Helper()
+		res, err := restarted.SweepOnce(ctx)
+		if err != nil || res.Abandoned != want {
+			t.Fatalf("sweep %s = %+v, %v, want %d abandoned", when, res, err, want)
+		}
+	}
+	sweep("right after the restart", 0)
+	w.Clock.Advance(sessions.AbandonAfter - time.Second)
+	sweep("just inside AbandonAfter of the restart", 0)
+	if got, err := w.Sessions.Get(ctx, s.ID); err != nil || got.Status.Terminal() {
+		t.Fatalf("session before AbandonAfter = %+v, %v, want live", got, err)
+	}
+
+	w.Clock.Advance(2 * time.Second)
+	sweep("AbandonAfter past the restart", 1)
+	if got, err := w.Sessions.Get(ctx, s.ID); err != nil || got.Status != domain.SessionAbandoned {
+		t.Fatalf("session after AbandonAfter = %+v, %v, want abandoned", got, err)
+	}
+	mustUnauthenticated(t, w, tok.Token)
 }
 
 func TestStateMachine(t *testing.T) {
