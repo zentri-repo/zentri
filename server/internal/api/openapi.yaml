@@ -458,7 +458,8 @@ paths:
         or an unclaimed_edit notice when already_edited is true. Repeats of
         the same denial fold into one notice. Claims expire after 30 minutes
         unless a heartbeat extends them. A session holds at most 500 claims
-        and makes at most 60 claim requests a minute.
+        and makes at most 60 claim requests a minute. A request whose paths
+        the session all holds already only renews them and does not count.
       parameters:
         - $ref: "#/components/parameters/SessionID"
       requestBody:

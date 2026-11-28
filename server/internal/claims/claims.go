@@ -167,12 +167,11 @@ type expiredClaim struct {
 // Request claims paths for a session. Granted claims expire after the TTL
 // unless a heartbeat renews them.
 func (s *Service) Request(ctx context.Context, actor audit.Actor, sessionID uuid.UUID, raw []string, opts Options) (Result, error) {
-	if ok, _ := s.limiter.Allow(sessionID.String()); !ok {
-		s.metrics.RateLimited("claims")
-		return Result{}, apperr.TooMany("claim_rate_limited", "at most 60 claim requests a minute per session")
-	}
 	var res Result
 	var renewed, expired int
+	// charged survives a retried transaction, so a retry never costs the
+	// session a second token.
+	charged := false
 	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
 		res = Result{Granted: []Claim{}, Denied: []Denial{}}
 		renewed, expired = 0, 0
@@ -193,8 +192,18 @@ func (s *Service) Request(ctx context.Context, actor audit.Actor, sessionID uuid
 		if err != nil {
 			return err
 		}
-		if err := checkQuota(ctx, tx, sessionID, want, now); err != nil {
+		held, err := checkQuota(ctx, tx, sessionID, want, now)
+		if err != nil {
 			return err
+		}
+		// Renewing claims the session already holds is free, so an edit hook
+		// can renew on every edit. A request with any new path costs a token.
+		if held < len(want) && !charged {
+			if ok, _ := s.limiter.Allow(sessionID.String()); !ok {
+				s.metrics.RateLimited("claims")
+				return apperr.TooMany("claim_rate_limited", "at most 60 claim requests a minute per session")
+			}
+			charged = true
 		}
 
 		var expiredList []expiredClaim
@@ -238,20 +247,20 @@ func (s *Service) Request(ctx context.Context, actor audit.Actor, sessionID uuid
 	return res, nil
 }
 
-func checkQuota(ctx context.Context, tx pgx.Tx, sessionID uuid.UUID, want []string, now time.Time) error {
-	var active, held int
-	err := tx.QueryRow(ctx, `
+func checkQuota(ctx context.Context, tx pgx.Tx, sessionID uuid.UUID, want []string, now time.Time) (held int, err error) {
+	var active int
+	err = tx.QueryRow(ctx, `
 		SELECT count(*), count(*) FILTER (WHERE path = ANY($2))
 		FROM file_claims
 		WHERE session_id = $1 AND released_at IS NULL AND expires_at > $3`, sessionID, want, now).Scan(&active, &held)
 	if err != nil {
-		return fmt.Errorf("claims: count: %w", err)
+		return 0, fmt.Errorf("claims: count: %w", err)
 	}
 	if active+len(want)-held > MaxActivePerSession {
-		return apperr.TooMany("claim_quota_exceeded",
+		return 0, apperr.TooMany("claim_quota_exceeded",
 			fmt.Sprintf("a session may hold at most %d claims. It holds %d.", MaxActivePerSession, active))
 	}
-	return nil
+	return held, nil
 }
 
 type oneResult struct {

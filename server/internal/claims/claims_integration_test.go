@@ -361,7 +361,7 @@ func TestClaimTTLExpiry(t *testing.T) {
 
 func TestClaimQuotaPerSession(t *testing.T) {
 	w := testdb.NewWorld(t)
-	rs := startSessions(t, w, 2)
+	rs := startSessions(t, w, 3)
 	ctx := testdb.Ctx(t)
 
 	t.Run("at most 500 active claims", func(t *testing.T) {
@@ -404,6 +404,36 @@ func TestClaimQuotaPerSession(t *testing.T) {
 		w.Clock.Advance(time.Second)
 		if _, err := w.Claims.Request(ctx, r.caller.P.Actor(), r.id, []string{"r/late.go"}, claims.Options{}); err != nil {
 			t.Fatalf("a second later: %v", err)
+		}
+	})
+
+	t.Run("renewing held paths is free", func(t *testing.T) {
+		r := rs[2]
+		request := func(paths ...string) error {
+			_, err := w.Claims.Request(ctx, r.caller.P.Actor(), r.id, paths, claims.Options{})
+			return err
+		}
+		if err := request("hot.go", "warm.go"); err != nil {
+			t.Fatal(err)
+		}
+		for i := range 100 {
+			if err := request("./hot.go", "warm.go"); err != nil {
+				t.Fatalf("renewal %d: %v", i+1, err)
+			}
+		}
+		// The first request spent one token, so 59 new paths fit.
+		for i := range 59 {
+			if err := request(fmt.Sprintf("n/%d.go", i)); err != nil {
+				t.Fatalf("new path %d after the renewals: %v", i+1, err)
+			}
+		}
+		for _, paths := range [][]string{{"n/late.go"}, {"hot.go", "n/late.go"}} {
+			if ae, ok := apperr.As(request(paths...)); !ok || ae.Code != "claim_rate_limited" {
+				t.Fatalf("request for %v with no tokens left: err = %v, want claim_rate_limited", paths, ae)
+			}
+		}
+		if err := request("hot.go"); err != nil {
+			t.Fatalf("renewal with no tokens left: %v", err)
 		}
 	})
 }
