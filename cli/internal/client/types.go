@@ -77,6 +77,52 @@ type Me struct {
 type Project struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// EditsFailOpen lets an agent edit while the coordinator cannot be
+	// reached. By default such an edit is denied.
+	EditsFailOpen bool `json:"edits_fail_open"`
+}
+
+// MaxClaimPaths is the most paths one claim request may carry.
+const MaxClaimPaths = 500
+
+// ClaimInput is the body of a claim request. AlreadyEdited says the files
+// are already written, as after a shell command or at commit time. A path
+// another session holds then raises an unclaimed_edit notice for both.
+type ClaimInput struct {
+	Paths         []string `json:"paths"`
+	AlreadyEdited bool     `json:"already_edited,omitempty"`
+}
+
+// Claim is a granted path.
+type Claim struct {
+	Path      string    `json:"path"`
+	SessionID string    `json:"session_id"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// Holder is the session that holds a denied path.
+type Holder struct {
+	SessionID     string    `json:"session_id"`
+	UserID        string    `json:"user_id"`
+	UserHandle    string    `json:"user_handle"`
+	IntentID      string    `json:"intent_id,omitempty"`
+	IntentSummary string    `json:"intent_summary,omitempty"`
+	AcquiredAt    time.Time `json:"acquired_at"`
+	ExpiresAt     time.Time `json:"expires_at"`
+}
+
+// Denial is a path another session holds.
+type Denial struct {
+	Path   string `json:"path"`
+	Holder Holder `json:"holder"`
+}
+
+// ClaimResult is the answer to a claim request. Digest holds the session's
+// new notices and is empty when there are none.
+type ClaimResult struct {
+	Granted []Claim  `json:"granted"`
+	Denied  []Denial `json:"denied"`
+	Digest  string   `json:"digest,omitempty"`
 }
 
 // Session is an agent session.

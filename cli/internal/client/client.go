@@ -38,6 +38,8 @@ type Error struct {
 	Status  int
 	Code    string // from the error envelope; "redirect" for a 3xx
 	Message string
+	// RetryAfter is the wait a 429 or 503 asked for, zero when it named none.
+	RetryAfter time.Duration
 }
 
 func (e *Error) Error() string {
@@ -127,14 +129,14 @@ type errorEnvelope struct {
 	} `json:"error"`
 }
 
-// send makes one request and returns the status and body. Only transport
-// failures are errors here.
-func (c *Client) send(ctx context.Context, method, path string, query url.Values, in any) (int, []byte, error) {
+// send makes one request and returns the status, headers, and body. Only
+// transport failures are errors here.
+func (c *Client) send(ctx context.Context, method, path string, query url.Values, in any) (int, http.Header, []byte, error) {
 	var body io.Reader
 	if in != nil {
 		b, err := json.Marshal(in)
 		if err != nil {
-			return 0, nil, fmt.Errorf("%s %s: %w", method, path, err)
+			return 0, nil, nil, fmt.Errorf("%s %s: %w", method, path, err)
 		}
 		body = bytes.NewReader(b)
 	}
@@ -144,7 +146,7 @@ func (c *Client) send(ctx context.Context, method, path string, query url.Values
 	}
 	req, err := http.NewRequestWithContext(ctx, method, target, body)
 	if err != nil {
-		return 0, nil, fmt.Errorf("%s %s: %w", method, path, err)
+		return 0, nil, nil, fmt.Errorf("%s %s: %w", method, path, err)
 	}
 	req.Header.Set("Accept", "application/json")
 	if in != nil {
@@ -156,20 +158,20 @@ func (c *Client) send(ctx context.Context, method, path string, query url.Values
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		// *url.Error names the URL, which holds no secret.
-		return 0, nil, fmt.Errorf("%s %s: %w", method, path, err)
+		return 0, nil, nil, fmt.Errorf("%s %s: %w", method, path, err)
 	}
 	defer resp.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
 	if err != nil {
-		return 0, nil, fmt.Errorf("%s %s: read body: %w", method, path, err)
+		return 0, nil, nil, fmt.Errorf("%s %s: read body: %w", method, path, err)
 	}
-	return resp.StatusCode, b, nil
+	return resp.StatusCode, resp.Header, b, nil
 }
 
 // apiError turns a non-2xx answer into an *Error. Messages come from the
 // server and reach a terminal, so control characters are dropped.
-func apiError(status int, body []byte) error {
-	e := &Error{Status: status}
+func apiError(status int, header http.Header, body []byte) error {
+	e := &Error{Status: status, RetryAfter: retryAfter(header)}
 	if status/100 == 3 {
 		e.Code = "redirect"
 		e.Message = "the coordinator redirected; zt does not follow redirects, so check the server URL"
@@ -184,13 +186,23 @@ func apiError(status int, body []byte) error {
 	return e
 }
 
+// retryAfter reads a Retry-After header given in seconds. The coordinator
+// never sends the HTTP-date form.
+func retryAfter(h http.Header) time.Duration {
+	n, err := strconv.Atoi(strings.TrimSpace(h.Get("Retry-After")))
+	if err != nil || n < 0 {
+		return 0
+	}
+	return time.Duration(n) * time.Second
+}
+
 func (c *Client) do(ctx context.Context, method, path string, query url.Values, in, out any) error {
-	status, body, err := c.send(ctx, method, path, query, in)
+	status, header, body, err := c.send(ctx, method, path, query, in)
 	if err != nil {
 		return err
 	}
 	if status/100 != 2 {
-		return apiError(status, body)
+		return apiError(status, header, body)
 	}
 	if out == nil {
 		return nil
@@ -245,7 +257,7 @@ func (c *Client) Projects(ctx context.Context) ([]Project, error) {
 // answer.
 func (c *Client) RegisterIntent(ctx context.Context, projectID string, in RegisterInput) (IntentRegistered, error) {
 	path := "/v1/projects/" + url.PathEscape(projectID) + "/intents"
-	status, body, err := c.send(ctx, http.MethodPost, path, nil, in)
+	status, header, body, err := c.send(ctx, http.MethodPost, path, nil, in)
 	if err != nil {
 		return IntentRegistered{}, err
 	}
@@ -253,7 +265,7 @@ func (c *Client) RegisterIntent(ctx context.Context, projectID string, in Regist
 	switch {
 	case status == http.StatusConflict && (json.Unmarshal(body, &env) != nil || env.Error == nil):
 	case status/100 != 2:
-		return IntentRegistered{}, apiError(status, body)
+		return IntentRegistered{}, apiError(status, header, body)
 	}
 	var out IntentRegistered
 	if err := json.Unmarshal(body, &out); err != nil {
@@ -300,9 +312,28 @@ func (c *Client) SetSessionStatus(ctx context.Context, id, status string) (Sessi
 	return out, c.do(ctx, http.MethodPost, "/v1/sessions/"+url.PathEscape(id)+"/status", nil, in, &out)
 }
 
-// Heartbeat reports that the session's agent is alive.
+// Heartbeat reports that the session's agent is alive. It sends no body, so
+// it never takes the session's notice digest.
 func (c *Client) Heartbeat(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodPost, "/v1/sessions/"+url.PathEscape(id)+"/heartbeat", nil, nil, nil)
+}
+
+// HeartbeatDigest reports that the agent is alive and takes the session's
+// notice digest, empty when nothing is new.
+func (c *Client) HeartbeatDigest(ctx context.Context, id string) (string, error) {
+	var out struct {
+		Digest string `json:"digest"`
+	}
+	in := map[string]bool{"digest": true}
+	err := c.do(ctx, http.MethodPost, "/v1/sessions/"+url.PathEscape(id)+"/heartbeat", nil, in, &out)
+	return out.Digest, err
+}
+
+// Claim asks to write paths for a session, with the session's own token.
+// Each path is granted or denied on its own.
+func (c *Client) Claim(ctx context.Context, sessionID string, in ClaimInput) (ClaimResult, error) {
+	var out ClaimResult
+	return out, c.do(ctx, http.MethodPost, "/v1/sessions/"+url.PathEscape(sessionID)+"/claims", nil, in, &out)
 }
 
 // RefreshSession extends the calling session token.
