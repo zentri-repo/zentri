@@ -7,10 +7,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
+
+	"zentri.dev/zentri/pkg/launcher"
 )
 
 // SandboxZentri is where the sandbox images install zentri.
-const SandboxZentri = "/usr/local/bin/zentri"
+const SandboxZentri = launcher.SandboxZentri
 
 // ManagedAgents are the agents that Managed renders a kit for. The stub
 // agent is the scripted agent that the e2e test runs; it has no kit.

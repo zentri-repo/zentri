@@ -48,7 +48,11 @@ func (d Deps) attach(ctx context.Context, arg string) error {
 		if !live(r) {
 			return false
 		}
-		ok, err := d.Launcher.Alive(ctx, r.Launcher)
+		l, err := d.launcherFor(r.Launcher)
+		if err != nil {
+			return false
+		}
+		ok, err := l.Alive(ctx, r.Launcher)
 		return err == nil && ok
 	}
 	rec, err := pickRecord(recs, arg, running, "attach")
@@ -58,7 +62,11 @@ func (d Deps) attach(ctx context.Context, arg string) error {
 	if !running(rec) {
 		return fmt.Errorf("session %s is not running on this machine", short(rec.SessionID))
 	}
-	return d.Launcher.Attach(ctx, rec.Launcher)
+	l, err := d.launcherFor(rec.Launcher)
+	if err != nil {
+		return err
+	}
+	return l.Attach(ctx, rec.Launcher)
 }
 
 func newStatusCmd(d Deps) *cobra.Command {
@@ -126,7 +134,9 @@ func (d Deps) status(ctx context.Context, arg string, asJSON bool) error {
 		} else {
 			st.Server = &s
 		}
-		if ok, err := d.Launcher.Alive(ctx, r.Launcher); err != nil {
+		if l, err := d.launcherFor(r.Launcher); err != nil {
+			st.Error = err.Error()
+		} else if ok, err := l.Alive(ctx, r.Launcher); err != nil {
 			st.Error = err.Error()
 		} else {
 			st.Alive = ok
@@ -216,7 +226,13 @@ func newDoneCmd(d Deps) *cobra.Command {
 		Short: "Mark a session done and stop its agent, keeping its branch",
 		Long: `Mark a session done, stop its agent, and delete its session token. The
 worktree and the branch stay, so you can push them. Pushing and opening a
-pull request are not automated until M4.`,
+pull request are not automated until M4.
+
+For an openshell session, zt first brings the sandbox's branch home: it
+bundles the branch in the sandbox, downloads the bundle and fast-forwards
+the host branch to it. Then it deletes the sandbox. Work the agent did not
+commit stays in the sandbox and is lost. When the branch cannot come home,
+zt keeps the sandbox and the session, so you can rerun zt done.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return d.done(cmd.Context(), optionalArg(args))
@@ -242,6 +258,10 @@ func (d Deps) done(ctx context.Context, arg string) error {
 		return err
 	}
 	id := short(rec.SessionID)
+	l, err := d.launcherFor(rec.Launcher)
+	if err != nil {
+		return err
+	}
 	_, err = c.api.SetSessionStatus(ctx, rec.SessionID, client.SessionDone)
 	switch {
 	case client.HasStatus(err, http.StatusConflict):
@@ -249,7 +269,7 @@ func (d Deps) done(ctx context.Context, arg string) error {
 	case err != nil:
 		return fmt.Errorf("mark session %s done: %w", id, err)
 	}
-	if err := d.Launcher.Stop(ctx, rec.Launcher); err != nil {
+	if err := l.Stop(ctx, rec.Launcher); err != nil {
 		return fmt.Errorf("session %s is done, but stopping its agent failed; rerun zt done %s: %w", id, id, err)
 	}
 	if err := store.RemoveSessionFiles(rec.SessionID); err != nil {
@@ -263,6 +283,9 @@ func (d Deps) done(ctx context.Context, arg string) error {
 
 	w := d.Stdout
 	fmt.Fprintf(w, "Session %s is done and its agent is stopped.\n", id)
+	if sandboxed(l) {
+		fmt.Fprintf(w, "zt brought the branch home from sandbox %s and deleted the sandbox.\n", rec.Launcher.Name)
+	}
 	fmt.Fprintln(w, "Pushing and opening a pull request are not automated until M4. zt kept the branch and the worktree:")
 	fmt.Fprintf(w, "  branch    %s\n  worktree  %s\n", rec.Launcher.Branch, rec.Launcher.Worktree)
 	fmt.Fprintf(w, "Push it yourself: git -C %s push -u origin %s\n", rec.Launcher.Worktree, rec.Launcher.Branch)

@@ -43,7 +43,8 @@ type Deps struct {
 	IsTTY             func() bool // whether Stdin is a terminal a person types into
 	Getenv            func(string) string
 	Now               func() time.Time
-	Launcher          launcher.Launcher
+	Launcher          launcher.Launcher   // the default launcher
+	Launchers         []launcher.Launcher // the others, which --launcher can name
 	Executable        func() (string, error)
 	Getwd             func() (string, error)
 	Hostname          func() (string, error)
@@ -70,6 +71,7 @@ func SystemDeps() Deps {
 		Getenv:            os.Getenv,
 		Now:               time.Now,
 		Launcher:          launcher.NewLocalDev(),
+		Launchers:         []launcher.Launcher{launcher.NewOpenShell()},
 		Executable:        os.Executable,
 		Getwd:             os.Getwd,
 		Hostname:          os.Hostname,

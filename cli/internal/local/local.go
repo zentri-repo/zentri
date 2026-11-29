@@ -31,6 +31,8 @@ type Config struct {
 	Handle  string `json:"handle,omitempty"`
 	Project string `json:"project,omitempty"` // default project name or ID
 	Agent   string `json:"agent,omitempty"`   // default agent command line
+	// Launcher is the default launcher, "local-dev" or "openshell".
+	Launcher string `json:"launcher,omitempty"`
 }
 
 // ConfigPath returns $ZENTRI_CONFIG, else $XDG_CONFIG_HOME/zentri/config.json

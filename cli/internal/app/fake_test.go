@@ -279,12 +279,55 @@ func (f *fakeLauncher) Stop(_ context.Context, h launcher.Handle) error {
 	return nil
 }
 
-// harness runs zt commands against one fake coordinator, one fake launcher
-// and private temp dirs.
+// fakeSandbox is a fake launcher named openshell, so zt treats it as a
+// sandbox. It takes uploads the way the openshell launcher does.
+type fakeSandbox struct {
+	*fakeLauncher
+	uploadErr error
+	uploads   map[string]string      // the content of each upload, by name
+	staged    map[string]fs.FileMode // the mode of each file Upload got, by path
+}
+
+func (f *fakeSandbox) Name() string    { return launcher.OpenShellName }
+func (f *fakeSandbox) Warning() string { return "" }
+
+func (f *fakeSandbox) Launch(ctx context.Context, s launcher.Spec) (launcher.Handle, error) {
+	h, err := f.fakeLauncher.Launch(ctx, s)
+	if err != nil {
+		return launcher.Handle{}, err
+	}
+	h.Launcher, h.Workdir = launcher.OpenShellName, "/sandbox/repo"
+	return h, nil
+}
+
+func (f *fakeSandbox) Upload(_ context.Context, _ launcher.Handle, src, name string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.uploadErr != nil {
+		return "", f.uploadErr
+	}
+	fi, err := os.Lstat(src)
+	if err != nil {
+		return "", err
+	}
+	b, err := os.ReadFile(src)
+	if err != nil {
+		return "", err
+	}
+	if f.uploads == nil {
+		f.uploads, f.staged = map[string]string{}, map[string]fs.FileMode{}
+	}
+	f.uploads[name], f.staged[src] = string(b), fi.Mode()
+	return "/sandbox/repo/.zentri/uploads/" + name, nil
+}
+
+// harness runs zt commands against one fake coordinator, one fake launcher,
+// one fake sandbox launcher and private temp dirs.
 type harness struct {
 	t      *testing.T
 	api    *fakeAPI
 	launch *fakeLauncher
+	shell  *fakeSandbox
 	env    map[string]string
 	repo   string
 	tty    bool
@@ -322,6 +365,7 @@ func newHarness(t *testing.T) *harness {
 		t:      t,
 		api:    newFakeAPI(t),
 		launch: &fakeLauncher{},
+		shell:  &fakeSandbox{fakeLauncher: &fakeLauncher{}},
 		env: map[string]string{
 			"ZENTRI_CONFIG":  filepath.Join(dir, "config", "zentri", "config.json"),
 			"XDG_STATE_HOME": filepath.Join(dir, "state"),
@@ -371,6 +415,7 @@ func (h *harness) run(args ...string) (stdout, stderr string, err error) {
 		Getenv:            func(k string) string { return h.env[k] },
 		Now:               func() time.Time { return h.now },
 		Launcher:          h.launch,
+		Launchers:         []launcher.Launcher{h.shell},
 		Executable:        func() (string, error) { return "/usr/local/bin/zt", nil },
 		Getwd:             func() (string, error) { return h.repo, nil },
 		Hostname:          func() (string, error) { return "testhost", nil },

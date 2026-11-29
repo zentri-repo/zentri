@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package launcher starts coding-agent sessions for the CLI. It lives in pkg,
-// not the server, because the local-dev launcher must run on the engineer's
-// machine, where the tmux session lives (ADR-0006). The sandboxed openshell
-// launcher arrives in M4 behind the same interface (ADR-0004).
+// not the server, because a launcher runs on the engineer's machine, where
+// the session lives (ADR-0006). local-dev runs the agent in tmux on the host.
+// openshell runs it in an OpenShell sandbox through the openshell CLI
+// (ADR-0008 section 3).
 package launcher
 
 import "context"
@@ -15,22 +16,30 @@ type Spec struct {
 	RepoDir      string            // any directory inside the user's git repo
 	AgentCommand []string          // argv of the agent, e.g. ["claude"]; required
 	Prompt       string            // optional last argument of the agent, after the arguments Prepare adds
-	Env          map[string]string // NON-secret env for the agent window (paths, IDs, server URL)
-	Sidecar      []string          // optional argv run in a second tmux window named "zentri"
+	Env          map[string]string // NON-secret env for the agent (paths, IDs, server URL)
+	Sidecar      []string          // optional argv run in a second tmux window named "zentri"; local-dev only
 	// Prepare, when set, runs in the new worktree before the agent starts.
 	// Its env joins Env, and its args go between AgentCommand and Prompt.
 	// They are checked like the rest of the Spec, so they must not hold a
 	// token or set a key that Env sets. When Prepare or that check fails,
-	// Launch removes the worktree and the branch again.
+	// Launch removes the worktree and the branch again. local-dev only.
 	Prepare func(ctx context.Context, worktree string) (env map[string]string, args []string, err error)
+	// TokenFile is the host path of the session token file. openshell
+	// copies the file into the sandbox. local-dev ignores it.
+	TokenFile string
+	// EditsFailOpen is the project's edits_fail_open. openshell passes it
+	// to the sandbox. local-dev ignores it: its hooks read the state file.
+	EditsFailOpen bool
 }
 
 // Handle is what the CLI stores to find the session again.
 type Handle struct {
-	Launcher string `json:"launcher"` // "local-dev"
-	Name     string `json:"name"`     // tmux session name
-	Worktree string `json:"worktree"`
+	Launcher string `json:"launcher"` // "local-dev" or "openshell"
+	Name     string `json:"name"`     // the tmux session, and for openshell the sandbox
+	Worktree string `json:"worktree"` // on the host
 	Branch   string `json:"branch"`
+	// Workdir is the agent's clone inside the sandbox, for openshell.
+	Workdir string `json:"workdir,omitempty"`
 }
 
 // Launcher starts and manages agent sessions.
@@ -45,4 +54,11 @@ type Launcher interface {
 	// Stop ends the session and keeps its worktree and branch. Stopping a
 	// session that is already gone is not an error.
 	Stop(ctx context.Context, h Handle) error
+}
+
+// Uploader is a Launcher whose agent does not see the host's worktree.
+// Upload copies the regular file at src into the session's .zentri/uploads
+// under name and returns the path that the agent sees.
+type Uploader interface {
+	Upload(ctx context.Context, h Handle, src, name string) (string, error)
 }

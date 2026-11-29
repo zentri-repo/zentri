@@ -38,8 +38,8 @@ var choiceHelp = map[string]string{
 }
 
 type startOpts struct {
-	agent, fork, resolution, project, repo, queued string
-	yes, json                                      bool
+	agent, fork, resolution, project, repo, queued, launcher string
+	yes, json                                                bool
 }
 
 func newStartCmd(d Deps) *cobra.Command {
@@ -57,6 +57,13 @@ can rerun with --resolution or --yes.
 
 The agent command comes from --agent, then ZENTRI_AGENT, then the config's
 "agent", then "claude". zt passes the prompt as its last argument.
+
+The launcher comes from --launcher, then ZENTRI_LAUNCHER, then the config's
+"launcher", then local-dev. local-dev runs the agent on this machine with
+your permissions. openshell runs it in an OpenShell sandbox, through the
+openshell CLI and a gateway you run, from a zentri-agent image you built.
+The sandbox clones the branch, and zt done brings the branch home and
+deletes the sandbox.
 
 Every worktree gets a git pre-commit hook that warns when a staged file is
 held by another session. When the agent is claude, codex or opencode, zt
@@ -93,6 +100,7 @@ prompt you pass, else the intent's summary.`,
 	f.StringVar(&o.repo, "repo", "", "git repository to branch the worktree from (default the current directory)")
 	f.BoolVar(&o.json, "json", false, "print the registration result as JSON and never ask")
 	f.StringVar(&o.queued, "queued", "", "start this queued intent of yours (full ID) instead of registering a new task")
+	f.StringVar(&o.launcher, "launcher", "", `where the agent runs: "local-dev" or "openshell" (default "local-dev")`)
 	return cmd
 }
 
@@ -100,9 +108,10 @@ prompt you pass, else the intent's summary.`,
 // coordinator hears about the task, so a bad flag never leaves a session
 // behind.
 type launchPlan struct {
+	launcher  launcher.Launcher
 	agent     []string
 	kind      string // kit.AgentKind of agent
-	codexHome string // set for Codex
+	codexHome string // set for Codex on the host
 	repo      string
 	exe       string
 	store     local.Store
@@ -223,9 +232,24 @@ func (d Deps) plan(cfg local.Config, o startOpts) (launchPlan, error) {
 	if err != nil {
 		return launchPlan{}, err
 	}
+	name := o.launcher
+	for _, s := range []string{d.Getenv("ZENTRI_LAUNCHER"), cfg.Launcher} {
+		if name == "" {
+			name = s
+		}
+	}
+	l, err := d.launcherNamed(name)
+	if err != nil {
+		return launchPlan{}, err
+	}
+	if sandboxed(l) {
+		if _, err := launcher.SandboxKit(agent[0]); err != nil {
+			return launchPlan{}, err
+		}
+	}
 	kind := kit.AgentKind(agent)
 	var codexHome string
-	if kind == kit.Codex {
+	if kind == kit.Codex && !sandboxed(l) {
 		if codexHome, err = d.codexHome(); err != nil {
 			return launchPlan{}, err
 		}
@@ -253,7 +277,7 @@ func (d Deps) plan(cfg local.Config, o startOpts) (launchPlan, error) {
 	if err != nil {
 		return launchPlan{}, err
 	}
-	return launchPlan{agent: agent, kind: kind, codexHome: codexHome, repo: repo, exe: exe, store: store}, nil
+	return launchPlan{launcher: l, agent: agent, kind: kind, codexHome: codexHome, repo: repo, exe: exe, store: store}, nil
 }
 
 // codexHome is where Codex reads its profiles: $CODEX_HOME, else ~/.codex.
@@ -431,8 +455,10 @@ func (d Deps) launch(ctx context.Context, c connection, p client.Project, prompt
 	}
 
 	// The Claude Code kit needs flags older releases lack. Checking here,
-	// not in plan, runs the agent only when it would launch.
-	if plan.kind == kit.Claude {
+	// not in plan, runs the agent only when it would launch. A sandbox
+	// image pins its own release.
+	l := plan.launcher
+	if plan.kind == kit.Claude && !sandboxed(l) {
 		out, err := d.AgentVersion(ctx, plan.agent[0])
 		if err == nil {
 			err = adapters.CheckClaudeCodeVersion(out)
@@ -466,7 +492,9 @@ func (d Deps) launch(ctx context.Context, c connection, p client.Project, prompt
 			"ZENTRI_INTENT_ID":          in.ID,
 			"ZENTRI_SESSION_TOKEN_FILE": tokenFile,
 		},
-		Sidecar: []string{plan.exe, "heartbeat", "--session", sid},
+		TokenFile:     tokenFile,
+		EditsFailOpen: p.EditsFailOpen,
+		Sidecar:       []string{plan.exe, "heartbeat", "--session", sid},
 		Prepare: func(ctx context.Context, worktree string) (map[string]string, []string, error) {
 			return kit.Prepare(ctx, worktree, kit.Session{
 				SessionID: sid,
@@ -480,11 +508,17 @@ func (d Deps) launch(ctx context.Context, c connection, p client.Project, prompt
 			})
 		},
 	}
-	fmt.Fprintln(d.Stderr, d.Launcher.Warning())
-	if plan.kind == kit.Codex {
+	if sandboxed(l) {
+		// The image carries the kit, and the sandbox runs the heartbeat.
+		spec.Sidecar, spec.Prepare = nil, nil
+	}
+	if w := l.Warning(); w != "" {
+		fmt.Fprintln(d.Stderr, w)
+	}
+	if plan.kind == kit.Codex && !sandboxed(l) {
 		fmt.Fprintln(d.Stderr, codexTrustNote)
 	}
-	h, err := d.Launcher.Launch(ctx, spec)
+	h, err := l.Launch(ctx, spec)
 	if err != nil {
 		return fail(fmt.Errorf("launch the agent: %w", err))
 	}
@@ -501,7 +535,7 @@ func (d Deps) launch(ctx context.Context, c connection, p client.Project, prompt
 		CreatedAt: d.Now().UTC(),
 	}
 	if err := plan.store.Save(rec); err != nil {
-		stopErr := d.Launcher.Stop(context.WithoutCancel(ctx), h)
+		stopErr := l.Stop(context.WithoutCancel(ctx), h)
 		return fail(errors.Join(fmt.Errorf("save the local session record: %w", err), stopErr))
 	}
 	running, err := c.api.SetSessionStatus(ctx, sid, client.SessionRunning)

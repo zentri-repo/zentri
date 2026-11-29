@@ -34,8 +34,7 @@ const (
 	localDevName    = "local-dev"
 	localDevWarning = "INSECURE: local-dev runs the agent directly on this machine with your user's permissions. " +
 		"There is no sandbox and no egress policy, so the agent can read and change anything you can and reach any host. " +
-		"Use local-dev only with repositories and agents you trust. " +
-		"The sandboxed openshell launcher arrives in M4."
+		"Use local-dev only with repositories and agents you trust, or start the session with --launcher openshell."
 	sidecarWindow = "zentri"
 )
 
@@ -101,44 +100,9 @@ func (l *LocalDev) Launch(ctx context.Context, s Spec) (Handle, error) {
 	if err != nil {
 		return Handle{}, err
 	}
-	if l.WorktreeRoot == "" {
-		return Handle{}, errors.New("launcher: no worktree root; set ZENTRI_WORKTREE_ROOT")
-	}
-	// git -C and tmux -c would resolve a relative root against other directories.
-	root, err := filepath.Abs(l.WorktreeRoot)
+	top, h, err := createWorktree(ctx, l.Git, l.WorktreeRoot, s, id, localDevName)
 	if err != nil {
-		return Handle{}, fmt.Errorf("launcher: worktree root: %w", err)
-	}
-	top, err := l.git(ctx, s.RepoDir, "rev-parse", "--show-toplevel")
-	if err != nil {
-		var exit *exec.ExitError
-		if errors.As(err, &exit) {
-			return Handle{}, fmt.Errorf("%w: %s: %w", ErrNotGitRepo, s.RepoDir, err)
-		}
-		return Handle{}, fmt.Errorf("launcher: %w", err)
-	}
-
-	leaf := sanitizeSlug(s.Slug) + "-" + id
-	h := Handle{
-		Launcher: localDevName,
-		Name:     "zentri-" + id,
-		Worktree: filepath.Join(root, filepath.Base(top), leaf),
-		Branch:   "zentri/" + leaf,
-	}
-	if _, err := l.git(ctx, top, "check-ref-format", "--branch", h.Branch); err != nil {
-		return Handle{}, fmt.Errorf("launcher: branch %q: %w", h.Branch, err)
-	}
-	switch _, err := os.Lstat(h.Worktree); {
-	case err == nil:
-		return Handle{}, fmt.Errorf("launcher: worktree %s: %w", h.Worktree, fs.ErrExist)
-	case !errors.Is(err, fs.ErrNotExist):
-		return Handle{}, fmt.Errorf("launcher: %w", err)
-	}
-	if err := os.MkdirAll(filepath.Dir(h.Worktree), 0o700); err != nil {
-		return Handle{}, fmt.Errorf("launcher: %w", err)
-	}
-	if _, err := l.git(ctx, top, "worktree", "add", "-b", h.Branch, h.Worktree, "HEAD"); err != nil {
-		return Handle{}, fmt.Errorf("launcher: %w", err)
+		return Handle{}, err
 	}
 	// A canceled ctx must not stop the cleanup.
 	final, err := prepare(ctx, s, h.Worktree)
@@ -149,6 +113,63 @@ func (l *LocalDev) Launch(ctx context.Context, s Spec) (Handle, error) {
 		return Handle{}, errors.Join(fmt.Errorf("launcher: %w", err), l.rollback(context.WithoutCancel(ctx), top, h))
 	}
 	return h, nil
+}
+
+// createWorktree makes the worktree and branch that every launcher gives a
+// session: branch zentri/<slug>-<id> from HEAD, checked out under
+// <root>/<repo>/<slug>-<id>. It returns the repository's top directory and
+// a Handle with Launcher, Name, Worktree and Branch set.
+func createWorktree(ctx context.Context, gitBin, worktreeRoot string, s Spec, id, launcherName string) (string, Handle, error) {
+	if worktreeRoot == "" {
+		return "", Handle{}, errors.New("launcher: no worktree root; set ZENTRI_WORKTREE_ROOT")
+	}
+	// git -C and tmux -c would resolve a relative root against other directories.
+	root, err := filepath.Abs(worktreeRoot)
+	if err != nil {
+		return "", Handle{}, fmt.Errorf("launcher: worktree root: %w", err)
+	}
+	top, err := gitIn(ctx, gitBin, s.RepoDir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			return "", Handle{}, fmt.Errorf("%w: %s: %w", ErrNotGitRepo, s.RepoDir, err)
+		}
+		return "", Handle{}, fmt.Errorf("launcher: %w", err)
+	}
+
+	leaf := sanitizeSlug(s.Slug) + "-" + id
+	h := Handle{
+		Launcher: launcherName,
+		Name:     "zentri-" + id,
+		Worktree: filepath.Join(root, filepath.Base(top), leaf),
+		Branch:   "zentri/" + leaf,
+	}
+	if _, err := gitIn(ctx, gitBin, top, "check-ref-format", "--branch", h.Branch); err != nil {
+		return "", Handle{}, fmt.Errorf("launcher: branch %q: %w", h.Branch, err)
+	}
+	switch _, err := os.Lstat(h.Worktree); {
+	case err == nil:
+		return "", Handle{}, fmt.Errorf("launcher: worktree %s: %w", h.Worktree, fs.ErrExist)
+	case !errors.Is(err, fs.ErrNotExist):
+		return "", Handle{}, fmt.Errorf("launcher: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(h.Worktree), 0o700); err != nil {
+		return "", Handle{}, fmt.Errorf("launcher: %w", err)
+	}
+	if _, err := gitIn(ctx, gitBin, top, "worktree", "add", "-b", h.Branch, h.Worktree, "HEAD"); err != nil {
+		return "", Handle{}, fmt.Errorf("launcher: %w", err)
+	}
+	return top, h, nil
+}
+
+// removeWorktree undoes createWorktree.
+func removeWorktree(ctx context.Context, gitBin, top string, h Handle) error {
+	_, werr := gitIn(ctx, gitBin, top, "worktree", "remove", "--force", h.Worktree)
+	_, berr := gitIn(ctx, gitBin, top, "branch", "-D", h.Branch)
+	if err := errors.Join(werr, berr); err != nil {
+		return fmt.Errorf("launcher: rollback left %s or branch %s behind: %w", h.Worktree, h.Branch, err)
+	}
+	return nil
 }
 
 // prepare runs s.Prepare in the worktree and returns s with the agent's
@@ -283,12 +304,7 @@ func execArgv(argv []string) []string {
 func target(h Handle) string { return "=" + h.Name }
 
 func (l *LocalDev) rollback(ctx context.Context, top string, h Handle) error {
-	_, werr := l.git(ctx, top, "worktree", "remove", "--force", h.Worktree)
-	_, berr := l.git(ctx, top, "branch", "-D", h.Branch)
-	if err := errors.Join(werr, berr); err != nil {
-		return fmt.Errorf("launcher: rollback left %s or branch %s behind: %w", h.Worktree, h.Branch, err)
-	}
-	return nil
+	return removeWorktree(ctx, l.Git, top, h)
 }
 
 // Attach runs tmux attach-session on the LocalDev's stdio. Inside tmux it
@@ -352,9 +368,9 @@ func checkHandle(h Handle) error {
 	return nil
 }
 
-// git runs git -C dir and returns stdout without its final newline.
-func (l *LocalDev) git(ctx context.Context, dir string, args ...string) (string, error) {
-	return run(ctx, "git "+args[0], l.Git, append([]string{"-C", dir}, args...))
+// gitIn runs git -C dir and returns stdout without its final newline.
+func gitIn(ctx context.Context, gitBin, dir string, args ...string) (string, error) {
+	return run(ctx, "git "+args[0], gitBin, append([]string{"-C", dir}, args...))
 }
 
 // tmux runs one tmux command. tmux's parser ends a command at an argument

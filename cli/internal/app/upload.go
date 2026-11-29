@@ -3,6 +3,7 @@
 package app
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"zentri.dev/zentri/cli/internal/local"
+	"zentri.dev/zentri/pkg/launcher"
 )
 
 const (
@@ -43,19 +45,23 @@ ignores .zentri, so the copy is never committed.
 The session is --session, else $ZENTRI_SESSION_ID, else the only live
 session on this machine. FILE must be a regular file of at most 50 MiB, not
 a symlink. The copy keeps FILE's name with anything but letters, digits,
-'.', '-' and '_' replaced; a name already taken gets -1, -2 and so on.`,
+'.', '-' and '_' replaced; a name already taken gets -1, -2 and so on.
+
+For an openshell session, zt copies FILE into the sandbox's
+.zentri/uploads instead and prints the path the agent sees there. A file
+of the same name there is replaced.`,
 		Example: `  zt upload ~/Downloads/mockup.png
   zt upload --session 1a2b3c4d spec.pdf`,
 		Args: cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
-			return d.upload(args[0], session)
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return d.upload(cmd.Context(), args[0], session)
 		},
 	}
 	cmd.Flags().StringVar(&session, "session", "", "session ID or its last 4 or more characters (default $ZENTRI_SESSION_ID, then the only live session)")
 	return cmd
 }
 
-func (d Deps) upload(src, session string) error {
+func (d Deps) upload(ctx context.Context, src, session string) error {
 	if session == "" {
 		session = d.Getenv("ZENTRI_SESSION_ID")
 	}
@@ -74,6 +80,13 @@ func (d Deps) upload(src, session string) error {
 	if !live(rec) {
 		return fmt.Errorf("session %s is done; zt upload copies only into a live session", short(rec.SessionID))
 	}
+	l, err := d.launcherFor(rec.Launcher)
+	if err != nil {
+		return err
+	}
+	if u, ok := l.(launcher.Uploader); ok {
+		return d.uploadThrough(ctx, u, rec, src)
+	}
 	wt := rec.Launcher.Worktree
 	if !filepath.IsAbs(wt) {
 		return fmt.Errorf("session %s has no worktree on this machine", short(rec.SessionID))
@@ -88,6 +101,35 @@ func (d Deps) upload(src, session string) error {
 		return err
 	}
 	fmt.Fprintln(d.Stdout, filepath.Join(wt, uploadsDir, name))
+	return nil
+}
+
+// uploadThrough copies src into a private directory first, with the checks
+// and limits of a worktree upload, and hands that copy to u. src could be
+// swapped for a symlink after the checks, and u would follow it.
+func (d Deps) uploadThrough(ctx context.Context, u launcher.Uploader, rec local.Record, src string) error {
+	in, err := openUpload(src)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = in.Close() }()
+	stage, err := os.MkdirTemp("", "zentri-upload-")
+	if err != nil {
+		return fmt.Errorf("upload: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(stage) }()
+	if err := os.Mkdir(filepath.Join(stage, zentriDir), 0o700); err != nil {
+		return fmt.Errorf("upload: %w", err)
+	}
+	name, err := copyUpload(stage, uploadName(src), in)
+	if err != nil {
+		return err
+	}
+	dest, err := u.Upload(ctx, rec.Launcher, filepath.Join(stage, uploadsDir, name), name)
+	if err != nil {
+		return fmt.Errorf("upload into session %s: %w", short(rec.SessionID), err)
+	}
+	fmt.Fprintln(d.Stdout, dest)
 	return nil
 }
 

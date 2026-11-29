@@ -9,15 +9,24 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"zentri.dev/zentri/pkg/launcher"
 )
+
+func TestSandboxHostAliasIsTheLaunchers(t *testing.T) {
+	if sandboxHostAlias != launcher.SandboxHostAlias {
+		t.Fatalf("sandboxHostAlias = %q, launcher.SandboxHostAlias = %q", sandboxHostAlias, launcher.SandboxHostAlias)
+	}
+}
 
 func TestCheckServerAllowsPlainHTTPOnlyForLoopback(t *testing.T) {
 	ok := map[string]string{
-		"https://zentri.example.com/":     "https://zentri.example.com",
-		"https://zentri.example.com/api/": "https://zentri.example.com/api",
-		"http://localhost:8080":           "http://localhost:8080",
-		"http://127.0.0.2:8080/":          "http://127.0.0.2:8080",
-		"http://[::1]:8080":               "http://[::1]:8080",
+		"https://zentri.example.com/":         "https://zentri.example.com",
+		"https://zentri.example.com/api/":     "https://zentri.example.com/api",
+		"http://localhost:8080":               "http://localhost:8080",
+		"http://127.0.0.2:8080/":              "http://127.0.0.2:8080",
+		"http://[::1]:8080":                   "http://[::1]:8080",
+		"http://host.openshell.internal:8080": "http://host.openshell.internal:8080",
 	}
 	for in, want := range ok {
 		got, err := CheckServer(in)
@@ -25,7 +34,8 @@ func TestCheckServerAllowsPlainHTTPOnlyForLoopback(t *testing.T) {
 			t.Errorf("CheckServer(%q) = %q, %v; want %q", in, got, err, want)
 		}
 	}
-	for _, in := range []string{"http://zentri.example.com", "http://10.0.0.5", "http://localhost.example.com"} {
+	for _, in := range []string{"http://zentri.example.com", "http://10.0.0.5", "http://localhost.example.com",
+		"http://host.openshell.internal.example.com", "http://evil-host.openshell.internal", "http://openshell.internal"} {
 		if _, err := CheckServer(in); !errors.Is(err, ErrInsecureServer) {
 			t.Errorf("CheckServer(%q) err = %v, want ErrInsecureServer", in, err)
 		}

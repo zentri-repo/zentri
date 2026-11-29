@@ -70,7 +70,8 @@ func HasCode(err error, code string) bool {
 }
 
 // CheckServer validates a coordinator URL and returns it without a trailing
-// slash. It refuses plain http unless the host is loopback.
+// slash. It refuses plain http unless the host is loopback or
+// sandboxHostAlias.
 func CheckServer(raw string) (string, error) {
 	// Until the URL is known to hold no userinfo, errors must not echo it:
 	// someone may have pasted a token into it.
@@ -85,7 +86,7 @@ func CheckServer(raw string) (string, error) {
 	switch u.Scheme {
 	case "https":
 	case "http":
-		if !loopback(u.Hostname()) {
+		if !loopback(u.Hostname()) && !strings.EqualFold(u.Hostname(), sandboxHostAlias) {
 			return "", fmt.Errorf("server URL %q: %w", raw, ErrInsecureServer)
 		}
 	default:
@@ -95,6 +96,11 @@ func CheckServer(raw string) (string, error) {
 	u.RawPath = ""
 	return u.String(), nil
 }
+
+// sandboxHostAlias is how an OpenShell sandbox names the gateway host. Its
+// traffic stays on that host like loopback traffic (ADR-0008 3.7). It is
+// launcher.SandboxHostAlias, which this package does not import.
+const sandboxHostAlias = "host.openshell.internal"
 
 func loopback(host string) bool {
 	if strings.EqualFold(host, "localhost") {
