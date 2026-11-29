@@ -266,7 +266,7 @@ func (r *doctorRun) coordinator(ctx context.Context) checkResult {
 			fmt.Sprintf("%s is not ready: /readyz answered %d %s %s", r.server, code, ready.Status, ready.Reason),
 			"check the coordinator's logs and its database")
 	}
-	return newCheck(name, statusOK, r.server+" is live and ready; its version is unknown, since the coordinator does not report one", "")
+	return newCheck(name, statusOK, r.server+" is live and ready", "")
 }
 
 func (r *doctorRun) token(ctx context.Context) checkResult {
@@ -287,7 +287,22 @@ func (r *doctorRun) token(ctx context.Context) checkResult {
 	case err != nil:
 		return newCheck(name, statusFail, err.Error(), "check the coordinator's logs")
 	}
-	return newCheck(name, statusOK, fmt.Sprintf("the stored user token works for %s (%s)", me.Handle, me.Role), "")
+	detail := fmt.Sprintf("the stored user token works for %s (%s); %s", me.Handle, me.Role, r.serverInfo(ctx))
+	return newCheck(name, statusOK, detail, "")
+}
+
+// serverInfo describes the coordinator's build. It needs the user token, so
+// the token check reports it. A coordinator older than GET /v1/server
+// answers 404.
+func (r *doctorRun) serverInfo(ctx context.Context) string {
+	info, err := r.api.Server(ctx)
+	switch {
+	case client.HasStatus(err, http.StatusNotFound):
+		return "the coordinator does not report its version"
+	case err != nil:
+		return "its version is unknown: " + err.Error()
+	}
+	return fmt.Sprintf("coordinator version %s, embedder %s", info.Version, info.Embedder)
 }
 
 func (r *doctorRun) git(ctx context.Context) checkResult {

@@ -279,6 +279,13 @@ func (c *Client) Me(ctx context.Context) (Me, error) {
 	return out, c.do(ctx, http.MethodGet, "/v1/me", nil, nil, &out)
 }
 
+// Server reports the coordinator's version and embedder. It needs a user
+// or admin token.
+func (c *Client) Server(ctx context.Context) (ServerInfo, error) {
+	var out ServerInfo
+	return out, c.do(ctx, http.MethodGet, "/v1/server", nil, nil, &out)
+}
+
 // Projects lists the org's projects.
 func (c *Client) Projects(ctx context.Context) ([]Project, error) {
 	var out struct {

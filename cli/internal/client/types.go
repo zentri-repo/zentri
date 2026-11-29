@@ -86,6 +86,12 @@ type Me struct {
 	Scopes    []string `json:"scopes"`
 }
 
+// ServerInfo is what the coordinator reports about itself.
+type ServerInfo struct {
+	Version  string `json:"version"`
+	Embedder string `json:"embedder"`
+}
+
 // Project is a repository the org coordinates work on.
 type Project struct {
 	ID   string `json:"id"`

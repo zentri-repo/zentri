@@ -37,9 +37,10 @@ type doctorHarness struct {
 func newDoctorHarness(t *testing.T) *doctorHarness {
 	t.Helper()
 	h := &doctorHarness{harness: newHarness(t), routes: map[string]http.HandlerFunc{
-		"/healthz": reply(200, map[string]any{"status": "ok"}),
-		"/readyz":  reply(200, map[string]any{"status": "ready"}),
-		"/v1/me":   reply(200, map[string]any{"token_id": "t1", "kind": "user", "org_id": orgID, "user_id": userID, "handle": "alice", "role": "member", "scopes": []string{}}),
+		"/healthz":   reply(200, map[string]any{"status": "ok"}),
+		"/readyz":    reply(200, map[string]any{"status": "ready"}),
+		"/v1/me":     reply(200, map[string]any{"token_id": "t1", "kind": "user", "org_id": orgID, "user_id": userID, "handle": "alice", "role": "member", "scopes": []string{}}),
+		"/v1/server": reply(200, map[string]any{"version": "1.4.0", "embedder": "hash-v1"}),
 	}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h.mu.Lock()
@@ -196,7 +197,7 @@ func TestDoctorChecks(t *testing.T) {
 		{"permissions state file others may read", func(h *doctorHarness) { h.chmod(local.StatePath(h.store().TokenPath(sessionID)), 0o604) }, "permissions", statusFail, sessionID + ".state is 0604"},
 		{"permissions directory others may write", func(h *doctorHarness) { h.chmod(h.store().Dir, 0o777) }, "permissions", statusFail, "sessions is 0777"},
 
-		{"coordinator ok", nil, "coordinator", statusOK, "is live and ready; its version is unknown"},
+		{"coordinator ok", nil, "coordinator", statusOK, "is live and ready"},
 		{"coordinator without a config", func(h *doctorHarness) { _ = os.Remove(h.env["ZENTRI_CONFIG"]) }, "coordinator", statusFail, "not checked, because the config check failed"},
 		{"coordinator unreachable", func(h *doctorHarness) {
 			srv := httptest.NewServer(http.NotFoundHandler())
@@ -208,7 +209,11 @@ func TestDoctorChecks(t *testing.T) {
 			h.route("/readyz", reply(503, map[string]any{"status": "unavailable", "reason": "database unreachable"}))
 		}, "coordinator", statusFail, "is not ready: /readyz answered 503 unavailable database unreachable"},
 
-		{"token ok", nil, "token", statusOK, "the stored user token works for alice (member)"},
+		{"token ok", nil, "token", statusOK, "the stored user token works for alice (member); coordinator version 1.4.0, embedder hash-v1"},
+		{"token on a coordinator without a version", func(h *doctorHarness) { h.route("/v1/server", http.NotFound) }, "token", statusOK, "the coordinator does not report its version"},
+		{"token with a version that drives the terminal", func(h *doctorHarness) {
+			h.route("/v1/server", reply(200, map[string]any{"version": "1.4.0\x1b[2J", "embedder": "hash-v1"}))
+		}, "token", statusOK, "coordinator version 1.4.0 [2J, embedder hash-v1"},
 		{"token without a config", func(h *doctorHarness) { _ = os.Remove(h.env["ZENTRI_CONFIG"]) }, "token", statusFail, "not checked, because the config check failed"},
 		{"token with the coordinator down", func(h *doctorHarness) {
 			srv := httptest.NewServer(http.NotFoundHandler())
