@@ -119,6 +119,21 @@ paths:
               schema: { $ref: "#/components/schemas/Me" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "429": { $ref: "#/components/responses/TooMany" }
+  /v1/server:
+    get:
+      operationId: getServer
+      tags: [auth]
+      summary: Report the coordinator's version and embedder
+      description: For `zt doctor`. A user or admin token may call it. Session and integration tokens get 403.
+      responses:
+        "200":
+          description: The coordinator.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServerInfo" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
   /v1/users:
     post:
       operationId: createUser
@@ -1351,6 +1366,16 @@ components:
         token: { type: string, description: "The user token. Shown only once." }
         token_info: { $ref: "#/components/schemas/TokenInfo" }
         user: { $ref: "#/components/schemas/User" }
+    ServerInfo:
+      type: object
+      required: [version, embedder]
+      properties:
+        version:
+          type: string
+          description: "The build version, or `dev` for a local build."
+        embedder:
+          type: string
+          description: The model name the intent embedder stores with each vector.
     Me:
       type: object
       required: [token_id, kind, org_id, scopes]

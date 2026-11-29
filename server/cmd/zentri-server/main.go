@@ -208,6 +208,7 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 			Metrics:    metrics,
 			// Beyond loopback, /metrics needs a token (ADR-0008).
 			MetricsPublic: api.LoopbackAddr(cfg.addr),
+			EmbedderModel: models.Embedder.Model(),
 			Tracing:       tracing,
 			Log:           log,
 			Clock:         clk,

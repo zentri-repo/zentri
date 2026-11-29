@@ -32,6 +32,7 @@ var routes = []Route{
 
 	{Method: "POST", Pattern: "/v1/auth/redeem", OperationID: "redeemInvite", h: redeemInvite},
 	{Method: "GET", Pattern: "/v1/me", OperationID: "getMe", Action: auth.MeRead, h: getMe},
+	{Method: "GET", Pattern: "/v1/server", OperationID: "getServer", Action: auth.ServerRead, h: getServer},
 
 	{Method: "POST", Pattern: "/v1/users", OperationID: "createUser", Action: auth.UsersCreate, h: createUser},
 	{Method: "GET", Pattern: "/v1/users", OperationID: "listUsers", Action: auth.UsersList, h: listUsers},

@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"zentri.dev/zentri/pkg/version"
 	"zentri.dev/zentri/server/internal/apperr"
 	"zentri.dev/zentri/server/internal/auth"
 	"zentri.dev/zentri/server/internal/claims"
@@ -108,6 +109,19 @@ func getMe(c *call) (int, any, error) {
 	p := c.p
 	return http.StatusOK, me{TokenID: p.TokenID, Kind: p.Kind, OrgID: p.OrgID, UserID: optID(p.UserID),
 		Handle: p.Handle, Role: p.Role, SessionID: optID(p.SessionID), ProjectID: optID(p.ProjectID), Scopes: p.Scopes}, nil
+}
+
+// serverInfo is what the coordinator says about itself, for zt doctor.
+type serverInfo struct {
+	Version  string `json:"version"`
+	Embedder string `json:"embedder"`
+}
+
+func getServer(c *call) (int, any, error) {
+	if _, err := c.authorize(c.orgResource()); err != nil {
+		return 0, nil, err
+	}
+	return http.StatusOK, serverInfo{Version: version.Version, Embedder: c.s.d.EmbedderModel}, nil
 }
 
 func createUser(c *call) (int, any, error) {

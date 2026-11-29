@@ -14,7 +14,8 @@ type Action string
 
 // Actions, grouped by resource.
 const (
-	MeRead Action = "me.read"
+	MeRead     Action = "me.read"
+	ServerRead Action = "server.read"
 
 	UsersCreate   Action = "users.create"
 	UsersList     Action = "users.list"
@@ -101,6 +102,9 @@ type rule func(p Principal, r Resource) Grant
 // from this table is denied to everyone.
 var rules = map[Action][]rule{
 	MeRead: {anyPrincipal},
+	// The coordinator's version and embedder, for zt doctor (ADR-0008). Agents
+	// and integrations have no use for them.
+	ServerRead: {human},
 
 	UsersCreate:   {role(domain.RoleAdmin)},
 	UsersList:     {role(domain.RoleLead)},

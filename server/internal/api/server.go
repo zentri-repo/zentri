@@ -65,6 +65,8 @@ type Deps struct {
 	// MergeCheck decides pull requests (ADR-0008).
 	MergeCheck *mergecheck.Service
 	Metrics    *telemetry.Metrics
+	// EmbedderModel names the intent embedder, for GET /v1/server.
+	EmbedderModel string
 	// MetricsPublic serves /metrics without a token. Set it only when the
 	// coordinator listens on loopback (see LoopbackAddr).
 	MetricsPublic bool

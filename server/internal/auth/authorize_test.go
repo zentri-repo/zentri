@@ -60,6 +60,7 @@ func (f fixture) principals() map[string]Principal {
 // session "session-own" of project P, owned by "owner".
 var expected = map[Action]string{
 	MeRead:                  "FFFFFFFFFFF.",
+	ServerRead:              "FFFFFFF.....",
 	UsersCreate:             "FF..........",
 	UsersList:               "FFF.........",
 	InvitesCreate:           "FF..........",

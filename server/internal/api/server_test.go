@@ -265,3 +265,21 @@ func TestBadPathIDIs400(t *testing.T) {
 		t.Fatalf("got %d, want 400", rec.Code)
 	}
 }
+
+// zt doctor reads the coordinator's version and embedder with a user token.
+// An agent's session token gets 403.
+func TestServerInfoNeedsAHumanToken(t *testing.T) {
+	s := New(Deps{Authn: fakeAuthn{token: testToken, p: leadPrincipal()}, EmbedderModel: "hash-test"})
+	rec := do(t, s, http.MethodGet, "/v1/server", testToken, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("user token: got %d: %s", rec.Code, rec.Body)
+	}
+	var got serverInfo
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.Version == "" || got.Embedder != "hash-test" {
+		t.Fatalf("body %s: %+v %v", rec.Body, got, err)
+	}
+	s = New(Deps{Authn: fakeAuthn{token: testToken, p: sessionPrincipal()}, EmbedderModel: "hash-test"})
+	if rec := do(t, s, http.MethodGet, "/v1/server", testToken, nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("session token: got %d", rec.Code)
+	}
+}

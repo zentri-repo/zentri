@@ -112,6 +112,7 @@ func TestAuthorizationEveryRoute(t *testing.T) {
 	//                            A L O E R V s p x I F
 	expect := map[string]string{
 		"getMe":                  "1 1 1 1 1 1 1 1 1 1 1",
+		"getServer":              "1 1 1 1 1 1 0 0 0 0 1",
 		"createUser":             "1 0 0 0 0 0 0 0 0 0 1",
 		"listUsers":              "1 1 0 0 0 0 0 0 0 0 1",
 		"createInvite":           "1 0 0 0 0 0 0 0 0 0 0",
