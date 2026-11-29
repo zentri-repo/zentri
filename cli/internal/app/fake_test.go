@@ -79,8 +79,8 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 		"user_id": userID, "handle": "alice", "role": "member", "scopes": []string{},
 	}))
 	f.handle("GET /v1/projects", reply(200, map[string]any{"projects": []any{
-		map[string]any{"id": projectID, "org_id": orgID, "name": "web", "case_insensitive_paths": false, "created_at": "2026-11-01T00:00:00Z"},
-		map[string]any{"id": "01900000-0000-7000-8000-00000000aa02", "org_id": orgID, "name": "api", "case_insensitive_paths": false, "created_at": "2026-11-01T00:00:00Z"},
+		map[string]any{"id": projectID, "org_id": orgID, "name": "web", "case_insensitive_paths": false, "edits_fail_open": false, "created_at": "2026-11-01T00:00:00Z"},
+		map[string]any{"id": "01900000-0000-7000-8000-00000000aa02", "org_id": orgID, "name": "api", "case_insensitive_paths": false, "edits_fail_open": true, "created_at": "2026-11-01T00:00:00Z"},
 	}}))
 	f.handle("GET /v1/intents/{id}", func(w http.ResponseWriter, _ *http.Request) {
 		apiError(w, 404, "not_found", "intent not found")
@@ -205,7 +205,8 @@ func ownDuplicate() map[string]any {
 }
 
 // fakeLauncher records what zt asks of it. At Launch it reads the token file,
-// the way the real agent would.
+// the way the real agent would. When worktree is set, Launch also runs the
+// Spec's Prepare there, as the real launcher does after the checkout.
 type fakeLauncher struct {
 	mu            sync.Mutex
 	specs         []launcher.Spec
@@ -215,6 +216,9 @@ type fakeLauncher struct {
 	attached      []launcher.Handle
 	tokenAtLaunch string
 	modeAtLaunch  fs.FileMode
+	worktree      string
+	prepEnv       map[string]string
+	prepArgs      []string
 }
 
 const fakeWarning = "WARNING: the fake launcher has no sandbox."
@@ -222,7 +226,7 @@ const fakeWarning = "WARNING: the fake launcher has no sandbox."
 func (f *fakeLauncher) Name() string    { return "fake" }
 func (f *fakeLauncher) Warning() string { return fakeWarning }
 
-func (f *fakeLauncher) Launch(_ context.Context, s launcher.Spec) (launcher.Handle, error) {
+func (f *fakeLauncher) Launch(ctx context.Context, s launcher.Spec) (launcher.Handle, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.specs = append(f.specs, s)
@@ -236,9 +240,18 @@ func (f *fakeLauncher) Launch(_ context.Context, s launcher.Spec) (launcher.Hand
 	if f.launchErr != nil {
 		return launcher.Handle{}, f.launchErr
 	}
-	f.alive = true
 	id := s.SessionID[len(s.SessionID)-8:]
-	return launcher.Handle{Launcher: "fake", Name: "zentri-" + id, Worktree: "/work/trees/repo/task-" + id, Branch: "zentri/task-" + id}, nil
+	wt := "/work/trees/repo/task-" + id
+	if f.worktree != "" {
+		wt = f.worktree
+		env, args, err := s.Prepare(ctx, wt)
+		if err != nil {
+			return launcher.Handle{}, err
+		}
+		f.prepEnv, f.prepArgs = env, args
+	}
+	f.alive = true
+	return launcher.Handle{Launcher: "fake", Name: "zentri-" + id, Worktree: wt, Branch: "zentri/task-" + id}, nil
 }
 
 func (f *fakeLauncher) Attach(_ context.Context, h launcher.Handle) error {
@@ -275,6 +288,11 @@ type harness struct {
 	in     io.Reader // when set, replaces stdin
 	tap    io.Writer // when set, also sees stdout as it is written
 	now    time.Time
+	// version and versionErr are what the agent's --version gives;
+	// versions records each program zt asked.
+	version    string
+	versionErr error
+	versions   []string
 }
 
 func newHarness(t *testing.T) *harness {
@@ -292,8 +310,9 @@ func newHarness(t *testing.T) *harness {
 			"ZENTRI_CONFIG":  filepath.Join(dir, "config", "zentri", "config.json"),
 			"XDG_STATE_HOME": filepath.Join(dir, "state"),
 		},
-		repo: repo,
-		now:  time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC),
+		repo:    repo,
+		now:     time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC),
+		version: "2.1.332 (Claude Code)\n",
 	}
 }
 
@@ -340,6 +359,10 @@ func (h *harness) run(args ...string) (stdout, stderr string, err error) {
 		Getwd:             func() (string, error) { return h.repo, nil },
 		Hostname:          func() (string, error) { return "testhost", nil },
 		HeartbeatInterval: time.Millisecond,
+		AgentVersion: func(_ context.Context, program string) (string, error) {
+			h.versions = append(h.versions, program)
+			return h.version, h.versionErr
+		},
 	}
 	root := NewRoot("zt", d)
 	root.SetArgs(args)

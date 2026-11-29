@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"regexp"
 	"strings"
 	"time"
@@ -48,6 +49,8 @@ type Deps struct {
 	HeartbeatInterval time.Duration
 	// HookTimings bound zt hook; the zero value means hook.DefaultTimings.
 	HookTimings hook.Timings
+	// AgentVersion returns what `program --version` prints.
+	AgentVersion func(ctx context.Context, program string) (string, error)
 }
 
 // SystemDeps returns the real outside world.
@@ -65,7 +68,20 @@ func SystemDeps() Deps {
 		Getwd:             os.Getwd,
 		Hostname:          os.Hostname,
 		HeartbeatInterval: time.Minute,
+		AgentVersion:      agentVersion,
 	}
+}
+
+// agentVersion runs `program --version` without a shell and returns its
+// standard output.
+func agentVersion(ctx context.Context, program string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, program, "--version").Output() //nolint:gosec // G204: the agent the person chose to run, and no shell.
+	if err != nil {
+		return "", fmt.Errorf("run %s --version: %w", program, err)
+	}
+	return string(out), nil
 }
 
 // NewRoot builds the command tree. name is "zt" or "zentri".

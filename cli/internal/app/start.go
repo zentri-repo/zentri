@@ -17,10 +17,15 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"zentri.dev/zentri/adapters"
 	"zentri.dev/zentri/cli/internal/client"
+	"zentri.dev/zentri/cli/internal/kit"
 	"zentri.dev/zentri/cli/internal/local"
 	"zentri.dev/zentri/pkg/launcher"
 )
+
+// codexTrustNote tells the person the one step Zentri leaves to them in Codex.
+const codexTrustNote = "Codex runs new hooks only once you trust them. Trust the Zentri hooks in /hooks when Codex asks."
 
 // choiceHelp says what each resolution does, in the words the prompt shows.
 var choiceHelp = map[string]string{
@@ -51,7 +56,13 @@ it asks, and Enter takes the marked default. Elsewhere it exits 2 so a script
 can rerun with --resolution or --yes.
 
 The agent command comes from --agent, then ZENTRI_AGENT, then the config's
-"agent", then "claude". zt passes the prompt as its last argument.`,
+"agent", then "claude". zt passes the prompt as its last argument.
+
+Every worktree gets a git pre-commit hook that warns when a staged file is
+held by another session. When the agent is claude, codex or opencode, zt
+also gives it the Zentri MCP server and hooks that claim each file before
+the agent edits it. Codex reads the shared "zentri" profile, which zt
+keeps in $CODEX_HOME (default ~/.codex).`,
 		Example: `  zt start "add CSV export to the reports page"
   zt start --resolution run_anyway "fix the flaky login test"
   zt start --fork 1a2b3c4d "try the export with streaming instead"`,
@@ -75,10 +86,12 @@ The agent command comes from --agent, then ZENTRI_AGENT, then the config's
 // coordinator hears about the task, so a bad flag never leaves a session
 // behind.
 type launchPlan struct {
-	agent []string
-	repo  string
-	exe   string
-	store local.Store
+	agent     []string
+	kind      string // kit.AgentKind of agent
+	codexHome string // set for Codex
+	repo      string
+	exe       string
+	store     local.Store
 }
 
 func (d Deps) start(ctx context.Context, prompt string, o startOpts) error {
@@ -138,6 +151,13 @@ func (d Deps) plan(cfg local.Config, o startOpts) (launchPlan, error) {
 	if err != nil {
 		return launchPlan{}, err
 	}
+	kind := kit.AgentKind(agent)
+	var codexHome string
+	if kind == kit.Codex {
+		if codexHome, err = d.codexHome(); err != nil {
+			return launchPlan{}, err
+		}
+	}
 	repo := o.repo
 	if repo == "" {
 		if repo, err = d.Getwd(); err != nil {
@@ -161,7 +181,19 @@ func (d Deps) plan(cfg local.Config, o startOpts) (launchPlan, error) {
 	if err != nil {
 		return launchPlan{}, err
 	}
-	return launchPlan{agent: agent, repo: repo, exe: exe, store: store}, nil
+	return launchPlan{agent: agent, kind: kind, codexHome: codexHome, repo: repo, exe: exe, store: store}, nil
+}
+
+// codexHome is where Codex reads its profiles: $CODEX_HOME, else ~/.codex.
+func (d Deps) codexHome() (string, error) {
+	home := d.Getenv("CODEX_HOME")
+	if home == "" && d.Getenv("HOME") != "" {
+		home = filepath.Join(d.Getenv("HOME"), ".codex")
+	}
+	if !filepath.IsAbs(home) {
+		return "", errors.New("zt writes the Zentri profile for Codex to $CODEX_HOME or ~/.codex; set CODEX_HOME or HOME to an absolute path")
+	}
+	return filepath.Clean(home), nil
 }
 
 // forkParent turns --fork into an intent ID: the ID itself if it names an
@@ -325,6 +357,17 @@ func (d Deps) launch(ctx context.Context, c connection, p client.Project, prompt
 		return errors.Join(cause, serr, plan.store.RemoveToken(sid))
 	}
 
+	// The Claude Code kit needs flags older releases lack. Checking here,
+	// not in plan, runs the agent only when it would launch.
+	if plan.kind == kit.Claude {
+		out, err := d.AgentVersion(ctx, plan.agent[0])
+		if err == nil {
+			err = adapters.CheckClaudeCodeVersion(out)
+		}
+		if err != nil {
+			return fail(err)
+		}
+	}
 	tokenFile, err := plan.store.WriteToken(sid, res.Token)
 	if err != nil {
 		return fail(fmt.Errorf("write the session token file: %w", err))
@@ -338,7 +381,8 @@ func (d Deps) launch(ctx context.Context, c connection, p client.Project, prompt
 		SessionID:    sid,
 		Slug:         slug,
 		RepoDir:      plan.repo,
-		AgentCommand: append(slices.Clone(plan.agent), prompt),
+		AgentCommand: slices.Clone(plan.agent),
+		Prompt:       prompt,
 		Env: map[string]string{
 			"ZENTRI_SERVER":             c.cfg.Server,
 			"ZENTRI_PROJECT_ID":         p.ID,
@@ -347,8 +391,24 @@ func (d Deps) launch(ctx context.Context, c connection, p client.Project, prompt
 			"ZENTRI_SESSION_TOKEN_FILE": tokenFile,
 		},
 		Sidecar: []string{plan.exe, "heartbeat", "--session", sid},
+		Prepare: func(ctx context.Context, worktree string) (map[string]string, []string, error) {
+			return kit.Prepare(ctx, worktree, kit.Session{
+				SessionID:     sid,
+				ProjectID:     p.ID,
+				Server:        c.cfg.Server,
+				TokenFile:     tokenFile,
+				Agent:         plan.kind,
+				EditsFailOpen: p.EditsFailOpen,
+				Exe:           plan.exe,
+				CodexHome:     plan.codexHome,
+				Getenv:        d.Getenv,
+			})
+		},
 	}
 	fmt.Fprintln(d.Stderr, d.Launcher.Warning())
+	if plan.kind == kit.Codex {
+		fmt.Fprintln(d.Stderr, codexTrustNote)
+	}
 	h, err := d.Launcher.Launch(ctx, spec)
 	if err != nil {
 		return fail(fmt.Errorf("launch the agent: %w", err))

@@ -171,8 +171,11 @@ func TestStartNewTaskLaunchesWithTokenOnlyInItsFile(t *testing.T) {
 	if !slices.Equal(spec.Sidecar, []string{"/usr/local/bin/zt", "heartbeat", "--session", sessionID}) {
 		t.Fatalf("Sidecar = %q", spec.Sidecar)
 	}
-	if !slices.Equal(spec.AgentCommand, []string{"claude", prompt}) || spec.RepoDir != h.repo {
-		t.Fatalf("AgentCommand = %q, RepoDir = %q", spec.AgentCommand, spec.RepoDir)
+	if !slices.Equal(spec.AgentCommand, []string{"claude"}) || spec.Prompt != prompt || spec.RepoDir != h.repo {
+		t.Fatalf("AgentCommand = %q, Prompt = %q, RepoDir = %q", spec.AgentCommand, spec.Prompt, spec.RepoDir)
+	}
+	if spec.Prepare == nil {
+		t.Fatal("the spec does not prepare the worktree")
 	}
 
 	st := h.api.find("POST", "/v1/sessions/"+sessionID+"/status")
