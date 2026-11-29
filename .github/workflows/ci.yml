@@ -73,7 +73,7 @@ jobs:
         with:
           persist-credentials: false
       # shellcheck is preinstalled on ubuntu-latest.
-      - run: find scripts deploy -name '*.sh' -print0 | xargs -0 -r shellcheck
+      - run: find scripts deploy integrations -name '*.sh' -print0 | xargs -0 -r shellcheck
 
   license-headers:
     runs-on: ubuntu-latest

@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The Zentri merge check as a composite action. It runs check.sh, which needs
+# only bash, curl and jq. README.md shows the workflow that runs it.
+name: Zentri merge check
+description: >-
+  Fails a pull request whose files its Zentri session never claimed, that
+  another session holds, or whose intent ran anyway against live work.
+inputs:
+  url:
+    description: The coordinator's base URL. It must be https, or http on a loopback host.
+    required: true
+  project-id:
+    description: The Zentri project ID.
+    required: true
+  token:
+    description: A Zentri integration token with the checks:read scope. Pass it from a secret.
+    required: true
+  github-token:
+    description: A token that can read the pull request's files. The job's GITHUB_TOKEN with pull-requests read is enough.
+    required: false
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - name: Check the pull request against Zentri
+      shell: bash
+      # Inputs reach the script through the environment, never through the
+      # script text, so no value can change what runs.
+      env:
+        ZENTRI_URL: ${{ inputs.url }}
+        ZENTRI_PROJECT_ID: ${{ inputs.project-id }}
+        ZENTRI_TOKEN: ${{ inputs.token }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: bash "$GITHUB_ACTION_PATH/check.sh"
