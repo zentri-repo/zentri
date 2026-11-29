@@ -36,6 +36,16 @@ func AgentKind(argv []string) string {
 	return filepath.Base(argv[0])
 }
 
+// PromptArgs are the arguments that go before the prompt in the agent's
+// argv. OpenCode runs as `opencode --standalone --prompt <prompt>`; see
+// ADR-0007. The others take the prompt as their last argument.
+func PromptArgs(agent string) []string {
+	if agent == OpenCode {
+		return []string{"--standalone", "--prompt"}
+	}
+	return nil
+}
+
 // Session is what Prepare needs to know about the session it prepares.
 type Session struct {
 	SessionID, ProjectID, Server string
@@ -110,7 +120,7 @@ func Prepare(ctx context.Context, worktree string, s Session) (map[string]string
 			return nil, nil, fmt.Errorf("kit: %w", err)
 		}
 		env["OPENCODE_CONFIG_CONTENT"] = cfg
-		args = []string{"--standalone", "--prompt"}
+		args = PromptArgs(OpenCode)
 	}
 	return env, args, nil
 }

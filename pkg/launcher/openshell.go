@@ -122,6 +122,18 @@ func ImageTag(v string) string {
 	return cmp.Or(t, "dev")
 }
 
+// SessionName is the name of the sandbox that runs session sessionID, a
+// UUID, and of the tmux session in it: zentri- and the last 8 hex digits.
+func SessionName(sessionID string) string {
+	return "zentri-" + strings.ToLower(sessionID[max(0, len(sessionID)-8):])
+}
+
+// IsSessionBranch reports whether branch is the branch that a launcher made
+// for session sessionID.
+func IsSessionBranch(branch, sessionID string) bool {
+	return branchPattern.MatchString(branch) && strings.HasSuffix(branch, strings.TrimPrefix(SessionName(sessionID), "zentri"))
+}
+
 // Name returns "openshell".
 func (o *OpenShell) Name() string { return OpenShellName }
 
@@ -218,6 +230,7 @@ func (o *OpenShell) Launch(ctx context.Context, s Spec) (Handle, error) {
 	if err != nil {
 		return fail(err)
 	}
+	s.Env = o.gitIdentity(ctx, top, s.Env)
 	args, err := o.createArgs(s, h, kit, server, files.policy)
 	if err != nil {
 		return fail(err)
@@ -240,6 +253,24 @@ func (o *OpenShell) Launch(ctx context.Context, s Spec) (Handle, error) {
 		}
 	}
 	return h, nil
+}
+
+// gitIdentity adds the repository's user.name and user.email to env as the
+// GIT_AUTHOR_* and GIT_COMMITTER_* variables, so that the agent can commit
+// in the sandbox, which has no git config, under the user's name. A key
+// already in env wins. It returns a new map.
+func (o *OpenShell) gitIdentity(ctx context.Context, top string, env map[string]string) map[string]string {
+	out := make(map[string]string, len(env)+4)
+	for _, c := range []struct{ key, role string }{{"user.name", "NAME"}, {"user.email", "EMAIL"}} {
+		// git config exits 1 when the key is unset.
+		v, err := gitIn(ctx, o.Git, top, "config", "--get", c.key)
+		if err != nil || v == "" {
+			continue
+		}
+		out["GIT_AUTHOR_"+c.role], out["GIT_COMMITTER_"+c.role] = v, v
+	}
+	maps.Copy(out, env)
+	return out
 }
 
 // staged are the host files that Launch uploads, in a private directory.

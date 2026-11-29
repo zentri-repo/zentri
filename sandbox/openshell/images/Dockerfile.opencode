@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The OpenCode v2.4.2 OpenShell image: zentri, git, tmux, the native
+# opencode binary and the managed OpenCode kit. scripts/build-sandbox-image.sh
+# builds it from a context that holds a Linux zentri; see README.md.
+#
+# The binary is the glibc build from
+# https://github.com/anomalyco/opencode/releases/tag/v2.4.2. The checksums
+# are the digests GitHub lists for opencode-linux-x64.tar.gz and
+# opencode-linux-arm64.tar.gz, checked 2026-11-29. It goes to
+# /usr/local/bin/opencode as a regular file, because the policy names that
+# path and a rule names a real path.
+ARG BASE=nvcr.io/nvidia/base/ubuntu:24.04@sha256:8b39ffabffe34dbd03644f0d92e82587681bca5ced1cf762a9c9d6523e177b17
+
+FROM ${BASE} AS fetch
+ARG TARGETARCH
+ARG OPENCODE_VERSION=2.4.2
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl \
+ && rm -rf /var/lib/apt/lists/*
+RUN set -eu; \
+    case "${TARGETARCH}" in \
+      amd64) platform=linux-x64; sum=452912288f934d1771bd5bd0d8611ba3a6adc3db3ac3333c37facf373770ba66 ;; \
+      arm64) platform=linux-arm64; sum=bf8d18dde87224629341ff398e76c7c17216b9b406affc728b6c1a5c136abf93 ;; \
+      *) echo "no OpenCode build for ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL --proto '=https' -o /opencode.tar.gz \
+      "https://github.com/anomalyco/opencode/releases/download/v${OPENCODE_VERSION}/opencode-${platform}.tar.gz"; \
+    echo "${sum}  /opencode.tar.gz" | sha256sum -c -; \
+    mkdir /out; \
+    tar -xzf /opencode.tar.gz -C /out --no-same-owner opencode
+
+FROM ${BASE}
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates git tmux \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY --from=fetch --chmod=0755 /out/opencode /usr/local/bin/opencode
+COPY --chmod=0755 zentri /usr/local/bin/
+
+# The policy denies the model catalog and the update check, so OpenCode
+# does not try them. The sandbox's main process gets these from the image.
+ENV OPENCODE_DISABLE_MODELS_FETCH=1 \
+    OPENCODE_DISABLE_AUTOUPDATE=1
+
+# The kit is /etc/opencode/opencode.json and the plugin it names, and the
+# sandbox marker. /var/lib/zentri holds the session token file, so only the
+# sandbox user may read it.
+RUN /usr/local/bin/zentri kit render --target sandbox --agent opencode --out / \
+ && install -d -m 0700 -o 1000 -g 1000 /var/lib/zentri
+
+USER 1000:1000

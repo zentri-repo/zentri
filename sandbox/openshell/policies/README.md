@@ -15,7 +15,7 @@ One policy template per agent, for OpenShell v0.1.10 ([ADR-0008](../../../docs/a
 - The coordinator is allowed for `/usr/local/bin/zentri` only, on `/v1/**`, `/mcp`, and `GET /healthz`. The hooks, the MCP server, and the heartbeat are all that binary. `/metrics` is not allowed.
 - Vendor hosts are allowed for the agent binary only, on port 443. A rule also covers the processes that the binary starts, so commands the agent runs can reach its vendor too.
 - The git remote is allowed for `/usr/bin/git` only, for fetch and push of one repository over HTTPS. The rule is present only when a remote is configured. Without one, work comes home through `zt done`, which downloads a bundle.
-- `/usr`, `/lib`, `/etc`, and `/opt` are read-only. `/sandbox`, `/tmp`, and `/var/lib/zentri` are read-write. Landlock is a hard requirement, so a kernel without it fails the sandbox instead of running it unconfined.
+- `/usr`, `/lib`, `/etc`, and `/opt` are read-only. `/sandbox`, `/tmp`, and `/var/lib/zentri` are read-write, and so are `/dev/pts` and `/dev/ptmx`, since tmux opens a pseudo-terminal for the agent. Landlock is a hard requirement, so a kernel without it fails the sandbox instead of running it unconfined.
 - The workload runs as uid and gid 1000. OpenShell rejects root.
 
 ## Placeholders

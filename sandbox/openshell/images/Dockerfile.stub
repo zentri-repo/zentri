@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The stub agent's OpenShell image: zentri, git, tmux and zentri-stub-agent,
+# a scripted agent that needs no model and no vendor key. scripts/e2e-openshell.sh
+# runs it. scripts/build-sandbox-image.sh builds it from a context that holds
+# a Linux zentri and zentri-stub-agent; see README.md.
+#
+# The base is the OpenShell default image, pinned by its multi-arch digest.
+ARG BASE=nvcr.io/nvidia/base/ubuntu:24.04@sha256:8b39ffabffe34dbd03644f0d92e82587681bca5ced1cf762a9c9d6523e177b17
+FROM ${BASE}
+
+# curl is here only so the e2e test can show that the policy denies egress
+# to a host it does not name. The vendor images leave it out.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl git tmux \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY --chmod=0755 zentri zentri-stub-agent /usr/local/bin/
+
+# The stub kit is only the sandbox marker. /var/lib/zentri holds the session
+# token file, so only the sandbox user may read it.
+RUN /usr/local/bin/zentri kit render --target sandbox --agent stub --out / \
+ && install -d -m 0700 -o 1000 -g 1000 /var/lib/zentri
+
+USER 1000:1000

@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The Codex CLI 0.172.0 OpenShell image: zentri, git, tmux, the native
+# codex binary and the managed Codex kit. scripts/build-sandbox-image.sh
+# builds it from a context that holds a Linux zentri; see README.md.
+#
+# The binary is the musl build from
+# https://github.com/openai/codex/releases/tag/rust-v0.172.0. The checksums
+# are the digests GitHub lists for codex-x86_64-unknown-linux-musl.tar.gz
+# and codex-aarch64-unknown-linux-musl.tar.gz, checked 2026-11-29. It goes
+# to /usr/local/bin/codex as a regular file, because the policy names that
+# path and a rule names a real path.
+ARG BASE=nvcr.io/nvidia/base/ubuntu:24.04@sha256:8b39ffabffe34dbd03644f0d92e82587681bca5ced1cf762a9c9d6523e177b17
+
+FROM ${BASE} AS fetch
+ARG TARGETARCH
+ARG CODEX_VERSION=0.172.0
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl \
+ && rm -rf /var/lib/apt/lists/*
+RUN set -eu; \
+    case "${TARGETARCH}" in \
+      amd64) triple=x86_64-unknown-linux-musl; sum=a2342a8f7f68f088be30620ccfe9cb84162c93a6b56177855961cda3ed6be392 ;; \
+      arm64) triple=aarch64-unknown-linux-musl; sum=0b99526c185a4425fe96a2214fb7b6a6a7f7c1471883b7afbebe97e15e83e79e ;; \
+      *) echo "no Codex build for ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL --proto '=https' -o /codex.tar.gz \
+      "https://github.com/openai/codex/releases/download/rust-v${CODEX_VERSION}/codex-${triple}.tar.gz"; \
+    echo "${sum}  /codex.tar.gz" | sha256sum -c -; \
+    mkdir /out; \
+    tar -xzf /codex.tar.gz -C /out --no-same-owner "codex-${triple}"; \
+    mv "/out/codex-${triple}" /out/codex
+
+FROM ${BASE}
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates git tmux \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY --from=fetch --chmod=0755 /out/codex /usr/local/bin/codex
+COPY --chmod=0755 zentri /usr/local/bin/
+
+# The kit is /etc/codex/requirements.toml and config.toml, and the sandbox
+# marker. /var/lib/zentri holds the session token file, so only the sandbox
+# user may read it.
+RUN /usr/local/bin/zentri kit render --target sandbox --agent codex --out / \
+ && install -d -m 0700 -o 1000 -g 1000 /var/lib/zentri
+
+USER 1000:1000

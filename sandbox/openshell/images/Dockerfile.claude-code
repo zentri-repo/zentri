@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The Claude Code 2.1.332 OpenShell image: zentri, git, tmux, the native
+# claude binary and the managed Claude Code kit. scripts/build-sandbox-image.sh
+# builds it from a context that holds a Linux zentri; see README.md.
+#
+# The binary comes from the release bucket that https://claude.ai/install.sh
+# reads. The checksums are the linux-x64 and linux-arm64 entries of
+# https://downloads.claude.ai/claude-code-releases/2.1.332/manifest.json,
+# checked 2026-11-29. It goes to /usr/local/bin/claude as a regular file,
+# because the policy names that path and a rule names a real path.
+ARG BASE=nvcr.io/nvidia/base/ubuntu:24.04@sha256:8b39ffabffe34dbd03644f0d92e82587681bca5ced1cf762a9c9d6523e177b17
+
+FROM ${BASE} AS fetch
+ARG TARGETARCH
+ARG CLAUDE_VERSION=2.1.332
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl \
+ && rm -rf /var/lib/apt/lists/*
+RUN set -eu; \
+    case "${TARGETARCH}" in \
+      amd64) platform=linux-x64; sum=a2df1f41bb00250992926420d0063f89b127cb81abdd284dbefb80c50ff1d026 ;; \
+      arm64) platform=linux-arm64; sum=50c305fcb8912851ce774429131d94ed6f84edbe3d8d0ed7a59dade5d893acc0 ;; \
+      *) echo "no Claude Code build for ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL --proto '=https' -o /claude \
+      "https://downloads.claude.ai/claude-code-releases/${CLAUDE_VERSION}/${platform}/claude"; \
+    echo "${sum}  /claude" | sha256sum -c -
+
+FROM ${BASE}
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates git tmux \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY --from=fetch --chmod=0755 /claude /usr/local/bin/claude
+COPY --chmod=0755 zentri /usr/local/bin/
+
+# The kit is /etc/claude-code/managed-settings.json and managed-mcp.json,
+# and the sandbox marker. /var/lib/zentri holds the session token file, so
+# only the sandbox user may read it.
+RUN /usr/local/bin/zentri kit render --target sandbox --agent claude-code --out / \
+ && install -d -m 0700 -o 1000 -g 1000 /var/lib/zentri
+
+USER 1000:1000

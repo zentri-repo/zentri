@@ -145,6 +145,7 @@ func NewRoot(name string, d Deps) *cobra.Command {
 		newHookCmd(d),
 		newDoctorCmd(d),
 		newKitCmd(d),
+		newSandboxCmd(d),
 	)
 	return root
 }

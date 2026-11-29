@@ -511,6 +511,7 @@ func (d Deps) launch(ctx context.Context, c connection, p client.Project, prompt
 	if sandboxed(l) {
 		// The image carries the kit, and the sandbox runs the heartbeat.
 		spec.Sidecar, spec.Prepare = nil, nil
+		spec.AgentCommand = append(spec.AgentCommand, kit.PromptArgs(plan.kind)...)
 	}
 	if w := l.Warning(); w != "" {
 		fmt.Fprintln(d.Stderr, w)

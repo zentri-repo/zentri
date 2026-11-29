@@ -31,7 +31,7 @@ func TestRenderFillsCoordinatorAndDropsGit(t *testing.T) {
 			"port: 18085",
 			"- path: /usr/local/bin/zentri",
 			"read_only: [/usr, /lib, /etc, /opt]",
-			"read_write: [/sandbox, /tmp, /var/lib/zentri]",
+			"read_write: [/sandbox, /tmp, /var/lib/zentri, /dev/pts, /dev/ptmx]",
 			"compatibility: hard_requirement",
 		} {
 			if !strings.Contains(s, want) {

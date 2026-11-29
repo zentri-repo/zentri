@@ -258,31 +258,45 @@ func sanitizeSlug(s string) string {
 }
 
 func (l *LocalDev) startTmux(ctx context.Context, s Spec, h Handle) error {
-	// tmux expands formats in -c, where "##" is a literal '#'.
-	dir := strings.ReplaceAll(h.Worktree, "#", "##")
-	env := envFlags(s, h.Worktree)
-	agent := slices.Concat([]string{"new-session", "-d", "-s", h.Name, "-c", dir}, env, []string{"--"}, execArgv(s.AgentCommand))
-	if err := l.tmux(ctx, agent...); err != nil {
+	env := sessionEnv(s, h.Worktree)
+	if err := l.tmux(ctx, NewSessionArgs(h.Name, h.Worktree, env, s.AgentCommand)...); err != nil {
 		return err
 	}
 	if len(s.Sidecar) == 0 {
 		return nil
 	}
 	// An empty window name after the colon means the next free index.
-	sidecar := slices.Concat([]string{"new-window", "-d", "-t", target(h) + ":", "-n", sidecarWindow, "-c", dir}, env, []string{"--"}, execArgv(s.Sidecar))
+	sidecar := slices.Concat([]string{"new-window", "-d", "-t", target(h) + ":", "-n", sidecarWindow, "-c", tmuxDir(h.Worktree)},
+		envArgs(env), []string{"--"}, execArgv(s.Sidecar))
 	if err := l.tmux(ctx, sidecar...); err != nil {
 		return errors.Join(err, l.Stop(context.WithoutCancel(ctx), h))
 	}
 	return nil
 }
 
-// envFlags returns the -e pairs sorted by key, so the argv is deterministic.
-// The launcher's own keys win over the caller's.
-func envFlags(s Spec, worktree string) []string {
+// NewSessionArgs returns the tmux arguments that start argv, detached, in a
+// new session called name, in directory dir, with env. local-dev starts its
+// agents with them, and so does `zentri sandbox run` in a sandbox.
+func NewSessionArgs(name, dir string, env map[string]string, argv []string) []string {
+	return slices.Concat([]string{"new-session", "-d", "-s", name, "-c", tmuxDir(dir)}, envArgs(env), []string{"--"}, execArgv(argv))
+}
+
+// tmuxDir escapes dir for -c, where tmux expands formats and "##" is a
+// literal '#'.
+func tmuxDir(dir string) string { return strings.ReplaceAll(dir, "#", "##") }
+
+// sessionEnv is the agent's environment: the spec's, with the launcher's own
+// keys winning.
+func sessionEnv(s Spec, worktree string) map[string]string {
 	env := make(map[string]string, len(s.Env)+2)
 	maps.Copy(env, s.Env)
 	env["ZENTRI_SESSION_ID"] = s.SessionID
 	env["ZENTRI_WORKTREE"] = worktree
+	return env
+}
+
+// envArgs returns the -e pairs sorted by key, so the argv is deterministic.
+func envArgs(env map[string]string) []string {
 	flags := make([]string, 0, 2*len(env))
 	for _, k := range slices.Sorted(maps.Keys(env)) {
 		flags = append(flags, "-e", k+"="+env[k])

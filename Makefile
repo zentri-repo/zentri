@@ -20,11 +20,14 @@ GOBUILD := CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)"
 export GO_TAGS := grammar_subset,grammar_subset_javascript,grammar_subset_typescript,grammar_subset_tsx,grammar_subset_python,gotreesitter_no_copyleft
 export GOFLAGS += -tags=$(GO_TAGS)
 
-SHELL_SCRIPTS := $(wildcard scripts/*.sh deploy/install/*.sh deploy/postgres/init/*.sh) integrations/terminal/zt-paste integrations/terminal/test.sh integrations/github-check/check.sh
+SHELL_SCRIPTS := $(wildcard scripts/*.sh deploy/install/*.sh deploy/postgres/init/*.sh sandbox/openshell/images/*.sh) integrations/terminal/zt-paste integrations/terminal/test.sh integrations/github-check/check.sh
 COMPOSE := docker compose -f deploy/docker-compose.yml
 
+# The kit that make sandbox-image builds an image for.
+AGENT ?= stub
+
 .DEFAULT_GOAL := help
-.PHONY: help build test test-integration lint dev e2e release-dry-run demo clean
+.PHONY: help build test test-integration lint dev e2e sandbox-image release-dry-run demo clean
 
 help: ## List targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -59,6 +62,9 @@ e2e: ## Run the end-to-end tests (needs make build, Docker, git, curl, jq, opens
 	scripts/e2e-m2.sh
 	scripts/e2e-m3.sh
 	scripts/e2e-m4.sh
+
+sandbox-image: build ## Build the local OpenShell image for AGENT (claude-code, codex, opencode or stub; default stub)
+	LDFLAGS='$(LDFLAGS)' scripts/build-sandbox-image.sh $(AGENT)
 
 release-dry-run: ## Build a GoReleaser snapshot into dist/ without publishing
 	go run github.com/goreleaser/goreleaser/v2@$(GORELEASER_VERSION) release --snapshot --clean

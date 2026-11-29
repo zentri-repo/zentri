@@ -1,0 +1,316 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package app
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"zentri.dev/zentri/cli/internal/kit"
+	"zentri.dev/zentri/cli/internal/local"
+	"zentri.dev/zentri/pkg/launcher"
+	"zentri.dev/zentri/sandbox/openshell/policies"
+)
+
+// maxPrompt bounds the prompt file that the launcher uploads.
+const maxPrompt = 1 << 20
+
+// sandboxLayout is where `zentri sandbox run` finds the launcher's uploads
+// and its tools. Tests point it at a temp directory.
+type sandboxLayout struct {
+	Root              string // the clone's parent
+	Bundle, Prompt    string // uploaded before Ready
+	Ready             string // uploaded last
+	HomeBundle        string // what Stop downloads
+	Zentri, Git, Tmux string
+	ReadyWait, Poll   time.Duration
+}
+
+// systemSandboxLayout is the layout of the images and the launcher.
+func systemSandboxLayout() sandboxLayout {
+	return sandboxLayout{
+		Root:       launcher.SandboxRoot,
+		Bundle:     launcher.SandboxRepoBundle,
+		Prompt:     launcher.SandboxPrompt,
+		Ready:      launcher.SandboxReady,
+		HomeBundle: launcher.SandboxHomeBundle,
+		Zentri:     launcher.SandboxZentri,
+		Git:        launcher.SandboxGit,
+		Tmux:       launcher.SandboxTmux,
+		ReadyWait:  time.Minute,
+		Poll:       time.Second,
+	}
+}
+
+func newSandboxCmd(d Deps) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:    "sandbox",
+		Short:  "Commands for the openshell launcher and its images",
+		Hidden: true,
+	}
+	cmd.AddCommand(newSandboxRunCmd(d, systemSandboxLayout()), newSandboxImageCmd(d))
+	return cmd
+}
+
+func newSandboxRunCmd(d Deps, l sandboxLayout) *cobra.Command {
+	var sid string
+	cmd := &cobra.Command{
+		Use:   "run --session ID -- AGENT [ARG...]",
+		Short: "Run a session's agent; the sandbox's main process",
+		Long: `Run a session's agent in an OpenShell sandbox. The openshell launcher
+makes this the sandbox's main process. It waits for the launcher's uploads,
+clones the session branch into ZENTRI_WORKTREE, starts the heartbeat, and
+runs the agent in a tmux session. When the agent exits, it bundles the
+branch for zt done and exits. It refuses to run outside a Zentri sandbox.`,
+		Args: cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if cmd.ArgsLenAtDash() != 0 {
+				return errors.New("put the agent's argv after --")
+			}
+			return d.sandboxRun(cmd.Context(), l, sid, args)
+		},
+	}
+	cmd.Flags().StringVar(&sid, "session", "", "session ID")
+	_ = cmd.MarkFlagRequired("session")
+	return cmd
+}
+
+func newSandboxImageCmd(d Deps) *cobra.Command {
+	return &cobra.Command{
+		Use:   "image KIT",
+		Short: "Print the image name that this zentri launches KIT with",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			if !slices.Contains(policies.Agents(), args[0]) {
+				return fmt.Errorf("no sandbox kit %q; kits: %s", args[0], strings.Join(policies.Agents(), ", "))
+			}
+			fmt.Fprintln(d.Stdout, launcher.NewOpenShell().Image(args[0]))
+			return nil
+		},
+	}
+}
+
+// sandboxRun is `zentri sandbox run`. The launcher's --env gives it
+// ZENTRI_SESSION_ID, ZENTRI_WORKTREE, ZENTRI_SERVER and
+// ZENTRI_SESSION_TOKEN_FILE, and the agent inherits them through tmux.
+func (d Deps) sandboxRun(ctx context.Context, l sandboxLayout, sid string, argv []string) error {
+	switch ok, err := d.Sandbox.Detect(); {
+	case err != nil:
+		return fmt.Errorf("sandbox run: %w", err)
+	case !ok:
+		return errors.New("sandbox run: this is not a Zentri sandbox; the openshell launcher runs this command in one")
+	}
+	if !uuidPattern.MatchString(sid) {
+		return fmt.Errorf("--session %q is not a session ID", sid)
+	}
+	if d.Getenv("ZENTRI_SESSION_ID") != sid {
+		return errors.New("sandbox run: --session is not ZENTRI_SESSION_ID")
+	}
+	wt := d.Getenv("ZENTRI_WORKTREE")
+	if wt != filepath.Clean(wt) || filepath.Dir(wt) != l.Root || strings.HasPrefix(filepath.Base(wt), ".") {
+		return fmt.Errorf("sandbox run: ZENTRI_WORKTREE %q is not a directory in %s", wt, l.Root)
+	}
+	if _, err := os.Lstat(wt); !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("sandbox run: %s exists; a sandbox runs one session once", wt)
+	}
+	if err := waitFile(ctx, l.Ready, l.ReadyWait, l.Poll); err != nil {
+		return fmt.Errorf("sandbox run: the launcher's uploads: %w", err)
+	}
+	// The launcher uploads the token before Ready.
+	if _, err := local.ReadToken(d.Getenv("ZENTRI_SESSION_TOKEN_FILE")); err != nil {
+		return fmt.Errorf("sandbox run: session token: %w", err)
+	}
+
+	branch, err := bundleBranch(ctx, l.Git, l.Bundle, sid)
+	if err != nil {
+		return err
+	}
+	if _, err := gitAt(ctx, l.Git, l.Root, "clone", "--quiet", "--branch", branch, "--", l.Bundle, wt); err != nil {
+		return err
+	}
+	// The bundle is the clone's only remote, and the agent has no use for it.
+	if _, err := gitAt(ctx, l.Git, wt, "remote", "remove", "origin"); err != nil {
+		return err
+	}
+	env, err := sandboxKit(ctx, wt, l.Zentri, d.Getenv)
+	if err != nil {
+		return err
+	}
+	prompt, err := readPrompt(l.Prompt)
+	if err != nil {
+		return err
+	}
+	if prompt != "" {
+		argv = append(slices.Clone(argv), prompt)
+	}
+
+	// The heartbeat logs from its own goroutine.
+	d.Stderr = &lockedWriter{w: d.Stderr}
+	beat, stopBeat := context.WithCancel(ctx)
+	beaten := make(chan struct{})
+	go func() {
+		defer close(beaten)
+		if err := d.heartbeat(beat, sid); err != nil {
+			fmt.Fprintf(d.Stderr, "zentri: heartbeat: %v\n", err)
+		}
+	}()
+	defer func() {
+		stopBeat()
+		<-beaten
+	}()
+
+	name := launcher.SessionName(sid)
+	if _, err := runTool(ctx, "tmux new-session", l.Tmux, launcher.NewSessionArgs(name, wt, env, argv)...); err != nil {
+		return fmt.Errorf("sandbox run: start the agent: %w", err)
+	}
+	fmt.Fprintf(d.Stderr, "zentri: the agent runs in tmux session %s, in %s on branch %s.\n", name, wt, branch)
+	for ctx.Err() == nil {
+		// has-session fails once the agent has exited and taken its session.
+		if _, err := runTool(ctx, "tmux has-session", l.Tmux, "has-session", "-t", "="+name); err != nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(l.Poll):
+		}
+	}
+	// Bundle even when a signal ends the sandbox, so Stop can still bring
+	// the branch home.
+	home, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	if _, err := gitAt(home, l.Git, wt, "bundle", "create", "--quiet", l.HomeBundle, "refs/heads/"+branch); err != nil {
+		return fmt.Errorf("sandbox run: bundle branch %s for zt done: %w", branch, err)
+	}
+	fmt.Fprintf(d.Stderr, "zentri: the agent exited, and branch %s is bundled for zt done.\n", branch)
+	return nil
+}
+
+// waitFile waits until path exists, polling every poll for up to wait.
+func waitFile(ctx context.Context, path string, wait, poll time.Duration) error {
+	deadline := time.Now().Add(wait)
+	for {
+		_, err := os.Lstat(path)
+		switch {
+		case err == nil:
+			return nil
+		case !errors.Is(err, fs.ErrNotExist):
+			return err
+		case time.Now().After(deadline):
+			return fmt.Errorf("%s did not appear within %s", path, wait)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(poll):
+		}
+	}
+}
+
+// bundleBranch returns the one branch in the launcher's bundle, which must
+// be the session's.
+func bundleBranch(ctx context.Context, git, bundle, sid string) (string, error) {
+	out, err := gitAt(ctx, git, "", "bundle", "list-heads", bundle)
+	if err != nil {
+		return "", err
+	}
+	var branches []string
+	for line := range strings.Lines(out) {
+		if _, ref, ok := strings.Cut(strings.TrimSpace(line), " "); ok {
+			branches = append(branches, ref)
+		}
+	}
+	if len(branches) != 1 {
+		return "", fmt.Errorf("sandbox run: the bundle has %d refs, not the session's branch alone", len(branches))
+	}
+	branch, ok := strings.CutPrefix(branches[0], "refs/heads/")
+	if !ok || !launcher.IsSessionBranch(branch, sid) {
+		return "", fmt.Errorf("sandbox run: the bundle's ref %q is not session %s's branch", branches[0], short(sid))
+	}
+	return branch, nil
+}
+
+// sandboxKit writes the clone's .zentri: its .gitignore, the uploads
+// directory, and the git hooks. It returns the environment that points git
+// at the hooks. The rest of the kit is in the image.
+func sandboxKit(ctx context.Context, wt, zentri string, getenv func(string) string) (map[string]string, error) {
+	dir := filepath.Join(wt, kit.Dir)
+	if err := os.MkdirAll(filepath.Join(wt, uploadsDir), 0o700); err != nil {
+		return nil, fmt.Errorf("sandbox run: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("*\n"), 0o600); err != nil {
+		return nil, fmt.Errorf("sandbox run: %w", err)
+	}
+	g, err := kit.InstallGitHooks(ctx, wt, zentri, getenv)
+	if err != nil {
+		return nil, fmt.Errorf("sandbox run: %w", err)
+	}
+	return g.Env, nil
+}
+
+// readPrompt returns the prompt the launcher uploaded, or "" when there is
+// none.
+func readPrompt(path string) (string, error) {
+	fi, err := os.Lstat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "", nil
+	case err != nil:
+		return "", fmt.Errorf("sandbox run: prompt: %w", err)
+	case !fi.Mode().IsRegular() || fi.Size() > maxPrompt:
+		return "", fmt.Errorf("sandbox run: prompt %s is not a regular file of at most %d bytes", path, maxPrompt)
+	}
+	b, err := os.ReadFile(path) //nolint:gosec // G304: the launcher's fixed upload path.
+	if err != nil {
+		return "", fmt.Errorf("sandbox run: prompt: %w", err)
+	}
+	return string(b), nil
+}
+
+// gitAt runs git -C dir, or git in the current directory when dir is "".
+func gitAt(ctx context.Context, git, dir string, args ...string) (string, error) {
+	what := "git " + args[0]
+	if dir != "" {
+		args = append([]string{"-C", dir}, args...)
+	}
+	return runTool(ctx, what, git, args...)
+}
+
+// runTool runs bin with args and returns its standard output. Its error
+// names the command what and carries standard error.
+func runTool(ctx context.Context, what, bin string, args ...string) (string, error) {
+	var stdout, stderr bytes.Buffer
+	cmd := exec.CommandContext(ctx, bin, args...) //nolint:gosec // G204: the layout's fixed tools, and no shell.
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			return "", fmt.Errorf("%s: %w: %s", what, err, msg)
+		}
+		return "", fmt.Errorf("%s: %w", what, err)
+	}
+	return stdout.String(), nil
+}
+
+// lockedWriter serializes writes from several goroutines.
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
+}

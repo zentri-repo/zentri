@@ -277,6 +277,55 @@ func TestOpenShellLaunchWithoutPromptOrGitRemote(t *testing.T) {
 	}
 }
 
+func TestOpenShellLaunchPassesTheGitIdentity(t *testing.T) {
+	e := setupOpenShell(t)
+	gitT(t, e.repo, "config", "user.name", "Ada Lovelace")
+	gitT(t, e.repo, "config", "user.email", "ada@example.com")
+	s := e.spec()
+	s.Env["GIT_COMMITTER_EMAIL"] = "bot@example.com"
+	if _, err := e.o.Launch(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	create := e.calls(t)[2].Args
+	for _, want := range []string{
+		"GIT_AUTHOR_NAME=Ada Lovelace", "GIT_AUTHOR_EMAIL=ada@example.com",
+		"GIT_COMMITTER_NAME=Ada Lovelace", "GIT_COMMITTER_EMAIL=bot@example.com",
+	} {
+		if i := slices.Index(create, want); i < 1 || create[i-1] != "--env" {
+			t.Errorf("create lacks --env %q:\n%q", want, create)
+		}
+	}
+	if slices.Contains(create, "GIT_COMMITTER_EMAIL=ada@example.com") {
+		t.Errorf("the repository's user.email replaced the spec's GIT_COMMITTER_EMAIL:\n%q", create)
+	}
+}
+
+func TestSessionNameAndBranch(t *testing.T) {
+	if got := SessionName(sessionID); got != "zentri-"+shortID {
+		t.Fatalf("SessionName = %q", got)
+	}
+	for branch, want := range map[string]bool{
+		"zentri/fix-login-" + shortID:        true,
+		"zentri/" + shortID:                  false,
+		"zentri/fix-login-0000bb01":          false,
+		"main":                               false,
+		"zentri/fix-login-" + shortID + "/x": false,
+	} {
+		if got := IsSessionBranch(branch, sessionID); got != want {
+			t.Errorf("IsSessionBranch(%q) = %v, want %v", branch, got, want)
+		}
+	}
+}
+
+func TestNewSessionArgs(t *testing.T) {
+	got := NewSessionArgs("zentri-"+shortID, "/sandbox/a#b", map[string]string{"B": "2", "A": "1 2"}, []string{"claude"})
+	want := []string{"new-session", "-d", "-s", "zentri-" + shortID, "-c", "/sandbox/a##b", "-e", "A=1 2", "-e", "B=2",
+		"--", "/usr/bin/env", "--", "claude"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("NewSessionArgs =\n%q\nwant\n%q", got, want)
+	}
+}
+
 func TestOpenShellLaunchRefusesOldOpenShell(t *testing.T) {
 	for _, v := range []string{"openshell 0.1.9", "openshell 0.1.10-rc.1", "openshell v0.0.99", "openshell dev", ""} {
 		t.Run(v, func(t *testing.T) {
