@@ -1,6 +1,6 @@
 # 0007. MCP server and agent adapters
 
-- Status: Accepted. Slices 1 and 2 built it for M3, as amended in [Slice 1 as built](#slice-1-as-built) and [Slice 2 as built](#slice-2-as-built). The doc-text cosine in 10.7 is not built. The M4 parts (3.5, the sandbox column of 8.2, and the OpenShell upload in 13.1) wait for M4.
+- Status: Accepted. Slices 1 and 2 built it for M3, as amended in [Slice 1 as built](#slice-1-as-built) and [Slice 2 as built](#slice-2-as-built). The doc-text cosine in 10.7 is not built. [ADR-0008](0008-sandbox-launcher-and-merge-check.md) built the M4 parts (3.5, the sandbox column of 8.2, and the OpenShell upload in 13.1).
 - Date: 2026-11-28
 - Deciders: owner
 

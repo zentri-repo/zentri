@@ -61,9 +61,9 @@ Goal: every task is compared with existing work before an agent runs, and two id
 - [x] CLI: `zt login`, `zt start`, `zt ls`, `zt attach`, `zt status`, `zt done`, with `--json` on read commands and flags for every prompt
 - [x] Integration tests against real Postgres and against a fake OpenAI-compatible server. Prompt-injection test: the LLM output tries to set a status, and the schema rejects it.
 - [x] End-to-end test `scripts/e2e-m2.sh`: two users start the same ticket, the second sees `active_duplicate` and joins as watcher. A same-user duplicate offers four choices. Offline mode works with no LLM.
-- [~] `zt done` keeps the branch and prints the `git push` command. Automated push and pull request land in M4.
+- [~] `zt done` keeps the branch and prints the `git push` command. M4 did not automate push or the pull request, because pushing needs a git credential per user ([ADR-0008](../adr/0008-sandbox-launcher-and-merge-check.md), deviation 24). No milestone holds it yet.
 - [x] A queued intent's owner is told when the work it waits for ends, and `zt start --queued` starts it (M3 slice 2). It never starts by itself, because the coordinator cannot reach the owner's machine ([ADR-0007](../adr/0007-mcp-and-agent-adapters.md), section 12).
-- [~] `zt doctor` lands in M4. Until then the coordinator warns at start-up that the hash embedder catches near-identical wording only.
+- [x] `zt doctor` landed in M4. The coordinator also warns at start-up that the hash embedder catches near-identical wording only.
 - [~] The CLI keeps the user token in a `0600` file. The OS keychain that ADR-0003 prefers is deferred.
 - [~] The OpenAI embedder and the LLM extractor are tested only against fake servers. No hosted model was measured, and none is required.
 - [~] CI has not run the M2 commits on GitHub yet. They are local until the owner pushes.
@@ -115,18 +115,21 @@ Goal: parallel sessions are told, while they work, when their edits, plans, or n
 
 Demo: `make build e2e`. `scripts/e2e-m3.sh` runs two sessions through the real shim and kit: a denied edit, a shell write caught afterwards, overlapping plans and symbols, a diff read, an upload, a queued intent that unblocks, and an outage.
 
-## M4: Sandboxing and enforcement
+## M4: Sandboxing and enforcement (done locally)
 
 Designed in [ADR-0008](../adr/0008-sandbox-launcher-and-merge-check.md). Slice order: ADR, `/metrics` token, `zt doctor`, merge check endpoint, Action and the collision scenario, App adapter, `openshell` launcher, docs.
 
-- [ ] `openshell` launcher (CLI first, Go SDK prototype), per-agent policies, session tokens, heartbeat
-- [ ] `/metrics` requires a token when the coordinator listens beyond localhost (owner approved 2026-11-24)
-- [ ] GitHub check (App and Action)
-- [ ] `zt doctor`
-- [ ] Section 11 collision scenario passes in CI
-- [ ] Kits as managed config in the sandbox images, with the hooks and `edits_fail_open` out of the agent's reach ([ADR-0007](../adr/0007-mcp-and-agent-adapters.md), 8.2)
-- [ ] The session token reaches OpenShell as a file outside `/workspace`, not through `--env` (ADR-0007, 3.5)
-- [ ] `zt upload` through `openshell sandbox upload` (ADR-0007, 13.1)
+- [~] `openshell` launcher through the CLI, per-agent policies, session tokens, heartbeat. A stub agent ran in a real OpenShell v0.1.10 sandbox on macOS with Docker Desktop (`make e2e-openshell`). It has not run on Linux. The Go SDK prototype is not built, since the SDK is below v1 and breaks its API on purpose (ADR-0008, 3.12).
+- [x] `/metrics` requires a token when the coordinator listens beyond localhost (owner approved 2026-11-24)
+- [~] GitHub check. The coordinator endpoint, the Action, and an App adapter are built. The Action's script ran against a fake GitHub API and the App against fakes. Neither has run on GitHub, and no App exists.
+- [x] `zt doctor`
+- [~] Section 11 collision scenario. `scripts/e2e-m4.sh` passes in `make e2e` with the `local-dev` launcher and a stub agent. It runs in the CI e2e job, which has not run yet. The judge's class is set in SQL (ADR-0008, deviation 11).
+- [~] Kits as managed config in the sandbox images, with the hooks and `edits_fail_open` out of the agent's reach ([ADR-0007](../adr/0007-mcp-and-agent-adapters.md), 8.2). The e2e showed `/etc` read-only with the stub kit. The three vendor images build, and no vendor agent has run in one.
+- [x] The session token reaches OpenShell as a file outside the workdir (`/var/lib/zentri/session.token`), not through `--env` (ADR-0007, 3.5)
+- [x] `zt upload` through `openshell sandbox upload` (ADR-0007, 13.1)
+- [~] CI has not run the M4 commits on GitHub yet. They are local until the owner pushes.
+
+Demo: `make demo` plays the collision scenario. `make e2e-openshell` runs a stub agent in a real sandbox.
 
 ## M5: Humans in the loop
 

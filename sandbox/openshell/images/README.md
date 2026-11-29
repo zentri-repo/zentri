@@ -41,6 +41,11 @@ sha256 on every run. `OPENSHELL_BIN` and `OPENSHELL_GATEWAY_BIN` name other
 binaries. The test removes the images it built when it ends, unless
 `E2E_OPENSHELL_KEEP_IMAGES=1` is set. It is not part of `make e2e`.
 
+On 2026-11-29 the three vendor images built on arm64 with Docker Desktop.
+Each one ran as uid 1000, had its kit under `/etc` owned by root, had no
+`curl`, and printed the pinned agent version. No vendor agent has run in a
+sandbox, and the amd64 downloads have not been built.
+
 ## What every image holds
 
 - The base `nvcr.io/nvidia/base/ubuntu:24.04`, pinned by digest. It is the

@@ -8,9 +8,9 @@ Zentri is an open-source, self-hosted coordinator for teams that run many coding
 2. **File claims.** Agents claim a file before they edit it. A second session that tries to edit the same file is refused, and the refusal says who holds it.
 3. **Merge check.** A GitHub check fails a PR whose edits were never claimed, or that duplicates other work. `--no-verify` cannot skip it.
 
-Each session runs in an [NVIDIA OpenShell](https://docs.nvidia.com/openshell/) sandbox with deny-by-default egress. Every user brings their own agent credentials. Zentri never proxies, stores, or resells model access.
+With the `openshell` launcher, each session runs in an [NVIDIA OpenShell](https://docs.nvidia.com/openshell/) sandbox with deny-by-default egress. Every user brings their own agent credentials. Zentri never proxies, stores, or resells model access.
 
-> **Status: pre-alpha (milestone M3 done locally).** The coordinator stores users, projects, sessions, file claims, and a hash-chained audit log, and it dedupes intents: `zt start` checks a task against existing work before an agent runs. Agents reach it over MCP, and the Claude Code, Codex, and OpenCode kits claim each file before the agent edits it. Sessions submit plans, and each commit sends the session's diff and the public symbols it changed, so two sessions are told when their plans, files, or new symbols overlap. Agents run through the `local-dev` launcher, which is **not sandboxed**. OpenShell sandboxes, the merge check, and Slack land in M4 and M5. See [the roadmap](docs/plan/ROADMAP.md).
+> **Status: pre-alpha (milestone M4 done locally).** The coordinator stores users, projects, sessions, file claims, and a hash-chained audit log, and it dedupes intents: `zt start` checks a task against existing work before an agent runs. Agents reach it over MCP, and the Claude Code, Codex, and OpenCode kits claim each file before the agent edits it. Sessions submit plans, and each commit sends the session's diff and the public symbols it changed, so two sessions are told when their plans, files, or new symbols overlap. Agents run through the `local-dev` launcher, which is **not sandboxed**, or through the `openshell` launcher, which runs them in an OpenShell sandbox. A merge check on the pull request fails edits the session never claimed. Slack and approvals land in M5. See [the roadmap](docs/plan/ROADMAP.md).
 
 ## Architecture
 
@@ -126,6 +126,15 @@ Before its first edit the agent submits a plan with `zentri_submit_plan`: a summ
 
 The hooks only warn at commit time, and `--no-verify` skips them. The gate is the merge check on the pull request. The coordinator compares the pull request's changed files with its own claims and fails a session branch that changed a file it never claimed, a file another session holds, or work that duplicates an active intent. A branch a person pushed is checked for held files only. It runs as a GitHub Action with the job's `GITHUB_TOKEN`, or as a GitHub App. Branch protection must require it. [`integrations/github-check/`](integrations/github-check/README.md) has the setup, and [`docs/architecture/merge-check.md`](docs/architecture/merge-check.md) the flow.
 
+To run the agent in an OpenShell sandbox instead, run an OpenShell v0.1.10 gateway and point the `openshell` CLI at it. Then build the image for your agent once and start with `--launcher openshell`, or set `ZENTRI_LAUNCHER=openshell`.
+
+```sh
+make sandbox-image AGENT=claude-code     # or codex, opencode
+zt start --launcher openshell "ENG-101: add CSV export to the reports page"
+```
+
+The sandbox clones the session branch from a bundle and runs the agent as uid 1000 with deny-by-default egress. Only `zentri` reaches the coordinator, only the agent and the commands it starts reach its vendor's hosts, and only `git` reaches origin. The kit is managed config under read-only `/etc`, so the agent cannot remove its hooks or turn on fail-open, and the session token is a `0600` file, never an environment variable. Your agent's credential comes from an OpenShell provider you create on the gateway and name in `ZENTRI_OPENSHELL_PROVIDERS`. No other provider is attached. `zt attach` opens the agent's tmux session in the sandbox and `zt upload` copies into it. `zt done` brings the branch home and deletes the sandbox, so commit in the sandbox first, because uncommitted work is lost. `make e2e-openshell` runs this flow with a stub agent in a real sandbox, and it passed on macOS with Docker Desktop. No real Claude Code, Codex, or OpenCode has run in a sandbox yet, and the Linux path is untested. [`sandbox/openshell/`](sandbox/openshell/images/README.md) has the policies and images, and [`docs/architecture/sandbox.md`](docs/architecture/sandbox.md) the flow.
+
 Claims also work over HTTP. A session claims a file with its token, and a second session asking for the same file is told who holds it:
 
 ```sh
@@ -148,6 +157,7 @@ make test                  # unit tests
 make test-integration      # against ZENTRI_TEST_DATABASE_URL, or a throwaway Postgres container
 make lint e2e              # e2e needs a local Docker engine
 make demo                  # the M4 collision scenario alone
+make e2e-openshell         # a stub agent in a real OpenShell sandbox; not part of make e2e
 ```
 
 `make e2e` runs one script per milestone. `scripts/e2e-m3.sh` starts two sessions and plays both agents through the real `zentri mcp` shim, kit hooks, and `/mcp`: a refused edit, a shell write caught afterwards, overlapping plans, the same and similar symbols committed in each session, a diff read, an upload, a queued intent that unblocks and starts, and an outage. When `claude` is installed it also runs `claude plugin validate --strict` on the kit. `scripts/e2e-m4.sh`, which `make demo` runs alone, plays two engineers who start overlapping work. One agent is refused a file and writes it through the shell anyway, and the merge check, run through the Action's script against a fake GitHub API, fails that branch until the other session ends. It uses the `local-dev` launcher and a stub agent, and needs Docker, `git`, `curl`, `jq`, `openssl`, and `python3`.
@@ -162,7 +172,7 @@ make demo                  # the M4 collision scenario alone
 | `cli/` | The `zentri` CLI (installed as `zt` too) |
 | `pkg/` | Go code shared by the CLI and the server |
 | `adapters/` | Per-agent kits: Claude Code, Codex, OpenCode, generic MCP |
-| `sandbox/openshell/policies/` | OpenShell policy templates per agent |
+| `sandbox/openshell/` | OpenShell policy templates and sandbox images per agent |
 | `integrations/` | GitHub check, Slack bot, terminal helpers |
 | `web/` | Marketing site, docs site, accounts Worker |
 | `deploy/` | Docker Compose, install script, Helm chart |

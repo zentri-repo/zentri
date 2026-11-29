@@ -1,6 +1,6 @@
 # 0008. Sandbox launcher, merge check, and M4 enforcement
 
-- Status: Proposed. M4 builds it in the slice order under [Slices](#slices).
+- Status: Accepted. M4 built it in the slice order under [Slices](#slices), as amended in [As built](#as-built). The Go SDK prototype (3.12) is not built. No vendor agent has run in a sandbox, and nothing has run on Linux or on GitHub.
 - Date: 2026-11-29
 - Deciders: owner (approved M4 work on 2026-11-29; `/metrics` token approved 2026-11-24)
 
@@ -133,6 +133,12 @@ Built on 2026-11-29 in the slice order above. Nothing was pushed, so CI on GitHu
 - **The Action** (`84cb87b`). `integrations/github-check/action.yml` and `check.sh`, linted by shellcheck in `make lint`.
 - **The collision scenario** (`5fcd80d`). `scripts/e2e-m4.sh`, in `make e2e` and `make demo`.
 - **The App adapter** (`2ad8c06`, `83ea166`, `90ec8ac`). `integrations/github-check/app` and the command `zentri-github-check`.
+- **Policies** (`eadf720`). `sandbox/openshell/policies/` and `scripts/check-openshell-policies.sh`, which runs in `make lint`. The real `openshell policy lint` of v0.1.10 passes all four templates.
+- **Managed kits and the sandbox marker** (`08fbdff`). `zentri kit render --target sandbox` and `/etc/zentri/sandbox`.
+- **The `openshell` launcher** (`77b53d7`, `47decb2`). `pkg/launcher.OpenShell`, the `--launcher` flag, and `zt upload` into a sandbox. Its unit tests drive a fake `openshell` that records argv, env, and uploads.
+- **`zentri sandbox run` and the images** (`619563b`). `sandbox/openshell/images/` and `make sandbox-image`.
+- **The real sandbox test** (`ede9624`, `7cf5aa7`). `scripts/e2e-openshell.sh`, `make e2e-openshell`, and `.github/workflows/openshell.yml`. It passed on macOS, as [Verified](#verified) says.
+- **Docs** (`6f4d1ea`, `fb595bc`, `a1d2d29`, `69e9153`, `147b10d`, and the commit that adds this entry). The threat model, the changelog, the README, NEEDS, [docs/architecture/sandbox.md](../architecture/sandbox.md), and the `zt done` text.
 
 ### Deviations
 
@@ -148,6 +154,18 @@ Built on 2026-11-29 in the slice order above. Nothing was pushed, so CI on GitHu
 10. **The App runs checks in the background.** It answers a delivery at once and runs at most 4 checks at a time. The next delivery gets 503, so GitHub records it as failed. It refuses a second signature header, ignores proxy variables, and follows no redirects. It is not part of `make build` or the release yet.
 11. **The collision scenario records the judge's class in SQL.** Section 5 has ben run anyway over a near-duplicate of ana's work. Offline, without the LLM judge, another user's duplicate offers only `join_as_watcher` or `escalate`, and `run_anyway` only when the judge made the match (`intents.Choices`). So ben's prompt names a different ticket, registers as `partial_overlap`, runs anyway, and the script then sets that one row's class to `active_duplicate`, as a judged registration stores it. The script prints this as a deviation. `TestDuplicateRuleFollowsTheMatchedIntent` covers the `duplicate` rule through a real registration of the same user. A fake judge in the e2e would need the coordinator container to reach a host process, which the CI runner was not checked for.
 12. **No fixture test for T11.** Which workflow GitHub runs on `pull_request_target` cannot be shown by a local test. The Action never checks out the PR, and the evidence is by construction.
+13. **The prompt is a file.** Section 3.2 put the agent argv after `--`. The prompt is uploaded to `/tmp/zentri/prompt` instead, and `zentri sandbox run` appends it as the last argument. The bundle goes to `/tmp/zentri/repo.bundle`. The create argv caps each trailing argument at 32 KiB and each `--env` value at 8 KiB.
+14. **No automatic providers.** The launcher passes `--no-auto-providers`, and attaches only the providers named in `ZENTRI_OPENSHELL_PROVIDERS`. Section 3.2 did not say which providers a sandbox gets.
+15. **tmux needs a pseudo-terminal.** The policies list `/dev/pts` and `/dev/ptmx` as `read_write`, next to the three paths of section 3.6.
+16. **Bringing work home is stricter than section 3.8.** Inside the sandbox the bundle is `/sandbox/.zentri-home.bundle`. Stop downloads it to a private temp directory, requires a regular file, fetches it with `fetch.fsckObjects=true` and `--no-tags`, and fast-forwards the host branch. A branch that does not fast-forward fails. On any failure Stop keeps the sandbox, and `zt done` keeps the local session so a rerun retries.
+17. **The git identity is passed in.** The sandbox has no git config, so the launcher passes the host repository's `user.name` and `user.email` as `GIT_AUTHOR_*` and `GIT_COMMITTER_*`.
+18. **The clone has no remote.** `zentri sandbox run` removes the bundle remote. The policy's git rule only matters once the agent adds a remote and a provider supplies a credential.
+19. **Vendor images fetch the agent in a separate stage.** Each pins the agent's version and its amd64 and arm64 sha256. `curl` stays out of the final image. The stub image keeps `curl`, since the e2e uses it to show denied egress. The image tag comes from the zentri version, so a dirty build gets a `-dirty` tag.
+20. **The marker decides sandbox mode.** `/etc/zentri/sandbox` must be a root-owned regular file that others cannot write, with the expected content. A marker that fails any of those still means sandbox mode, and its edits never fail open.
+21. **`zt upload` stages a private copy.** For a sandbox session it copies the checked file to a private temp file first, so a symlink swapped in after the checks is not followed.
+22. **Doctor follows the launcher.** It reads `launcher.OpenShellMinVersion` and checks `$ZENTRI_OPENSHELL` first. `scripts/check-openshell-policies.sh` and `scripts/e2e-openshell.sh` read `OPENSHELL_BIN` instead. The e2e script exports it to the launcher as `ZENTRI_OPENSHELL`.
+23. **The e2e runs its own gateway.** It starts the gateway with `env`, so the cleanup kills the gateway and not a subshell, and it refuses to start when something already listens on the gateway port. An earlier run leaked a gateway that the next run then used, and `7cf5aa7` fixed that. It removes the images it built unless `E2E_OPENSHELL_KEEP_IMAGES=1` is set.
+24. **No automated push or pull request.** The M1 roadmap said M4 would add them to `zt done`. M4 does not, because pushing needs a git credential per user (see Alternatives). `zt done` now says Zentri does not push (`147b10d`).
 
 ### Known limits
 
@@ -155,11 +173,30 @@ Built on 2026-11-29 in the slice order above. Nothing was pushed, so CI on GitHu
 - The `checks:read` token belongs to the org and lives 365 days. Per-project tokens are deferred (T38).
 - The App does not deduplicate deliveries by ID and does not handle `check_run.rerequested`. A replay only runs the check again.
 - The merge check is a gate only when branch protection requires it.
+- Only commits come home. `zt done` deletes the sandbox, and uncommitted work in it is lost.
+- `zt done` marks the session done before Stop runs, so the token stops working while the agent may still run. The hook then refuses every edit, even in a project that fails open.
+- Stop bundles the branch only in the Provisioning, Starting, and Ready phases. A sandbox in another phase, such as Error, comes home only when `zentri sandbox run` left a bundle. Otherwise Stop keeps it.
+- The agent can send data to its vendor's hosts. A policy cannot read the meaning of an API request, so that channel stays open (T3).
+- A `rest` endpoint refuses a WebSocket upgrade, so an agent has to use its HTTP transport.
+- On native Linux the coordinator must listen where the Docker bridge reaches it. This is untested.
+- Whether Codex's own `bwrap` sandbox starts inside OpenShell is a guess.
 
 ### Not yet verified
 
 - The Action and the App have not run on GitHub. The Action's script ran against a fake GitHub API in `scripts/e2e-m4.sh`, and the App ran against fakes in its tests. No App exists.
-- CI has not run any M4 commit.
+- CI has not run any M4 commit. `.github/workflows/openshell.yml` has never run, so the sandbox has not run on Linux.
+- No vendor agent has run in a sandbox. The three vendor images built on arm64 and print their pinned versions, and nothing more. The amd64 sums have not been used.
+
+### Verified
+
+Measured on 2026-11-29, on macOS 15.7.9 arm64 with Docker Desktop 29.3.0, with OpenShell v0.1.10. `make e2e-openshell` passed five times. Three runs were in the worktree where the slice was built. The first run on `main` used a gateway that an earlier run had leaked, and the last ran after `7cf5aa7` with its own gateway and left none behind. That last run checked the following in a real sandbox with the stub agent.
+
+- The session token is a `0600` file of uid 1000 and appears in no process environment.
+- `/etc` is read-only.
+- `curl` reaches neither `example.com` nor the coordinator, and `zentri` cannot reach `example.com`.
+- The heartbeat reaches the coordinator, and the pre-edit hook claims a file.
+- `zt upload` lands in `/sandbox/<repo>/.zentri/uploads`.
+- `zt done` brings both commits home, deletes the sandbox, and revokes the token.
 
 ## Consequences
 
@@ -170,7 +207,7 @@ Built on 2026-11-29 in the slice order above. Nothing was pushed, so CI on GitHu
 - The Action trusts the workflow file of the base branch. A user who can push to the base branch can weaken it. The App runs outside the repository and is the stronger gate (T11).
 - Compose deployments need a metrics token.
 - The coordinator still does not record the launcher kind on the session row, which ADR-0004 (1) planned. Neither the check nor `zt ls` needs it yet, so it is deferred.
-- The real sandbox path is tested on macOS with Docker Desktop. Linux CI runs it only once the owner pushes.
+- The real sandbox path is tested on macOS with Docker Desktop and a stub agent. Linux CI runs it only once the owner pushes, and a real agent needs an OpenShell provider the owner creates.
 
 ## Alternatives considered
 
