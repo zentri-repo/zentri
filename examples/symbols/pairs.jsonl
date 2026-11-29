@@ -1,0 +1,240 @@
+{"id":"s001","kind":"func","category":"inflection","label":"near_duplicate","a":"ParseInvoiceLine","b":"parseInvoiceLines","note":"Both parse invoice line payloads, one Go and one TS; the plural only takes a batch."}
+{"id":"s002","kind":"func","category":"inflection","label":"near_duplicate","a":"send_booking_reminder","b":"send_booking_reminders","note":"Both send booking reminders; the plural loops over a batch of the same behavior."}
+{"id":"s003","kind":"func","category":"inflection","label":"near_duplicate","a":"RefundPayment","b":"RefundPayments","note":"Both refund payments; the plural is the same operation over several."}
+{"id":"s004","kind":"func","category":"inflection","label":"near_duplicate","a":"checkInMember","b":"checkInMembers","note":"Both check members into a class; one takes a list."}
+{"id":"s005","kind":"func","category":"inflection","label":"distinct","a":"retryWebhook","b":"retriedWebhooks","note":"One retries a webhook delivery, the other lists webhooks already retried, so they do different jobs."}
+{"id":"s006","kind":"func","category":"inflection","label":"near_duplicate","a":"cancel_class_session","b":"cancel_class_sessions","note":"Both cancel class sessions; the plural cancels several at once."}
+{"id":"s007","kind":"func","category":"inflection","label":"near_duplicate","a":"CurrencyConverter.Convert","b":"CurrencyConversion.Convert","note":"An agent noun and an action noun for the same currency conversion method."}
+{"id":"s008","kind":"func","category":"inflection","label":"near_duplicate","a":"formatReceipt","b":"formatReceipts","note":"Both format receipts for display; one maps over a list."}
+{"id":"s009","kind":"func","category":"inflection","label":"near_duplicate","a":"expireClassPass","b":"expireClassPasses","note":"Both expire class passes; the plural is a batch of the same step."}
+{"id":"s010","kind":"func","category":"inflection","label":"near_duplicate","a":"ReconcilePayout","b":"reconcilePayouts","note":"Both reconcile payouts against the ledger, in Go and TS, one or many at a time."}
+{"id":"s011","kind":"type","category":"inflection","label":"near_duplicate","a":"InvoiceReminder","b":"InvoiceReminders","note":"Both model invoice reminders; the plural is the collection of the same record."}
+{"id":"s012","kind":"type","category":"inflection","label":"near_duplicate","a":"BookingValidator","b":"BookingValidation","note":"An agent noun and an action noun for the same booking validation logic."}
+{"id":"s013","kind":"type","category":"inflection","label":"near_duplicate","a":"WaitlistEntry","b":"WaitlistEntries","note":"Both model entries on a class waitlist, one as a single record and one as its collection."}
+{"id":"s014","kind":"component","category":"inflection","label":"near_duplicate","a":"InvoiceList","b":"InvoicesList","note":"Both render a list of invoices; only the plural of the noun differs."}
+{"id":"s015","kind":"component","category":"inflection","label":"near_duplicate","a":"PaymentMethodPicker","b":"PaymentMethodsPicker","note":"Both let the user pick a saved payment method."}
+{"id":"s016","kind":"migration","category":"inflection","label":"near_duplicate","a":"00031_add_invoice_reminder","b":"00034_add_invoice_reminders","note":"Both migrations add invoice reminder storage, so two sessions would create it twice."}
+{"id":"s017","kind":"func","category":"abbreviation","label":"near_duplicate","a":"LoadConfig","b":"LoadCfg","note":"Cfg is the usual short form of Config, so both load the same configuration."}
+{"id":"s018","kind":"func","category":"abbreviation","label":"near_duplicate","a":"get_instructor_info","b":"get_instructor_information","note":"Info abbreviates information; both return the same instructor details."}
+{"id":"s019","kind":"func","category":"abbreviation","label":"near_duplicate","a":"ParsePurchaseOrder","b":"ParsePO","note":"PO stands for purchase order in an invoicing app, so both parse the same document."}
+{"id":"s020","kind":"func","category":"abbreviation","label":"near_duplicate","a":"formatTransactionAmount","b":"formatTxnAmount","note":"Txn abbreviates transaction; both format a transaction amount."}
+{"id":"s021","kind":"func","category":"abbreviation","label":"near_duplicate","a":"sendPushNotification","b":"sendPushNotif","note":"Notif is short for notification; both send a push to a member's device."}
+{"id":"s022","kind":"func","category":"abbreviation","label":"near_duplicate","a":"NewInvoiceRepository","b":"NewInvoiceRepo","note":"Repo abbreviates repository; both construct the invoice store."}
+{"id":"s023","kind":"func","category":"abbreviation","label":"near_duplicate","a":"compute_avg_attendance","b":"compute_average_attendance","note":"Avg abbreviates average; both compute mean class attendance."}
+{"id":"s024","kind":"func","category":"abbreviation","label":"near_duplicate","a":"ValidateTaxIdentifier","b":"ValidateTaxID","note":"ID abbreviates identifier; both validate a customer's tax number."}
+{"id":"s025","kind":"type","category":"abbreviation","label":"near_duplicate","a":"PaymentMessage","b":"PaymentMsg","note":"Msg abbreviates message; both describe the same payment message."}
+{"id":"s026","kind":"type","category":"abbreviation","label":"near_duplicate","a":"MemberPreferences","b":"MemberPrefs","note":"Prefs abbreviates preferences; both hold a member's settings."}
+{"id":"s027","kind":"type","category":"abbreviation","label":"near_duplicate","a":"InvoiceDTO","b":"InvoiceDataTransferObject","note":"DTO is the acronym of data transfer object, so both are the invoice wire shape."}
+{"id":"s028","kind":"type","category":"abbreviation","label":"near_duplicate","a":"StudioMgr","b":"StudioManager","note":"Mgr abbreviates manager; both coordinate studio operations."}
+{"id":"s029","kind":"type","category":"abbreviation","label":"near_duplicate","a":"ExchangeRateResp","b":"ExchangeRateResponse","note":"Resp abbreviates response; both model the exchange rate lookup result."}
+{"id":"s030","kind":"table","category":"abbreviation","label":"near_duplicate","a":"payment_txns","b":"payment_transactions","note":"Txns abbreviates transactions; both tables would store payment transactions."}
+{"id":"s031","kind":"table","category":"abbreviation","label":"near_duplicate","a":"instr_availability","b":"instructor_availability","note":"Instr abbreviates instructor; both tables hold instructor availability."}
+{"id":"s032","kind":"component","category":"abbreviation","label":"near_duplicate","a":"ExportCsvBtn","b":"ExportCsvButton","note":"Btn abbreviates button; both are the CSV export button."}
+{"id":"s033","kind":"func","category":"word_order","label":"near_duplicate","a":"InvoiceFindByNumber","b":"FindInvoiceByNumber","note":"The same lookup of an invoice by its number with the words reordered."}
+{"id":"s034","kind":"func","category":"word_order","label":"near_duplicate","a":"booking_cancel","b":"cancel_booking","note":"Noun-first and verb-first names for cancelling a booking."}
+{"id":"s035","kind":"func","category":"word_order","label":"near_duplicate","a":"TotalForInvoice","b":"InvoiceTotal","note":"Both compute an invoice's total, with the noun phrase turned around."}
+{"id":"s036","kind":"func","category":"word_order","label":"near_duplicate","a":"waitlistPromoteNext","b":"promoteNextFromWaitlist","note":"Both promote the next member off a class waitlist."}
+{"id":"s037","kind":"func","category":"word_order","label":"near_duplicate","a":"ReminderScheduleForInvoice","b":"ScheduleInvoiceReminder","note":"Both schedule a reminder for an invoice, phrased in a different order."}
+{"id":"s038","kind":"func","category":"word_order","label":"near_duplicate","a":"sync_instructor_calendar","b":"calendar_sync_instructor","note":"Both sync an instructor's calendar; only the word order differs."}
+{"id":"s039","kind":"func","category":"word_order","label":"near_duplicate","a":"refundIssue","b":"issueRefund","note":"Both issue a refund; refundIssue is the noun-first spelling of the same action."}
+{"id":"s040","kind":"func","category":"word_order","label":"near_duplicate","a":"PayoutBatchCreate","b":"CreatePayoutBatch","note":"Both create a payout batch with the verb moved."}
+{"id":"s041","kind":"type","category":"word_order","label":"near_duplicate","a":"DefaultPaymentMethod","b":"PaymentMethodDefault","note":"Both name a customer's default payment method."}
+{"id":"s042","kind":"type","category":"word_order","label":"near_duplicate","a":"MonthlyRevenueReport","b":"RevenueReportMonthly","note":"Both model the monthly revenue report."}
+{"id":"s043","kind":"type","category":"word_order","label":"near_duplicate","a":"LateCancelPolicy","b":"PolicyLateCancel","note":"Both describe the studio's late cancellation policy."}
+{"id":"s044","kind":"component","category":"word_order","label":"near_duplicate","a":"SmallCustomerAvatar","b":"CustomerAvatarSmall","note":"Both render the small customer avatar."}
+{"id":"s045","kind":"migration","category":"word_order","label":"near_duplicate","a":"00052_add_due_date_to_invoices","b":"00053_add_invoices_due_date","note":"Both migrations add a due date column to invoices."}
+{"id":"s046","kind":"migration","category":"word_order","label":"near_duplicate","a":"0014_member_add_emergency_contact","b":"0015_add_emergency_contact_member","note":"Both migrations add an emergency contact to the member model."}
+{"id":"s047","kind":"func","category":"affix","label":"near_duplicate","a":"formatCurrency","b":"formatCurrencyHelper","note":"Helper adds nothing; both format a money amount."}
+{"id":"s048","kind":"func","category":"affix","label":"near_duplicate","a":"compute_class_capacity","b":"compute_class_capacity_util","note":"The util suffix is generic; both compute a class's capacity."}
+{"id":"s049","kind":"func","category":"affix","label":"near_duplicate","a":"ApplyCoupon","b":"ApplyCouponHandler","note":"The handler wraps the same coupon application, so two sessions would both be building it."}
+{"id":"s050","kind":"func","category":"affix","label":"near_duplicate","a":"buildInvoicePdf","b":"buildInvoicePdfImpl","note":"Impl marks an implementation of the same PDF build."}
+{"id":"s051","kind":"func","category":"affix","label":"near_duplicate","a":"notifyInstructor","b":"doNotifyInstructor","note":"The do prefix is generic; both notify an instructor."}
+{"id":"s052","kind":"func","category":"affix","label":"near_duplicate","a":"ReconcileLedger","b":"ReconcileLedgerInternal","note":"Internal marks an inner version of the same ledger reconciliation."}
+{"id":"s053","kind":"type","category":"affix","label":"near_duplicate","a":"PaymentGateway","b":"PaymentGatewayImpl","note":"Impl is the generic implementation suffix for the same gateway."}
+{"id":"s054","kind":"type","category":"affix","label":"distinct","a":"InvoiceService","b":"InvoiceServiceMock","note":"A mock is a test double of the service, not a second implementation of its behavior."}
+{"id":"s055","kind":"type","category":"affix","label":"near_duplicate","a":"BookingManager","b":"BookingManagerService","note":"Service adds a generic word to the same booking manager."}
+{"id":"s056","kind":"type","category":"affix","label":"near_duplicate","a":"ClassPass","b":"ClassPassModel","note":"Model is generic; both represent a member's class pass."}
+{"id":"s057","kind":"type","category":"affix","label":"near_duplicate","a":"TaxRate","b":"TaxRateData","note":"Data adds nothing; both hold a tax rate."}
+{"id":"s058","kind":"type","category":"affix","label":"near_duplicate","a":"StudioSettings","b":"StudioSettingsInfo","note":"Info is a generic suffix on the same studio settings."}
+{"id":"s059","kind":"component","category":"affix","label":"near_duplicate","a":"InvoiceSummary","b":"InvoiceSummaryView","note":"View is a generic suffix on the same invoice summary component."}
+{"id":"s060","kind":"component","category":"affix","label":"distinct","a":"MemberCard","b":"MemberCardSkeleton","note":"A skeleton is the loading placeholder for the card, a separate component by design."}
+{"id":"s061","kind":"component","category":"affix","label":"near_duplicate","a":"CustomerPicker","b":"CustomerPickerContainer","note":"Container wraps the same customer picker."}
+{"id":"s062","kind":"component","category":"affix","label":"near_duplicate","a":"RefundForm","b":"RefundFormComponent","note":"Component is redundant; both are the refund form."}
+{"id":"s063","kind":"func","category":"typo","label":"near_duplicate","a":"ReconcileStatement","b":"ReconcileStatment","note":"Statment is a misspelling of Statement."}
+{"id":"s064","kind":"func","category":"typo","label":"near_duplicate","a":"cancel_reservation","b":"cancel_resevation","note":"Resevation drops an r from reservation."}
+{"id":"s065","kind":"func","category":"typo","label":"near_duplicate","a":"schedulePayout","b":"schedulePayuot","note":"Payuot swaps two letters of payout."}
+{"id":"s066","kind":"func","category":"typo","label":"near_duplicate","a":"RecalculateBalance","b":"RecalcualteBalance","note":"Recalcualte transposes letters of recalculate."}
+{"id":"s067","kind":"func","category":"typo","label":"near_duplicate","a":"sendWelcomeEmail","b":"sendWelcomeEmial","note":"Emial transposes letters of email."}
+{"id":"s068","kind":"func","category":"typo","label":"near_duplicate","a":"register_attendee","b":"regsiter_attendee","note":"Regsiter transposes letters of register."}
+{"id":"s069","kind":"func","category":"typo","label":"near_duplicate","a":"ValidateInvoiceAddress","b":"ValidateInvoiceAdress","note":"Adress drops a d from address."}
+{"id":"s070","kind":"type","category":"typo","label":"near_duplicate","a":"ClassOccurrence","b":"ClassOccurence","note":"Occurence is the common misspelling of occurrence."}
+{"id":"s071","kind":"type","category":"typo","label":"near_duplicate","a":"PaymentSchedule","b":"PaymnetSchedule","note":"Paymnet transposes letters of payment."}
+{"id":"s072","kind":"table","category":"typo","label":"near_duplicate","a":"recurring_invoices","b":"reccuring_invoices","note":"Reccuring is a misspelling of recurring."}
+{"id":"s073","kind":"migration","category":"typo","label":"near_duplicate","a":"00061_create_payment_methods","b":"00062_create_payment_mehtods","note":"Mehtods transposes letters of methods; both create the same table."}
+{"id":"s074","kind":"component","category":"typo","label":"near_duplicate","a":"CurrencyDropdown","b":"CurrencyDropdwon","note":"Dropdwon transposes letters of dropdown."}
+{"id":"s075","kind":"func","category":"synonym","label":"near_duplicate","a":"FetchCustomer","b":"LoadCustomer","note":"Fetch and load both mean reading the customer."}
+{"id":"s076","kind":"func","category":"synonym","label":"near_duplicate","a":"remove_waitlist_entry","b":"delete_waitlist_entry","note":"Remove and delete both take a member off the waitlist."}
+{"id":"s077","kind":"func","category":"synonym","label":"near_duplicate","a":"createCreditNote","b":"addCreditNote","note":"Create and add both issue a new credit note."}
+{"id":"s078","kind":"func","category":"synonym","label":"distinct","a":"ArchiveInvoice","b":"DeleteInvoice","note":"Archiving keeps the invoice for the books while deleting removes it, so these are different operations."}
+{"id":"s079","kind":"func","category":"synonym","label":"near_duplicate","a":"notifyMemberClassCancelled","b":"alertMemberClassCancelled","note":"Notify and alert both tell a member their class was cancelled."}
+{"id":"s080","kind":"func","category":"synonym","label":"near_duplicate","a":"ComputeTax","b":"CalculateTax","note":"Compute and calculate are interchangeable here; both work out the tax."}
+{"id":"s081","kind":"func","category":"synonym","label":"near_duplicate","a":"retrieve_instructor_schedule","b":"get_instructor_schedule","note":"Retrieve and get both read an instructor's schedule."}
+{"id":"s082","kind":"type","category":"synonym","label":"near_duplicate","a":"Customer","b":"Client","note":"In an invoicing app a client is the customer being billed."}
+{"id":"s083","kind":"type","category":"synonym","label":"near_duplicate","a":"BillingAddress","b":"InvoicingAddress","note":"Both name the address printed on invoices."}
+{"id":"s084","kind":"type","category":"synonym","label":"near_duplicate","a":"MembershipTier","b":"MembershipLevel","note":"Tier and level both rank membership plans."}
+{"id":"s085","kind":"type","category":"synonym","label":"near_duplicate","a":"PaymentError","b":"PaymentFailure","note":"Both describe a failed payment."}
+{"id":"s086","kind":"type","category":"synonym","label":"near_duplicate","a":"Instructor","b":"Coach","note":"A fitness studio uses coach and instructor for the same person who leads a class."}
+{"id":"s087","kind":"component","category":"synonym","label":"near_duplicate","a":"ConfirmDeleteModal","b":"ConfirmDeleteDialog","note":"Modal and dialog are the same UI element for confirming a delete."}
+{"id":"s088","kind":"component","category":"synonym","label":"near_duplicate","a":"InvoiceToolbar","b":"InvoiceActionBar","note":"A toolbar and an action bar are the same strip of invoice actions."}
+{"id":"s089","kind":"component","category":"synonym","label":"near_duplicate","a":"EmptyInvoicesState","b":"NoInvoicesPlaceholder","note":"Both render what the page shows when there are no invoices."}
+{"id":"s090","kind":"route","category":"synonym","label":"near_duplicate","a":"GET /v1/customers/search","b":"GET /v1/customers/find","note":"Search and find both look up customers by a query."}
+{"id":"s091","kind":"route","category":"synonym","label":"near_duplicate","a":"POST /api/memberships/<int:membership_id>/freeze/","b":"POST /api/memberships/<int:membership_id>/pause/","note":"Freezing and pausing a membership are the same hold on billing and bookings."}
+{"id":"s092","kind":"table","category":"synonym","label":"near_duplicate","a":"customers","b":"clients","note":"Both tables would hold the people Ledgerly bills."}
+{"id":"s093","kind":"migration","category":"synonym","label":"near_duplicate","a":"00070_create_index_invoices_customer_id","b":"00071_add_index_invoices_customer_id","note":"Both migrations add the same index on invoices.customer_id."}
+{"id":"s094","kind":"migration","category":"synonym","label":"near_duplicate","a":"0021_remove_member_legacy_phone","b":"0022_drop_member_legacy_phone","note":"Both migrations drop the legacy phone field from members."}
+{"id":"s095","kind":"route","category":"route_variant","label":"near_duplicate","a":"GET /v1/credit-notes/:id","b":"GET /v1/credit-note/:id","note":"The same credit note read with the collection written singular."}
+{"id":"s096","kind":"route","category":"route_variant","label":"near_duplicate","a":"GET /api/bookings/","b":"GET /api/v1/bookings/","note":"The same bookings list, one under a version prefix."}
+{"id":"s097","kind":"route","category":"route_variant","label":"near_duplicate","a":"POST /v1/invoices/:id/send","b":"POST /v1/invoices/:id/send-email","note":"Both send an invoice to its customer by email."}
+{"id":"s098","kind":"route","category":"route_variant","label":"near_duplicate","a":"GET /api/classes/<int:class_id>/roster/","b":"GET /api/classes/<int:class_id>/attendees/","note":"A class roster and its attendee list are the same data."}
+{"id":"s099","kind":"route","category":"route_variant","label":"near_duplicate","a":"DELETE /v1/payment-methods/:id","b":"POST /v1/payment-methods/:id/delete","note":"The same payment method removal as a DELETE and as a POST action."}
+{"id":"s100","kind":"route","category":"route_variant","label":"near_duplicate","a":"GET /v1/customers/:id/invoices","b":"GET /v1/invoices/by-customer/:customerId","note":"Both list one customer's invoices, nested two different ways."}
+{"id":"s101","kind":"route","category":"route_variant","label":"near_duplicate","a":"PATCH /v1/invoices/:id","b":"PUT /v1/invoices/:id","note":"Both update an invoice; only the HTTP verb differs."}
+{"id":"s102","kind":"route","category":"route_variant","label":"near_duplicate","a":"GET /api/members/me/","b":"GET /api/members/current/","note":"Me and current both return the signed-in member."}
+{"id":"s103","kind":"route","category":"route_variant","label":"near_duplicate","a":"POST /api/bookings/<int:booking_id>/cancel/","b":"DELETE /api/bookings/<int:booking_id>/","note":"Deleting a booking in a class booking API is how it is cancelled, so a reviewer would want both authors told."}
+{"id":"s104","kind":"route","category":"route_variant","label":"near_duplicate","a":"GET /v1/reports/revenue","b":"GET /v1/revenue-report","note":"The same revenue report at two path shapes."}
+{"id":"s105","kind":"route","category":"route_variant","label":"near_duplicate","a":"POST /v1/webhooks/payments","b":"POST /v1/payment-webhooks","note":"Both receive payment provider webhooks."}
+{"id":"s106","kind":"route","category":"route_variant","label":"near_duplicate","a":"GET /api/studios/<int:studio_id>/schedule/","b":"GET /api/schedules/studio/<int:studio_id>/","note":"Both return one studio's class schedule."}
+{"id":"s107","kind":"route","category":"route_variant","label":"near_duplicate","a":"POST /v1/auth/token/refresh","b":"POST /v1/auth/refresh-token","note":"Both exchange a refresh token for a new access token."}
+{"id":"s108","kind":"route","category":"route_variant","label":"near_duplicate","a":"GET /api/instructors/<int:pk>/availability/","b":"GET /api/instructors/<int:pk>/available-slots/","note":"Both return the slots an instructor can teach."}
+{"id":"s109","kind":"table","category":"table_variant","label":"near_duplicate","a":"credit_note_lines","b":"credit_note_line_items","note":"Lines and line items are the same rows of a credit note."}
+{"id":"s110","kind":"table","category":"table_variant","label":"near_duplicate","a":"billing.tax_rates","b":"tax_rate","note":"The same tax rate table, one schema-qualified and plural."}
+{"id":"s111","kind":"table","category":"table_variant","label":"near_duplicate","a":"bookings_classbooking","b":"bookings_booking","note":"Both Django tables would store a member's booking for a class."}
+{"id":"s112","kind":"table","category":"table_variant","label":"near_duplicate","a":"customer_contact","b":"customer_contacts","note":"Singular and plural names for the customer contacts table."}
+{"id":"s113","kind":"table","category":"table_variant","label":"distinct","a":"payments","b":"payments_archive","note":"An archive table holds old rows moved out of payments on purpose, a separate table."}
+{"id":"s114","kind":"table","category":"table_variant","label":"near_duplicate","a":"webhook_deliveries","b":"webhook_delivery_log","note":"Both tables record each webhook delivery attempt."}
+{"id":"s115","kind":"table","category":"table_variant","label":"near_duplicate","a":"members_memberprofile","b":"members_profile","note":"Both Django tables would hold the member profile."}
+{"id":"s116","kind":"table","category":"table_variant","label":"near_duplicate","a":"scheduling_waitlistentry","b":"scheduling_waitlist","note":"Both tables would store who is waiting for a full class."}
+{"id":"s117","kind":"table","category":"table_variant","label":"near_duplicate","a":"payout_batches","b":"payout_batch","note":"Singular and plural names for the payout batch table."}
+{"id":"s118","kind":"table","category":"table_variant","label":"near_duplicate","a":"billing.currency_rates","b":"billing.exchange_rates","note":"Currency rates and exchange rates are the same conversion table."}
+{"id":"s119","kind":"table","category":"table_variant","label":"near_duplicate","a":"attendance_records","b":"attendance","note":"Both tables record class attendance."}
+{"id":"s120","kind":"table","category":"table_variant","label":"near_duplicate","a":"ledger_entries","b":"ledger_entry_rows","note":"Both tables hold ledger entries, one row per entry."}
+{"id":"s121","kind":"func","category":"sibling","label":"distinct","a":"CreateCustomer","b":"DeleteCustomer","note":"Create and delete are separate CRUD operations on customers."}
+{"id":"s122","kind":"func","category":"sibling","label":"distinct","a":"pause_membership","b":"resume_membership","note":"Pause and resume are separate lifecycle steps of a membership."}
+{"id":"s123","kind":"func","category":"sibling","label":"distinct","a":"IssueInvoice","b":"VoidInvoice","note":"Issuing and voiding are different steps in an invoice's lifecycle."}
+{"id":"s124","kind":"func","category":"sibling","label":"near_duplicate","a":"SaveBooking","b":"UpdateBooking","note":"Save usually writes an existing record too, so a second session adding UpdateBooking most likely duplicates it."}
+{"id":"s125","kind":"func","category":"sibling","label":"distinct","a":"listInvoices","b":"getInvoice","note":"Listing many invoices and reading one are separate endpoints of the same resource."}
+{"id":"s126","kind":"func","category":"sibling","label":"distinct","a":"submit_class_review","b":"edit_class_review","note":"Submitting a new review and editing one are separate operations."}
+{"id":"s127","kind":"func","category":"sibling","label":"distinct","a":"RequestRefund","b":"ApproveRefund","note":"A customer's request and the approval of it are different steps of a refund."}
+{"id":"s128","kind":"route","category":"sibling","label":"distinct","a":"GET /v1/customers/:id","b":"DELETE /v1/customers/:id","note":"Reading and deleting a customer are separate operations on the same path."}
+{"id":"s129","kind":"route","category":"sibling","label":"distinct","a":"POST /api/classes/<int:class_id>/bookings/","b":"GET /api/classes/<int:class_id>/bookings/","note":"Creating a booking and listing a class's bookings are different operations."}
+{"id":"s130","kind":"route","category":"sibling","label":"distinct","a":"POST /v1/invoices/:id/finalize","b":"POST /v1/invoices/:id/void","note":"Finalizing and voiding are different invoice transitions."}
+{"id":"s131","kind":"route","category":"sibling","label":"distinct","a":"PUT /api/members/<int:member_id>/","b":"GET /api/members/<int:member_id>/","note":"Updating and reading a member are separate operations."}
+{"id":"s132","kind":"route","category":"sibling","label":"distinct","a":"POST /v1/payouts","b":"GET /v1/payouts/:id","note":"Creating a payout and reading one are separate endpoints."}
+{"id":"s133","kind":"route","category":"sibling","label":"distinct","a":"POST /api/waitlist/<int:entry_id>/promote/","b":"DELETE /api/waitlist/<int:entry_id>/","note":"Promoting an entry into the class and removing it from the waitlist are different actions."}
+{"id":"s134","kind":"component","category":"sibling","label":"distinct","a":"InvoiceCreatedToast","b":"InvoiceDeletedToast","note":"The two toasts confirm different events."}
+{"id":"s135","kind":"component","category":"sibling","label":"distinct","a":"AddPaymentMethodButton","b":"RemovePaymentMethodButton","note":"Adding and removing a payment method are separate actions."}
+{"id":"s136","kind":"type","category":"sibling","label":"distinct","a":"BookingCreatedEvent","b":"BookingCancelledEvent","note":"Two different events in a booking's life."}
+{"id":"s137","kind":"type","category":"sibling","label":"distinct","a":"CreateInvoiceRequest","b":"UpdateInvoiceRequest","note":"Create and update requests are separate payloads with different required fields."}
+{"id":"s138","kind":"migration","category":"sibling","label":"distinct","a":"00080_add_payout_schedule","b":"00081_backfill_payout_schedule","note":"Adding the column and backfilling it are two steps of one change, written as separate migrations on purpose."}
+{"id":"s139","kind":"func","category":"antonym","label":"distinct","a":"EncryptBankAccount","b":"DecryptBankAccount","note":"Encrypting and decrypting are inverse operations."}
+{"id":"s140","kind":"func","category":"antonym","label":"distinct","a":"lock_class_roster","b":"unlock_class_roster","note":"Locking and unlocking a roster are opposite actions."}
+{"id":"s141","kind":"func","category":"antonym","label":"distinct","a":"serializeInvoice","b":"deserializeInvoice","note":"Serializing and deserializing go in opposite directions."}
+{"id":"s142","kind":"func","category":"antonym","label":"distinct","a":"EnableAutoCharge","b":"DisableAutoCharge","note":"Enable and disable are opposite toggles."}
+{"id":"s143","kind":"func","category":"antonym","label":"distinct","a":"subscribeToClassUpdates","b":"unsubscribeFromClassUpdates","note":"Subscribing and unsubscribing are opposite actions."}
+{"id":"s144","kind":"func","category":"antonym","label":"distinct","a":"MarkInvoicePaid","b":"MarkInvoiceUnpaid","note":"These set opposite payment states on an invoice."}
+{"id":"s145","kind":"func","category":"antonym","label":"distinct","a":"freeze_membership","b":"unfreeze_membership","note":"Freezing and unfreezing a membership are opposite actions."}
+{"id":"s146","kind":"func","category":"antonym","label":"distinct","a":"showUpgradeBanner","b":"hideUpgradeBanner","note":"Show and hide are opposite actions on the banner."}
+{"id":"s147","kind":"func","category":"antonym","label":"distinct","a":"CreditAccount","b":"DebitAccount","note":"A credit and a debit move money in opposite directions."}
+{"id":"s148","kind":"route","category":"antonym","label":"distinct","a":"POST /v1/customers/:id/archive","b":"POST /v1/customers/:id/unarchive","note":"Archive and unarchive are opposite actions."}
+{"id":"s149","kind":"route","category":"antonym","label":"distinct","a":"POST /api/classes/<int:class_id>/publish/","b":"POST /api/classes/<int:class_id>/unpublish/","note":"Publishing and unpublishing a class are opposite actions."}
+{"id":"s150","kind":"type","category":"antonym","label":"distinct","a":"CsvEncoder","b":"CsvDecoder","note":"An encoder and a decoder work in opposite directions."}
+{"id":"s151","kind":"type","category":"antonym","label":"distinct","a":"IncomingWebhook","b":"OutgoingWebhook","note":"Incoming and outgoing webhooks travel in opposite directions and have different handling."}
+{"id":"s152","kind":"migration","category":"antonym","label":"distinct","a":"00090_add_invoice_po_number","b":"00091_drop_invoice_po_number","note":"One migration adds the column and the other drops it, opposite schema changes."}
+{"id":"s153","kind":"func","category":"shared_stem","label":"near_duplicate","a":"ParseRemittance","b":"ParseRemittancePayload","note":"A remittance arrives as a payload, so parsing the payload is parsing the remittance."}
+{"id":"s154","kind":"func","category":"shared_stem","label":"distinct","a":"get_member","b":"get_member_streak","note":"One reads the member, the other computes their attendance streak."}
+{"id":"s155","kind":"func","category":"shared_stem","label":"distinct","a":"formatInvoiceNumber","b":"formatInvoiceNumberPrefix","note":"The prefix is one part of the number with its own format setting."}
+{"id":"s156","kind":"type","category":"shared_stem","label":"distinct","a":"BookingConfirmation","b":"BookingConfirmationEmail","note":"The email is a message about the confirmation, not the confirmation itself."}
+{"id":"s157","kind":"type","category":"shared_stem","label":"distinct","a":"Invoice","b":"InvoiceTemplate","note":"A template shapes how invoices look; it is not an invoice."}
+{"id":"s158","kind":"type","category":"shared_stem","label":"distinct","a":"ClassSession","b":"ClassSessionFeedback","note":"Feedback is a separate record attached to a session."}
+{"id":"s159","kind":"type","category":"shared_stem","label":"distinct","a":"PaymentIntent","b":"PaymentIntentError","note":"The error type describes a failure, not the intent."}
+{"id":"s160","kind":"type","category":"shared_stem","label":"distinct","a":"Studio","b":"StudioRoom","note":"A room is one space inside a studio."}
+{"id":"s161","kind":"type","category":"shared_stem","label":"distinct","a":"TaxReport","b":"TaxReportLine","note":"A line is one row of the report."}
+{"id":"s162","kind":"component","category":"shared_stem","label":"distinct","a":"CustomerTable","b":"CustomerTableRow","note":"The row is a child component of the table."}
+{"id":"s163","kind":"component","category":"shared_stem","label":"distinct","a":"PaymentTimeline","b":"PaymentTimelineItem","note":"The item renders one entry inside the timeline."}
+{"id":"s164","kind":"component","category":"shared_stem","label":"distinct","a":"InvoiceHeader","b":"InvoiceHeaderMenu","note":"The menu is one control inside the header."}
+{"id":"s165","kind":"component","category":"shared_stem","label":"distinct","a":"CreditNoteForm","b":"CreditNoteFormFooter","note":"The footer is one part of the form."}
+{"id":"s166","kind":"route","category":"shared_stem","label":"near_duplicate","a":"GET /api/classes/<int:class_id>/","b":"GET /api/classes/<int:class_id>/details/","note":"A class's details endpoint returns the class itself, so the two most likely overlap."}
+{"id":"s167","kind":"route","category":"shared_stem","label":"distinct","a":"GET /v1/invoices/:id","b":"GET /v1/invoices/:id/payments","note":"One reads the invoice, the other lists payments made against it."}
+{"id":"s168","kind":"route","category":"shared_stem","label":"distinct","a":"GET /api/members/<int:member_id>/","b":"GET /api/members/<int:member_id>/bookings/","note":"One reads the member, the other lists their bookings."}
+{"id":"s169","kind":"table","category":"shared_stem","label":"distinct","a":"invoices","b":"invoice_attachments","note":"Attachments are files linked to invoices, a separate table."}
+{"id":"s170","kind":"table","category":"shared_stem","label":"distinct","a":"scheduling_classsession","b":"scheduling_classsessionnote","note":"Notes are a child table of class sessions."}
+{"id":"s171","kind":"table","category":"shared_stem","label":"distinct","a":"payment_methods","b":"payment_method_tokens","note":"Tokens are provider references stored apart from the methods."}
+{"id":"s172","kind":"migration","category":"shared_stem","label":"distinct","a":"00100_add_customer_tax_id","b":"00101_add_customer_tax_id_verified_at","note":"One adds the tax ID, the other records when it was verified."}
+{"id":"s173","kind":"func","category":"version","label":"distinct","a":"ExportLedgerCSV","b":"ExportLedgerXLSX","note":"Two export formats offered side by side."}
+{"id":"s174","kind":"func","category":"version","label":"distinct","a":"migrate_bookings_v1","b":"migrate_bookings_v2","note":"Deliberately numbered steps of a data migration."}
+{"id":"s175","kind":"func","category":"version","label":"near_duplicate","a":"ComputeTaxV2","b":"ComputeTaxNew","note":"Both are a replacement for the tax computation, so two sessions are writing the same rewrite."}
+{"id":"s176","kind":"func","category":"version","label":"distinct","a":"sendReceiptEmail","b":"sendReceiptSms","note":"Two delivery channels for a receipt."}
+{"id":"s177","kind":"func","category":"version","label":"distinct","a":"SignWebhookV1","b":"SignWebhookV2","note":"Two signature schemes kept for compatibility."}
+{"id":"s178","kind":"func","category":"version","label":"distinct","a":"exportScheduleIcs","b":"exportScheduleJson","note":"Two export formats of the schedule."}
+{"id":"s179","kind":"func","category":"version","label":"distinct","a":"calculate_late_fee_flat","b":"calculate_late_fee_percent","note":"Two fee strategies chosen per studio."}
+{"id":"s180","kind":"route","category":"version","label":"distinct","a":"GET /v1/invoices","b":"GET /v2/invoices","note":"A new API version served next to the old one on purpose."}
+{"id":"s181","kind":"route","category":"version","label":"distinct","a":"POST /api/v1/bookings/","b":"POST /api/v2/bookings/","note":"Two API versions of booking creation kept side by side."}
+{"id":"s182","kind":"route","category":"version","label":"distinct","a":"GET /v1/statements/:id/pdf","b":"GET /v1/statements/:id/csv","note":"Two download formats of one statement."}
+{"id":"s183","kind":"route","category":"version","label":"distinct","a":"GET /api/schedule/week/","b":"GET /api/schedule/month/","note":"Two schedule views over different ranges."}
+{"id":"s184","kind":"type","category":"version","label":"distinct","a":"InvoicePayloadV1","b":"InvoicePayloadV2","note":"Two wire versions kept for older clients."}
+{"id":"s185","kind":"type","category":"version","label":"distinct","a":"MonthlyPlan","b":"AnnualPlan","note":"Two billing periods offered as separate plans."}
+{"id":"s186","kind":"type","category":"version","label":"distinct","a":"PdfRenderer","b":"HtmlRenderer","note":"Two output formats with separate renderers."}
+{"id":"s187","kind":"component","category":"version","label":"near_duplicate","a":"InvoiceEditorV2","b":"InvoiceEditorNew","note":"Both are the next version of the invoice editor, so two sessions are rebuilding the same screen."}
+{"id":"s188","kind":"component","category":"version","label":"distinct","a":"RevenueBarChart","b":"RevenueLineChart","note":"Two chart variants of the same data."}
+{"id":"s189","kind":"func","category":"short_name","label":"distinct","a":"ParseID","b":"ParseIP","note":"An identifier and an IP address are different values."}
+{"id":"s190","kind":"func","category":"short_name","label":"distinct","a":"ToUTC","b":"ToUSD","note":"One converts a time zone, the other a currency."}
+{"id":"s191","kind":"func","category":"short_name","label":"distinct","a":"getFee","b":"getFeed","note":"A fee and an activity feed are unrelated."}
+{"id":"s192","kind":"func","category":"short_name","label":"distinct","a":"addTag","b":"addTab","note":"A tag labels a record; a tab is a UI panel."}
+{"id":"s193","kind":"func","category":"short_name","label":"distinct","a":"ReadLog","b":"ReadLock","note":"Reading a log and taking a read lock are unrelated."}
+{"id":"s194","kind":"func","category":"short_name","label":"distinct","a":"NewRow","b":"NewRun","note":"A table row and a job run are different things."}
+{"id":"s195","kind":"func","category":"short_name","label":"distinct","a":"GetRate","b":"GetDate","note":"A rate and a date are different values."}
+{"id":"s196","kind":"func","category":"short_name","label":"distinct","a":"send_sms","b":"send_mms","note":"SMS and MMS are separate message types with different payloads."}
+{"id":"s197","kind":"func","category":"short_name","label":"distinct","a":"isDue","b":"isDone","note":"Due and done are different invoice or task states."}
+{"id":"s198","kind":"func","category":"short_name","label":"distinct","a":"ParseCSV","b":"ParseCSS","note":"CSV data and CSS stylesheets are unrelated formats."}
+{"id":"s199","kind":"type","category":"short_name","label":"distinct","a":"Tax","b":"Tag","note":"A tax and a tag are unrelated."}
+{"id":"s200","kind":"type","category":"short_name","label":"distinct","a":"Mat","b":"Map","note":"A studio mat rental and a map are unrelated."}
+{"id":"s201","kind":"type","category":"short_name","label":"distinct","a":"Lot","b":"Log","note":"A lot and a log are unrelated."}
+{"id":"s202","kind":"type","category":"short_name","label":"distinct","a":"Card","b":"Cart","note":"A saved payment card and a checkout cart are different records."}
+{"id":"s203","kind":"func","category":"same_area","label":"distinct","a":"ValidateInvoice","b":"SendInvoice","note":"Validating and sending are different invoice operations."}
+{"id":"s204","kind":"func","category":"same_area","label":"distinct","a":"book_class","b":"rate_class","note":"Booking and rating a class are different actions."}
+{"id":"s205","kind":"func","category":"same_area","label":"distinct","a":"applyCreditNote","b":"printCreditNote","note":"Applying a credit note to a balance and printing it are different actions."}
+{"id":"s206","kind":"func","category":"same_area","label":"distinct","a":"ScheduleDunningEmail","b":"EscalateDunningCase","note":"Scheduling an email and escalating a case are different steps of dunning."}
+{"id":"s207","kind":"func","category":"same_area","label":"distinct","a":"fetchInstructorBio","b":"fetchInstructorPayroll","note":"A public bio and payroll data are different reads."}
+{"id":"s208","kind":"type","category":"same_area","label":"distinct","a":"PayoutSchedule","b":"PayoutStatement","note":"A schedule plans payouts; a statement reports them."}
+{"id":"s209","kind":"type","category":"same_area","label":"distinct","a":"CheckInEvent","b":"NoShowPenalty","note":"A check-in and a no-show fee are different records."}
+{"id":"s210","kind":"type","category":"same_area","label":"distinct","a":"InvoiceFilter","b":"InvoiceSortOrder","note":"Filtering and sorting are separate list options."}
+{"id":"s211","kind":"type","category":"same_area","label":"distinct","a":"ClassCapacity","b":"ClassDifficulty","note":"Capacity and difficulty are different class attributes."}
+{"id":"s212","kind":"type","category":"same_area","label":"distinct","a":"RefundReason","b":"RefundLimit","note":"A reason and a limit are different refund settings."}
+{"id":"s213","kind":"route","category":"same_area","label":"distinct","a":"POST /v1/invoices/:id/remind","b":"POST /v1/invoices/:id/duplicate","note":"Sending a reminder and copying an invoice are different actions."}
+{"id":"s214","kind":"route","category":"same_area","label":"distinct","a":"GET /api/studios/<int:studio_id>/rooms/","b":"GET /api/studios/<int:studio_id>/staff/","note":"Rooms and staff are different studio resources."}
+{"id":"s215","kind":"route","category":"same_area","label":"distinct","a":"GET /v1/customers/:id/statement","b":"GET /v1/customers/:id/credit-balance","note":"A statement and a credit balance are different customer reads."}
+{"id":"s216","kind":"route","category":"same_area","label":"distinct","a":"POST /api/bookings/<int:booking_id>/check-in/","b":"POST /api/bookings/<int:booking_id>/transfer/","note":"Checking in and transferring a booking are different actions."}
+{"id":"s217","kind":"table","category":"same_area","label":"distinct","a":"invoice_discounts","b":"invoice_comments","note":"Discounts and comments are different invoice data."}
+{"id":"s218","kind":"table","category":"same_area","label":"distinct","a":"scheduling_instructorshift","b":"scheduling_roomclosure","note":"Instructor shifts and room closures are different scheduling data."}
+{"id":"s219","kind":"table","category":"same_area","label":"distinct","a":"billing.dunning_steps","b":"billing.payment_retries","note":"Dunning steps configure reminders; payment retries log charge attempts."}
+{"id":"s220","kind":"migration","category":"same_area","label":"distinct","a":"00110_add_invoice_footer_text","b":"00111_add_invoice_late_fee_rate","note":"Two different columns added to invoices."}
+{"id":"s221","kind":"migration","category":"same_area","label":"distinct","a":"0040_classsession_add_level","b":"0041_classsession_add_cover_image","note":"Two different fields added to class sessions."}
+{"id":"s222","kind":"component","category":"same_area","label":"distinct","a":"InvoiceStatusBadge","b":"InvoiceDueDateLabel","note":"A status badge and a due date label show different fields."}
+{"id":"s223","kind":"component","category":"same_area","label":"distinct","a":"CustomerSidebar","b":"CustomerActivityFeed","note":"The sidebar and the activity feed are different panels of the customer page."}
+{"id":"s224","kind":"component","category":"same_area","label":"distinct","a":"TaxSettingsPanel","b":"NotificationSettingsPanel","note":"Tax and notification settings are different panels."}
+{"id":"s225","kind":"func","category":"unrelated","label":"distinct","a":"RoundToCents","b":"countMemberStreak","note":"Money rounding and attendance streaks have nothing in common."}
+{"id":"s226","kind":"func","category":"unrelated","label":"distinct","a":"send_waitlist_offer","b":"NormalizeIBAN","note":"A waitlist offer and bank account formatting are unrelated."}
+{"id":"s227","kind":"func","category":"unrelated","label":"distinct","a":"buildSidebarNav","b":"rotateSigningKey","note":"Navigation layout and key rotation are unrelated."}
+{"id":"s228","kind":"func","category":"unrelated","label":"distinct","a":"GenerateQuoteNumber","b":"playCountdownSound","note":"Quote numbering and a workout timer sound are unrelated."}
+{"id":"s229","kind":"func","category":"unrelated","label":"distinct","a":"parse_heart_rate_zone","b":"formatDueDate","note":"Heart rate zones and invoice due dates are unrelated."}
+{"id":"s230","kind":"func","category":"unrelated","label":"distinct","a":"ThrottleWebhookRetries","b":"resizeAvatar","note":"Webhook throttling and image resizing are unrelated."}
+{"id":"s231","kind":"func","category":"unrelated","label":"distinct","a":"estimate_class_calories","b":"LookupVATRate","note":"Calorie estimates and VAT rates are unrelated."}
+{"id":"s232","kind":"func","category":"unrelated","label":"distinct","a":"scrollToFirstError","b":"assign_locker","note":"Form scrolling and locker assignment are unrelated."}
+{"id":"s233","kind":"func","category":"unrelated","label":"distinct","a":"MergeDuplicateCustomers","b":"pickRandomWorkout","note":"Customer deduplication and workout picking are unrelated."}
+{"id":"s234","kind":"route","category":"unrelated","label":"distinct","a":"GET /v1/currencies","b":"POST /api/members/<int:member_id>/avatar/","note":"A currency list and a member avatar upload are unrelated."}
+{"id":"s235","kind":"table","category":"unrelated","label":"distinct","a":"audit_log","b":"scheduling_holidayclosure","note":"An audit log and holiday closures are unrelated."}
+{"id":"s236","kind":"table","category":"unrelated","label":"distinct","a":"members_referralcode","b":"billing.fx_snapshots","note":"Referral codes and exchange rate snapshots are unrelated."}
+{"id":"s237","kind":"migration","category":"unrelated","label":"distinct","a":"00120_create_api_keys","b":"0050_add_instructor_certifications","note":"API keys and instructor certifications are unrelated."}
+{"id":"s238","kind":"component","category":"unrelated","label":"distinct","a":"KeyboardShortcutHelp","b":"OverdueAgingChart","note":"A shortcut help sheet and an aging chart are unrelated."}
+{"id":"s239","kind":"type","category":"unrelated","label":"distinct","a":"RetryPolicy","b":"WorkoutPlaylist","note":"A retry policy and a workout playlist are unrelated."}
+{"id":"s240","kind":"type","category":"unrelated","label":"distinct","a":"SigningKey","b":"StudioAmenity","note":"A signing key and a studio amenity are unrelated."}

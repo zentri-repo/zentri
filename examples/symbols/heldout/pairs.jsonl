@@ -1,0 +1,200 @@
+{"id":"h001","kind":"func","category":"inflection","label":"near_duplicate","a":"CountAdmission","b":"CountAdmissions","note":"Both count admissions at the gate; one is the batch form."}
+{"id":"h002","kind":"migration","category":"version","label":"distinct","a":"20261101000000_backfill_eta_phase1","b":"20261102000000_backfill_eta_phase2","note":"Two planned phases of one backfill."}
+{"id":"h003","kind":"func","category":"word_order","label":"near_duplicate","a":"Container.find_by_seal","b":"find_container_by_seal","note":"Both look up a container by its seal number."}
+{"id":"h004","kind":"func","category":"shared_stem","label":"distinct","a":"ValidateTicket","b":"ValidateTicketTier","note":"One validates a ticket, the other only its price tier."}
+{"id":"h005","kind":"func","category":"synonym","label":"near_duplicate","a":"cancel_booking","b":"void_booking","note":"Voiding a carrier booking is cancelling it."}
+{"id":"h006","kind":"type","category":"shared_stem","label":"distinct","a":"Loan","b":"LoanAgreement","note":"A loan and the signed agreement document behind it."}
+{"id":"h007","kind":"component","category":"abbreviation","label":"near_duplicate","a":"TixCheckout","b":"TicketCheckout","note":"Tix is slang for tickets; both render the ticket checkout."}
+{"id":"h008","kind":"route","category":"route_variant","label":"near_duplicate","a":"POST /v1/scans","b":"POST /scans","note":"Versioned and unversioned paths for recording a gate scan."}
+{"id":"h009","kind":"type","category":"word_order","label":"near_duplicate","a":"CustomsHoldReason","b":"HoldReasonCustoms","note":"Both enumerate why customs held a shipment."}
+{"id":"h010","kind":"type","category":"synonym","label":"near_duplicate","a":"EntryGate","b":"EntryTurnstile","note":"In the gate service the turnstile is the entry gate."}
+{"id":"h011","kind":"type","category":"inflection","label":"near_duplicate","a":"ShipmentMilestone","b":"ShipmentMilestones","note":"The plural is most likely a collection of the same milestone record."}
+{"id":"h012","kind":"type","category":"affix","label":"near_duplicate","a":"CarrierAdapter","b":"CarrierAdapterBase","note":"Both sessions are building the carrier adapter abstraction under lib/carriers."}
+{"id":"h013","kind":"component","category":"sibling","label":"distinct","a":"CreateLoanDialog","b":"EditLoanDialog","note":"Create and edit dialogs are CRUD siblings."}
+{"id":"h014","kind":"func","category":"abbreviation","label":"near_duplicate","a":"LoadGateCfg","b":"LoadGateConfig","note":"Cfg is config; both load the gate service configuration."}
+{"id":"h015","kind":"func","category":"affix","label":"near_duplicate","a":"normalize_artist_name","b":"normalize_artist_name_util","note":"Util adds nothing; both normalize artist names."}
+{"id":"h016","kind":"func","category":"antonym","label":"distinct","a":"serialize_object_record","b":"deserialize_object_record","note":"Serializing and deserializing are inverses."}
+{"id":"h017","kind":"route","category":"version","label":"distinct","a":"GET /api/tickets/:id/pdf","b":"GET /api/tickets/:id/wallet-pass","note":"Two delivery formats for one ticket."}
+{"id":"h018","kind":"route","category":"synonym","label":"near_duplicate","a":"POST /api/members/:id/renew","b":"POST /api/members/:id/extend","note":"Extending a membership is renewing it."}
+{"id":"h019","kind":"type","category":"version","label":"distinct","a":"EdiMessage214","b":"EdiMessage315","note":"Two different EDI transaction sets."}
+{"id":"h020","kind":"func","category":"unrelated","label":"distinct","a":"PortCongestionReport.generate","b":"SessionCookie.refresh","note":"Nothing in common."}
+{"id":"h021","kind":"func","category":"sibling","label":"distinct","a":"createExhibition","b":"publishExhibition","note":"Drafting an exhibition and publishing it are separate steps."}
+{"id":"h022","kind":"component","category":"version","label":"distinct","a":"TicketQrCode","b":"TicketBarcode","note":"Two code formats printed on tickets."}
+{"id":"h023","kind":"type","category":"inflection","label":"near_duplicate","a":"DemurrageCharge","b":"DemurrageCharges","note":"The plural is most likely a list of the same demurrage charge record."}
+{"id":"h024","kind":"func","category":"sibling","label":"distinct","a":"list_rate_quotes","b":"accept_rate_quote","note":"Listing quotes and accepting one are different operations."}
+{"id":"h025","kind":"component","category":"antonym","label":"distinct","a":"ZoomInButton","b":"ZoomOutButton","note":"Opposite zoom controls."}
+{"id":"h026","kind":"func","category":"unrelated","label":"distinct","a":"slugifyExhibitionTitle","b":"trackPageView","note":"Nothing in common."}
+{"id":"h027","kind":"func","category":"word_order","label":"near_duplicate","a":"forecast_attendance_daily","b":"daily_attendance_forecast","note":"Both produce the daily attendance forecast."}
+{"id":"h028","kind":"route","category":"sibling","label":"distinct","a":"GET /forecasts/{venue_id}","b":"POST /forecasts/{venue_id}","note":"One reads a forecast; the other triggers a new one."}
+{"id":"h029","kind":"type","category":"shared_stem","label":"distinct","a":"Container","b":"ContainerType","note":"A container and the ISO type code that classifies it."}
+{"id":"h030","kind":"table","category":"synonym","label":"near_duplicate","a":"port_calls","b":"vessel_visits","note":"A port call is a vessel's visit to a port; same rows."}
+{"id":"h031","kind":"func","category":"synonym","label":"near_duplicate","a":"fetch_container_status","b":"get_container_status","note":"Fetch and get mean the same read here."}
+{"id":"h032","kind":"func","category":"same_area","label":"distinct","a":"parse_tracking_webhook","b":"verify_tracking_webhook","note":"Parsing a webhook body and verifying its signature are different steps."}
+{"id":"h033","kind":"func","category":"synonym","label":"near_duplicate","a":"removeCartItem","b":"deleteCartItem","note":"Remove and delete are the same cart action."}
+{"id":"h034","kind":"table","category":"shared_stem","label":"distinct","a":"shipments","b":"shipment_documents","note":"Shipments and the documents attached to them."}
+{"id":"h035","kind":"table","category":"sibling","label":"distinct","a":"ticket_orders","b":"ticket_refunds","note":"Orders and refunds are separate records."}
+{"id":"h036","kind":"component","category":"affix","label":"distinct","a":"TicketSummary","b":"TicketSummarySkeleton","note":"The skeleton is a loading placeholder, not a second ticket summary."}
+{"id":"h037","kind":"func","category":"synonym","label":"near_duplicate","a":"computeMemberDiscount","b":"calculateMemberDiscount","note":"Compute and calculate are the same."}
+{"id":"h038","kind":"table","category":"table_variant","label":"near_duplicate","a":"docent_tour_bookings","b":"tour_bookings","note":"Tours here are docent tours; both store bookings."}
+{"id":"h039","kind":"func","category":"affix","label":"near_duplicate","a":"formatTicketPrice","b":"formatTicketPriceHelper","note":"Helper adds nothing; both format a ticket price."}
+{"id":"h040","kind":"func","category":"short_name","label":"distinct","a":"LogScan","b":"LogSpan","note":"Logging a gate scan and logging a tracing span."}
+{"id":"h041","kind":"route","category":"route_variant","label":"near_duplicate","a":"/api/exhibitions/[slug]","b":"GET /api/exhibition/[slug]","note":"A Next.js route handler and a GET for the same exhibition, singular and plural."}
+{"id":"h042","kind":"func","category":"sibling","label":"distinct","a":"start_ingest_run","b":"finish_ingest_run","note":"Opening and closing an ingest run are separate steps."}
+{"id":"h043","kind":"func","category":"shared_stem","label":"near_duplicate","a":"compute_dwell_time","b":"compute_dwell_time_hours","note":"The suffix is only a unit, so both compute container dwell time."}
+{"id":"h044","kind":"route","category":"unrelated","label":"distinct","a":"GET /api/search","b":"POST /api/newsletter/subscribe","note":"Nothing in common."}
+{"id":"h045","kind":"table","category":"same_area","label":"distinct","a":"demurrage_invoices","b":"demurrage_disputes","note":"Invoices and the disputes raised against them."}
+{"id":"h046","kind":"route","category":"route_variant","label":"near_duplicate","a":"GET /api/shipments/:id/eta","b":"GET /api/shipments/:id/estimated-arrival","note":"ETA and estimated arrival are the same sub-resource."}
+{"id":"h047","kind":"func","category":"synonym","label":"near_duplicate","a":"load_catalog_csv","b":"read_catalog_csv","note":"Load and read are the same CSV import step."}
+{"id":"h048","kind":"route","category":"route_variant","label":"near_duplicate","a":"GET /api/containers/:number","b":"GET /api/v1/containers/:number","note":"The unversioned path and v1 are the same container lookup."}
+{"id":"h049","kind":"component","category":"same_area","label":"distinct","a":"MemberPortalNav","b":"MemberPortalFooter","note":"Two different portal layout pieces."}
+{"id":"h050","kind":"func","category":"inflection","label":"near_duplicate","a":"parse_tracking_event","b":"parse_tracking_events","note":"Both parse carrier tracking events; one takes a batch."}
+{"id":"h051","kind":"component","category":"same_area","label":"distinct","a":"AudioGuideTrackList","b":"AudioGuideLanguagePicker","note":"Listing audio guide tracks and choosing a language are different widgets."}
+{"id":"h052","kind":"migration","category":"same_area","label":"distinct","a":"20261120120000_add_cutoff_at_to_voyages","b":"20261121120000_add_vessel_name_to_voyages","note":"Two different columns on voyages."}
+{"id":"h053","kind":"type","category":"typo","label":"near_duplicate","a":"ProvenanceEntry","b":"ProvenenceEntry","note":"Provenence is a misspelling of provenance."}
+{"id":"h054","kind":"route","category":"route_variant","label":"near_duplicate","a":"GET /carriers/:scac/rates","b":"GET /rates/:scac","note":"Both return one carrier's rates keyed by SCAC."}
+{"id":"h055","kind":"type","category":"affix","label":"near_duplicate","a":"LoanService","b":"LoanServiceImpl","note":"Interface and implementation of the same loan service."}
+{"id":"h056","kind":"func","category":"word_order","label":"near_duplicate","a":"eta_recalculate","b":"recalculate_eta","note":"Same verb and object in a different order."}
+{"id":"h057","kind":"type","category":"shared_stem","label":"distinct","a":"Scan","b":"ScanBatch","note":"One scan and a batch of scans uploaded together."}
+{"id":"h058","kind":"migration","category":"word_order","label":"near_duplicate","a":"20261111090000_add_index_eta_shipments","b":"20261112093000_add_shipments_eta_index","note":"Both add an index on shipments.eta."}
+{"id":"h059","kind":"func","category":"abbreviation","label":"near_duplicate","a":"compute_avg_visit_duration","b":"compute_average_visit_duration","note":"Avg is average; both compute mean visit length."}
+{"id":"h060","kind":"route","category":"version","label":"distinct","a":"GET /api/v1/tracking/:id","b":"GET /api/v2/tracking/:id","note":"A deliberate new API version next to the old one."}
+{"id":"h061","kind":"migration","category":"same_area","label":"distinct","a":"20261122150000_create_tour_bookings","b":"20261123150000_add_status_to_tour_bookings","note":"Creating the table and later adding a column are different changes."}
+{"id":"h062","kind":"type","category":"version","label":"distinct","a":"ForecastModelV1","b":"ForecastModelV2","note":"Two forecast models kept for comparison."}
+{"id":"h063","kind":"func","category":"short_name","label":"distinct","a":"toMs","b":"toMm","note":"Milliseconds and millimeters."}
+{"id":"h064","kind":"func","category":"inflection","label":"near_duplicate","a":"estimate_arrival","b":"estimated_arrival","note":"One computes and one reads an arrival estimate, so two sessions are likely building the same ETA logic."}
+{"id":"h065","kind":"func","category":"abbreviation","label":"near_duplicate","a":"get_obj_metadata","b":"get_object_metadata","note":"Obj is object; both read a collection object's metadata."}
+{"id":"h066","kind":"func","category":"synonym","label":"near_duplicate","a":"LookupTicket","b":"FindTicket","note":"Lookup and find are the same ticket read."}
+{"id":"h067","kind":"func","category":"short_name","label":"distinct","a":"to_cbm","b":"to_cwt","note":"Cubic meters and hundredweight."}
+{"id":"h068","kind":"type","category":"affix","label":"near_duplicate","a":"DemurrageCalculator","b":"DemurrageCalculatorService","note":"Service adds nothing; both calculate demurrage."}
+{"id":"h069","kind":"type","category":"word_order","label":"near_duplicate","a":"VisitorAdmissionSummary","b":"AdmissionVisitorSummary","note":"Both summarize admissions per visitor."}
+{"id":"h070","kind":"func","category":"antonym","label":"distinct","a":"lockTimeSlot","b":"unlockTimeSlot","note":"Opposite operations on a time slot."}
+{"id":"h071","kind":"type","category":"inflection","label":"near_duplicate","a":"AttendanceForecaster","b":"AttendanceForecasting","note":"Both name the attendance forecasting component of the data service."}
+{"id":"h072","kind":"func","category":"unrelated","label":"distinct","a":"dedupe_artist_names","b":"send_daily_digest","note":"Nothing in common."}
+{"id":"h073","kind":"route","category":"same_area","label":"distinct","a":"GET /api/exhibitions/:slug/hours","b":"GET /api/exhibitions/:slug/accessibility","note":"Opening hours and accessibility info."}
+{"id":"h074","kind":"table","category":"antonym","label":"distinct","a":"inbound_gate_moves","b":"outbound_gate_moves","note":"Gate-in and gate-out moves are separate records."}
+{"id":"h075","kind":"type","category":"sibling","label":"distinct","a":"TourBooked","b":"TourRescheduled","note":"Two different tour lifecycle events."}
+{"id":"h076","kind":"component","category":"shared_stem","label":"distinct","a":"CheckoutSummary","b":"CheckoutSummaryLineItem","note":"A summary and one row inside it."}
+{"id":"h077","kind":"func","category":"antonym","label":"distinct","a":"enableAudioGuide","b":"disableAudioGuide","note":"Opposite toggles."}
+{"id":"h078","kind":"table","category":"table_variant","label":"near_duplicate","a":"timed_entry_tickets","b":"timed_tickets","note":"Both store timed-entry tickets."}
+{"id":"h079","kind":"func","category":"inflection","label":"near_duplicate","a":"ingest_collection_record","b":"ingest_collection_records","note":"Both ingest catalog records into the collections service; one handles many."}
+{"id":"h080","kind":"route","category":"typo","label":"near_duplicate","a":"GET /api/exhibtions/:slug","b":"GET /api/exhibitions/:slug","note":"Exhibtions is a misspelled path segment for the same endpoint."}
+{"id":"h081","kind":"type","category":"short_name","label":"distinct","a":"Lat","b":"Lng","note":"Latitude and longitude."}
+{"id":"h082","kind":"type","category":"abbreviation","label":"near_duplicate","a":"AccessionNo","b":"AccessionNumber","note":"No is a common short form of number; both hold an object's accession number."}
+{"id":"h083","kind":"type","category":"affix","label":"near_duplicate","a":"RateQuoteBuilder","b":"RateQuoteBuilderObject","note":"Object adds nothing; both build carrier rate quotes."}
+{"id":"h084","kind":"component","category":"word_order","label":"near_duplicate","a":"ToursUpcomingList","b":"UpcomingToursList","note":"Both list upcoming tours."}
+{"id":"h085","kind":"type","category":"antonym","label":"distinct","a":"GateIn","b":"GateOut","note":"Opposite terminal gate events."}
+{"id":"h086","kind":"func","category":"synonym","label":"near_duplicate","a":"notify_shipper_of_delay","b":"alert_shipper_of_delay","note":"Notify and alert are the same delay message."}
+{"id":"h087","kind":"route","category":"route_variant","label":"near_duplicate","a":"POST /api/tickets/checkout","b":"POST /api/checkout/tickets","note":"Same ticket checkout with path segments swapped."}
+{"id":"h088","kind":"func","category":"word_order","label":"near_duplicate","a":"MemberLookupByEmail","b":"LookupMemberByEmail","note":"Same member lookup by email, words reordered."}
+{"id":"h089","kind":"table","category":"shared_stem","label":"distinct","a":"members","b":"member_addresses","note":"Members and their addresses."}
+{"id":"h090","kind":"table","category":"version","label":"distinct","a":"rate_cards_2025","b":"rate_cards_2026","note":"Year partitions kept on purpose."}
+{"id":"h091","kind":"func","category":"typo","label":"near_duplicate","a":"schedule_drayage_pikcup","b":"schedule_drayage_pickup","note":"Transposed letters in pickup."}
+{"id":"h092","kind":"component","category":"shared_stem","label":"distinct","a":"ExhibitionGallery","b":"ExhibitionGalleryThumbnail","note":"A gallery and one thumbnail inside it."}
+{"id":"h093","kind":"type","category":"same_area","label":"distinct","a":"LenderContact","b":"LenderInsuranceCertificate","note":"Two different lender records."}
+{"id":"h094","kind":"func","category":"abbreviation","label":"distinct","a":"sortExhibitionsByDesc","b":"sortExhibitionsByDescription","note":"Desc here means descending order, not the description field, so the sorts differ."}
+{"id":"h095","kind":"type","category":"typo","label":"near_duplicate","a":"TransshipmentLeg","b":"TranshipmentLeg","note":"Transhipment is a variant spelling of transshipment."}
+{"id":"h096","kind":"type","category":"antonym","label":"distinct","a":"MemberJoined","b":"MemberLeft","note":"Opposite membership events."}
+{"id":"h097","kind":"route","category":"route_variant","label":"near_duplicate","a":"GET /collections/{object_id}","b":"GET /objects/{object_id}","note":"Both fetch one collection object by id from the data service."}
+{"id":"h098","kind":"func","category":"inflection","label":"distinct","a":"scheduleDocentTour","b":"scheduledDocentTours","note":"One books a docent tour; the other lists tours that are already booked."}
+{"id":"h099","kind":"route","category":"shared_stem","label":"distinct","a":"/api/members/[id]","b":"/api/members/[id]/card","note":"A member and the printable card sub-resource."}
+{"id":"h100","kind":"func","category":"short_name","label":"distinct","a":"ParseIP","b":"ParseID","note":"An IP address and an identifier."}
+{"id":"h101","kind":"route","category":"shared_stem","label":"distinct","a":"GET /api/vessels/:imo","b":"GET /api/vessels/:imo/port-calls","note":"A vessel and its list of port calls."}
+{"id":"h102","kind":"func","category":"typo","label":"near_duplicate","a":"calculateCapacity","b":"calcualteCapacity","note":"Transposed letters in calculate."}
+{"id":"h103","kind":"type","category":"unrelated","label":"distinct","a":"FeatureFlag","b":"ChassisPool","note":"Nothing in common."}
+{"id":"h104","kind":"route","category":"sibling","label":"distinct","a":"POST /api/bookings","b":"GET /api/bookings","note":"Create and list on the bookings resource."}
+{"id":"h105","kind":"func","category":"version","label":"distinct","a":"DecodeTicketV1","b":"DecodeTicketV2","note":"Decoders for two ticket formats that live side by side."}
+{"id":"h106","kind":"table","category":"table_variant","label":"near_duplicate","a":"exhibition_artworks","b":"artworks_exhibitions","note":"The same join table named in either order."}
+{"id":"h107","kind":"type","category":"sibling","label":"distinct","a":"BookingRequested","b":"BookingConfirmed","note":"Two different events in the booking lifecycle."}
+{"id":"h108","kind":"func","category":"shared_stem","label":"distinct","a":"parse_carrier_invoice","b":"parse_carrier_invoice_line","note":"One parses a whole invoice, the other a single line."}
+{"id":"h109","kind":"component","category":"affix","label":"near_duplicate","a":"ExhibitionHero","b":"ExhibitionHeroView","note":"View adds nothing; both render the exhibition hero banner."}
+{"id":"h110","kind":"component","category":"affix","label":"near_duplicate","a":"TimeSlotPicker","b":"TimeSlotPickerWidget","note":"Widget adds nothing; both pick an admission time slot."}
+{"id":"h111","kind":"component","category":"inflection","label":"near_duplicate","a":"VisitorCountChip","b":"VisitorsCountChip","note":"Both render a small badge with the live visitor count."}
+{"id":"h112","kind":"func","category":"typo","label":"near_duplicate","a":"extract_dimensons","b":"extract_dimensions","note":"Dimensons drops a letter from dimensions."}
+{"id":"h113","kind":"func","category":"affix","label":"near_duplicate","a":"ParseWristbandCode","b":"MustParseWristbandCode","note":"Must is Go's panicking wrapper around the same parse."}
+{"id":"h114","kind":"func","category":"antonym","label":"distinct","a":"OpenGate","b":"CloseGate","note":"Opposite gate commands."}
+{"id":"h115","kind":"table","category":"shared_stem","label":"distinct","a":"exhibitions","b":"exhibition_sponsors","note":"Exhibitions and their sponsors."}
+{"id":"h116","kind":"type","category":"synonym","label":"near_duplicate","a":"TicketHolder","b":"TicketBearer","note":"Holder and bearer both name the person a ticket admits."}
+{"id":"h117","kind":"func","category":"version","label":"distinct","a":"export_manifest_csv","b":"export_manifest_xml","note":"Two output formats of the same manifest."}
+{"id":"h118","kind":"migration","category":"shared_stem","label":"distinct","a":"20261122100000_create_loans","b":"20261123100000_create_loan_insurance_policies","note":"Two different tables that share the loan stem."}
+{"id":"h119","kind":"func","category":"abbreviation","label":"near_duplicate","a":"send_pod_email","b":"send_proof_of_delivery_email","note":"POD is proof of delivery; both email it to the customer."}
+{"id":"h120","kind":"func","category":"synonym","label":"distinct","a":"estimate_transit_time","b":"measure_transit_time","note":"One forecasts transit time; the other measures it after delivery."}
+{"id":"h121","kind":"func","category":"synonym","label":"distinct","a":"deleteExhibition","b":"archiveExhibition","note":"Archiving keeps the exhibition for the record; deleting removes it."}
+{"id":"h122","kind":"type","category":"abbreviation","label":"near_duplicate","a":"ScanEvt","b":"ScanEvent","note":"Evt is event; both model a gate scan event."}
+{"id":"h123","kind":"component","category":"synonym","label":"near_duplicate","a":"VisitorSignupForm","b":"VisitorRegistrationForm","note":"Signup and registration are the same visitor form."}
+{"id":"h124","kind":"func","category":"inflection","label":"distinct","a":"archive_loan","b":"archived_loans","note":"One archives a single loan; the other queries loans already archived."}
+{"id":"h125","kind":"table","category":"table_variant","label":"near_duplicate","a":"collections.object_images","b":"object_images","note":"A schema-qualified and a bare name for the same image table."}
+{"id":"h126","kind":"table","category":"table_variant","label":"near_duplicate","a":"berth_appointments","b":"berth_appts","note":"Appts abbreviates appointments; same table."}
+{"id":"h127","kind":"route","category":"sibling","label":"near_duplicate","a":"PUT /api/containers/:id","b":"PATCH /api/containers/:id","note":"PUT and PATCH both update a container, so two sessions adding them are writing the same update path."}
+{"id":"h128","kind":"type","category":"unrelated","label":"distinct","a":"DonorPledge","b":"GateFirmwareVersion","note":"Nothing in common."}
+{"id":"h129","kind":"func","category":"same_area","label":"distinct","a":"RecordScan","b":"ExportScanLog","note":"Writing one scan and exporting the log."}
+{"id":"h130","kind":"component","category":"same_area","label":"distinct","a":"ExhibitionMap","b":"ExhibitionAudioPlayer","note":"Two different exhibition widgets."}
+{"id":"h131","kind":"route","category":"route_variant","label":"near_duplicate","a":"GET /shipments/:id/events","b":"GET /shipment/:id/events","note":"Singular and plural resource for the same events endpoint."}
+{"id":"h132","kind":"route","category":"route_variant","label":"near_duplicate","a":"GET /api/members/me","b":"GET /api/me/membership","note":"Both return the signed-in visitor's membership."}
+{"id":"h133","kind":"table","category":"table_variant","label":"near_duplicate","a":"vessel_ais_positions","b":"ais_positions","note":"AIS positions are vessel positions; same table."}
+{"id":"h134","kind":"migration","category":"synonym","label":"near_duplicate","a":"20261120091500_create_audio_guides","b":"20261121140000_add_audio_guides_table","note":"Both create the audio_guides table."}
+{"id":"h135","kind":"route","category":"shared_stem","label":"distinct","a":"GET /api/artworks/:id","b":"GET /api/artworks/:id/provenance","note":"An artwork and its provenance sub-resource."}
+{"id":"h136","kind":"migration","category":"unrelated","label":"distinct","a":"20261124090000_add_locale_to_users","b":"20261124100000_create_gift_shop_orders","note":"Nothing in common."}
+{"id":"h137","kind":"func","category":"inflection","label":"near_duplicate","a":"formatTimeSlot","b":"formatTimeSlots","note":"Both format admission time slots for display; one formats a list."}
+{"id":"h138","kind":"func","category":"unrelated","label":"distinct","a":"formatCurrency","b":"loadFloorPlanSvg","note":"Nothing in common."}
+{"id":"h139","kind":"type","category":"same_area","label":"distinct","a":"VoyageSchedule","b":"VoyageCutoff","note":"A schedule and one cutoff deadline."}
+{"id":"h140","kind":"type","category":"same_area","label":"distinct","a":"CartLine","b":"CartTotals","note":"One cart line and the cart totals."}
+{"id":"h141","kind":"component","category":"short_name","label":"distinct","a":"Tab","b":"Tag","note":"A tab control and a label chip."}
+{"id":"h142","kind":"type","category":"abbreviation","label":"near_duplicate","a":"ExhibitionReq","b":"ExhibitionRequest","note":"Req is request; both describe an exhibition API request body."}
+{"id":"h143","kind":"table","category":"abbreviation","label":"near_duplicate","a":"container_temp_readings","b":"container_temperature_readings","note":"Temp here is temperature; both store reefer temperature readings."}
+{"id":"h144","kind":"route","category":"same_area","label":"distinct","a":"POST /api/shipments/:id/documents","b":"POST /api/shipments/:id/notes","note":"Uploading a document and adding a note."}
+{"id":"h145","kind":"func","category":"same_area","label":"distinct","a":"assign_berth","b":"estimate_berth_wait","note":"Assigning a berth and forecasting the wait for one."}
+{"id":"h146","kind":"func","category":"abbreviation","label":"near_duplicate","a":"calc_eta","b":"calculate_estimated_time_of_arrival","note":"ETA spelled out; both compute the arrival estimate."}
+{"id":"h147","kind":"func","category":"typo","label":"near_duplicate","a":"recieve_gate_in_event","b":"receive_gate_in_event","note":"Recieve is a misspelling of receive."}
+{"id":"h148","kind":"table","category":"table_variant","label":"near_duplicate","a":"tracking_events","b":"tracking_event","note":"Singular and plural of the same table."}
+{"id":"h149","kind":"func","category":"antonym","label":"distinct","a":"encode_iso_container_code","b":"decode_iso_container_code","note":"Encoding and decoding are inverses."}
+{"id":"h150","kind":"func","category":"same_area","label":"distinct","a":"applyPromoCode","b":"validateGiftCard","note":"Two different checkout discounts."}
+{"id":"h151","kind":"func","category":"antonym","label":"near_duplicate","a":"delivery_late?","b":"delivery_on_time?","note":"Each predicate is the negation of the other, so two sessions are writing the same lateness rule twice."}
+{"id":"h152","kind":"component","category":"unrelated","label":"distinct","a":"CookieConsentBanner","b":"ArtworkZoomViewer","note":"Nothing in common."}
+{"id":"h153","kind":"func","category":"unrelated","label":"distinct","a":"HashDeviceToken","b":"PollTurnstileStatus","note":"Nothing in common."}
+{"id":"h154","kind":"component","category":"typo","label":"near_duplicate","a":"MembershipRenewelBanner","b":"MembershipRenewalBanner","note":"Renewel is a misspelling of renewal."}
+{"id":"h155","kind":"component","category":"synonym","label":"near_duplicate","a":"DonorRoll","b":"DonorList","note":"A donor roll is the list of donors."}
+{"id":"h156","kind":"func","category":"synonym","label":"near_duplicate","a":"create_loan_record","b":"add_loan_record","note":"Create and add both insert a loan record."}
+{"id":"h157","kind":"func","category":"short_name","label":"distinct","a":"hash_pin","b":"hash_pii","note":"A gate PIN and personal data are hashed for different reasons."}
+{"id":"h158","kind":"table","category":"table_variant","label":"near_duplicate","a":"shipment_milestone_events","b":"shipment_milestones","note":"Both store shipment milestone rows."}
+{"id":"h159","kind":"func","category":"affix","label":"near_duplicate","a":"geofence_check","b":"geofence_check_handler","note":"Handler wraps the same geofence check."}
+{"id":"h160","kind":"func","category":"word_order","label":"distinct","a":"loanFromLender","b":"lenderFromLoan","note":"Opposite conversions: one builds a loan from a lender, the other extracts the lender from a loan."}
+{"id":"h161","kind":"migration","category":"inflection","label":"near_duplicate","a":"20261104120000_add_seal_number_to_container","b":"20261109081500_add_seal_numbers_to_containers","note":"Both add a seal number column to the containers table."}
+{"id":"h162","kind":"route","category":"sibling","label":"distinct","a":"POST /api/members","b":"PATCH /api/members/:id","note":"Create and update on the members resource."}
+{"id":"h163","kind":"func","category":"affix","label":"near_duplicate","a":"useMembership","b":"useMembershipData","note":"Both hooks load the signed-in visitor's membership."}
+{"id":"h164","kind":"migration","category":"typo","label":"near_duplicate","a":"20261115100000_add_consignee_refrence","b":"20261116110000_add_consignee_reference","note":"Refrence is a misspelling; both add a consignee reference column."}
+{"id":"h165","kind":"type","category":"version","label":"distinct","a":"PriceRuleWeekday","b":"PriceRuleWeekend","note":"Two deliberate pricing variants."}
+{"id":"h166","kind":"route","category":"route_variant","label":"near_duplicate","a":"GET /api/time-slots","b":"GET /api/slots","note":"Both list admission time slots."}
+{"id":"h167","kind":"func","category":"abbreviation","label":"near_duplicate","a":"ShipmentRepo.find_by_ref","b":"ShipmentRepository.find_by_reference","note":"Repo and ref abbreviate repository and reference; same lookup."}
+{"id":"h168","kind":"component","category":"affix","label":"near_duplicate","a":"MemberCardList","b":"MemberCardListContainer","note":"A container and its list both exist to show the member card list, so the authors should agree on one."}
+{"id":"h169","kind":"route","category":"route_variant","label":"near_duplicate","a":"POST /bookings/:id/cancel","b":"POST /bookings/:id/cancellation","note":"Verb and noun forms of the same cancel endpoint."}
+{"id":"h170","kind":"func","category":"version","label":"distinct","a":"train_forecast_gbm","b":"train_forecast_arima","note":"Two model families trained on purpose."}
+{"id":"h171","kind":"func","category":"same_area","label":"distinct","a":"refundTicketOrder","b":"emailTicketOrder","note":"Refunding an order and emailing it."}
+{"id":"h172","kind":"route","category":"sibling","label":"distinct","a":"GET /shipments/:id","b":"DELETE /shipments/:id","note":"Read and delete on the same resource."}
+{"id":"h173","kind":"func","category":"sibling","label":"distinct","a":"create_booking","b":"confirm_booking","note":"Creating and confirming are separate booking lifecycle steps."}
+{"id":"h174","kind":"type","category":"short_name","label":"distinct","a":"Lane","b":"Line","note":"A gate lane and a waiting line."}
+{"id":"h175","kind":"table","category":"typo","label":"near_duplicate","a":"exhibiton_loans","b":"exhibition_loans","note":"Exhibiton drops a letter from exhibition."}
+{"id":"h176","kind":"func","category":"word_order","label":"near_duplicate","a":"TicketScanValidate","b":"ValidateTicketScan","note":"Same validation of a gate ticket scan, words reordered."}
+{"id":"h177","kind":"func","category":"shared_stem","label":"distinct","a":"getVisitor","b":"getVisitorPreferences","note":"A visitor and that visitor's preferences."}
+{"id":"h178","kind":"func","category":"inflection","label":"near_duplicate","a":"fetch_vessel_position","b":"fetch_vessel_positions","note":"Both pull vessel positions from the AIS feed; one fetches several."}
+{"id":"h179","kind":"func","category":"version","label":"distinct","a":"renderLabelPdf","b":"renderLabelPng","note":"Two render targets for the same wall label."}
+{"id":"h180","kind":"route","category":"unrelated","label":"distinct","a":"GET /healthz","b":"POST /api/claims","note":"Nothing in common."}
+{"id":"h181","kind":"type","category":"synonym","label":"near_duplicate","a":"ArrivalEstimate","b":"ArrivalPrediction","note":"Estimate and prediction name the same computed arrival time."}
+{"id":"h182","kind":"migration","category":"antonym","label":"distinct","a":"20261118080000_add_hazmat_flag_to_containers","b":"20261125090000_remove_hazmat_flag_from_containers","note":"One adds the column and the other removes it."}
+{"id":"h183","kind":"type","category":"affix","label":"near_duplicate","a":"GateClient","b":"GateClientWrapper","note":"A wrapper around the same gate client."}
+{"id":"h184","kind":"route","category":"antonym","label":"distinct","a":"POST /api/vessels/:imo/subscribe","b":"POST /api/vessels/:imo/unsubscribe","note":"Opposite subscription actions."}
+{"id":"h185","kind":"type","category":"short_name","label":"distinct","a":"Tour","b":"Tier","note":"A guided tour and a membership tier."}
+{"id":"h186","kind":"type","category":"unrelated","label":"distinct","a":"HazmatClass","b":"WebhookSubscription","note":"Nothing in common."}
+{"id":"h187","kind":"route","category":"route_variant","label":"near_duplicate","a":"DELETE /api/cart/items/:itemId","b":"DELETE /api/carts/:cartId/items/:itemId","note":"Both remove one item from the visitor's cart; one names the cart."}
+{"id":"h188","kind":"func","category":"typo","label":"near_duplicate","a":"VerifySignture","b":"VerifySignature","note":"Signture drops a letter from signature."}
+{"id":"h189","kind":"type","category":"abbreviation","label":"near_duplicate","a":"BolDocument","b":"BillOfLadingDocument","note":"BOL is the standard short form of bill of lading."}
+{"id":"h190","kind":"func","category":"same_area","label":"distinct","a":"extract_ocr_text","b":"detect_image_orientation","note":"Two different image processing steps."}
+{"id":"h191","kind":"func","category":"shared_stem","label":"distinct","a":"fetch_object_image","b":"fetch_object_image_rights","note":"An image and the rights attached to it."}
+{"id":"h192","kind":"route","category":"route_variant","label":"near_duplicate","a":"PATCH /containers/:id/hold","b":"PATCH /containers/:id/holds","note":"Singular and plural for the same hold update."}
+{"id":"h193","kind":"table","category":"table_variant","label":"near_duplicate","a":"container_holds","b":"container_hold_records","note":"Records adds nothing; both store container holds."}
+{"id":"h194","kind":"table","category":"table_variant","label":"near_duplicate","a":"member_renewals","b":"membership_renewals","note":"Both store membership renewals."}
+{"id":"h195","kind":"func","category":"short_name","label":"distinct","a":"eta","b":"etd","note":"Estimated arrival and estimated departure."}
+{"id":"h196","kind":"type","category":"inflection","label":"near_duplicate","a":"TicketValidator","b":"TicketValidation","note":"Agent noun and action noun for the same ticket-checking concern in the gate service."}
+{"id":"h197","kind":"type","category":"abbreviation","label":"distinct","a":"PortStats","b":"PortStatus","note":"Stats are port statistics; status is the port's current operating state."}
+{"id":"h198","kind":"func","category":"unrelated","label":"distinct","a":"rotate_carrier_api_keys","b":"compute_customs_duty","note":"Nothing in common."}
+{"id":"h199","kind":"func","category":"word_order","label":"near_duplicate","a":"ticketRefundIssue","b":"issueTicketRefund","note":"Same refund action with the verb moved to the front."}
+{"id":"h200","kind":"func","category":"sibling","label":"distinct","a":"getMember","b":"updateMember","note":"Read and update on a member."}
