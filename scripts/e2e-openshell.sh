@@ -217,7 +217,16 @@ image_pull_policy       = "if_not_present"
 sandbox_label           = "$project"
 app_armor_profile       = "Unconfined"
 EOF
-os_env OPENSHELL_DB_URL="sqlite:$gw/gateway.db?mode=rwc" "$gw_bin" --config "$gw/gateway.toml" >"$gw/gateway.log" 2>&1 &
+# A gateway already on the address would answer for ours, so the test
+# refuses to start one there. curl exits 7 when nothing listens.
+port_rc=0
+curl -s -o /dev/null --max-time 2 "http://$gateway_addr/" || port_rc=$?
+[[ $port_rc -eq 7 ]] || fail "something already listens on $gateway_addr; stop it or set E2E_OPENSHELL_GATEWAY_PORT"
+# env, not os_env: env execs the gateway, so $! is the gateway itself and
+# cleanup's kill reaches it. A function would run in a subshell, and the
+# kill would leave the gateway running.
+env HOME="$oshome" XDG_CONFIG_HOME="$oshome/.config" XDG_STATE_HOME="$oshome/.local/state" \
+  OPENSHELL_DB_URL="sqlite:$gw/gateway.db?mode=rwc" "$gw_bin" --config "$gw/gateway.toml" >"$gw/gateway.log" 2>&1 &
 gw_pid=$!
 for _ in $(seq 1 60); do
   kill -0 "$gw_pid" 2>/dev/null || fail "the gateway exited"
@@ -225,6 +234,7 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 "$openshell" sandbox list >/dev/null 2>&1 || fail "the gateway does not answer on $gateway_addr"
+kill -0 "$gw_pid" 2>/dev/null || fail "the gateway exited"
 export ZENTRI_OPENSHELL=$openshell
 
 # --- stub image ----------------------------------------------------------------
