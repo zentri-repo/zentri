@@ -67,6 +67,12 @@ type Redeemed struct {
 	User      User      `json:"user"`
 }
 
+// ProbeStatus is what /healthz and /readyz answer (Status).
+type ProbeStatus struct {
+	Status string `json:"status"`
+	Reason string `json:"reason,omitempty"`
+}
+
 // Me describes the caller's token.
 type Me struct {
 	TokenID   string   `json:"token_id"`

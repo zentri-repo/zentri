@@ -47,6 +47,36 @@ func TestCheckServerDoesNotEchoUserinfo(t *testing.T) {
 	}
 }
 
+func TestProbesSendNoTokenAndReturnA503Body(t *testing.T) {
+	var auth []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth = append(auth, r.Header.Get("Authorization"))
+		switch r.URL.Path {
+		case "/healthz":
+			_, _ = w.Write([]byte(`{"status":"ok"}`))
+		case "/readyz":
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte("{\"status\":\"unavailable\",\"reason\":\"database\\u001b[2J unreachable\"}"))
+		}
+	}))
+	defer srv.Close()
+	c, err := New(srv.URL, "zt_u_FAKE-test-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, s, err := c.Healthz(context.Background())
+	if err != nil || code != http.StatusOK || s.Status != "ok" {
+		t.Fatalf("Healthz = %d, %+v, %v; want 200 ok", code, s, err)
+	}
+	code, s, err = c.Readyz(context.Background())
+	if err != nil || code != http.StatusServiceUnavailable || s.Status != "unavailable" || s.Reason != "database [2J unreachable" {
+		t.Fatalf("Readyz = %d, %+v, %v; want 503 with a cleaned reason", code, s, err)
+	}
+	if strings.Join(auth, "") != "" {
+		t.Fatalf("a probe sent Authorization %q", auth)
+	}
+}
+
 func TestClientDoesNotFollowRedirects(t *testing.T) {
 	var followed bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

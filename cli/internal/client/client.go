@@ -244,6 +244,35 @@ func (c *Client) Redeem(ctx context.Context, code, label string) (Redeemed, erro
 	return out, err
 }
 
+// Healthz asks the liveness probe. See probe.
+func (c *Client) Healthz(ctx context.Context) (int, ProbeStatus, error) {
+	return c.probe(ctx, "/healthz")
+}
+
+// Readyz asks the readiness probe. See probe.
+func (c *Client) Readyz(ctx context.Context) (int, ProbeStatus, error) {
+	return c.probe(ctx, "/readyz")
+}
+
+// probe asks a public probe without the token. It returns the HTTP status
+// and the body of any answer, a 503 included, since a 503 from /readyz says
+// why. Only a transport failure is an error. A body that is not a
+// ProbeStatus leaves the fields empty.
+func (c *Client) probe(ctx context.Context, path string) (int, ProbeStatus, error) {
+	anon := *c
+	anon.token = ""
+	code, _, body, err := anon.send(ctx, http.MethodGet, path, nil, nil)
+	if err != nil {
+		return 0, ProbeStatus{}, err
+	}
+	var s ProbeStatus
+	if json.Unmarshal(body, &s) != nil {
+		s = ProbeStatus{}
+	}
+	s.Status, s.Reason = Clean(s.Status), Clean(s.Reason)
+	return code, s, nil
+}
+
 // Me describes the caller's token.
 func (c *Client) Me(ctx context.Context) (Me, error) {
 	var out Me
