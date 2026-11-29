@@ -11,7 +11,7 @@ VERSION_PKG := zentri.dev/zentri/pkg/version
 LDFLAGS := -s -w -X $(VERSION_PKG).Version=$(VERSION) -X $(VERSION_PKG).Commit=$(COMMIT) -X $(VERSION_PKG).Date=$(DATE)
 GOBUILD := CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)"
 
-SHELL_SCRIPTS := $(wildcard scripts/*.sh deploy/install/*.sh deploy/postgres/init/*.sh)
+SHELL_SCRIPTS := $(wildcard scripts/*.sh deploy/install/*.sh deploy/postgres/init/*.sh) integrations/terminal/zt-paste integrations/terminal/test.sh
 COMPOSE := docker compose -f deploy/docker-compose.yml
 
 .DEFAULT_GOAL := help
@@ -25,8 +25,9 @@ build: ## Build bin/zentri, bin/zentri-server and the bin/zt symlink
 	$(GOBUILD) -o bin/zentri-server ./server/cmd/zentri-server
 	ln -sf zentri bin/zt
 
-test: ## Run unit tests with the race detector
+test: ## Run unit tests with the race detector, and the terminal kit's smoke test
 	go test -race ./...
+	sh integrations/terminal/test.sh
 
 test-integration: ## Run integration tests on ZENTRI_TEST_DATABASE_URL, or on a throwaway Postgres container
 	scripts/test-integration.sh
