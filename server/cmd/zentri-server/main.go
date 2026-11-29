@@ -25,6 +25,7 @@ import (
 	"zentri.dev/zentri/server/internal/claims"
 	"zentri.dev/zentri/server/internal/clock"
 	"zentri.dev/zentri/server/internal/intents"
+	"zentri.dev/zentri/server/internal/mergecheck"
 	"zentri.dev/zentri/server/internal/notices"
 	"zentri.dev/zentri/server/internal/plans"
 	"zentri.dev/zentri/server/internal/projects"
@@ -202,7 +203,9 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 			Notices:  notices.NewService(pool, clk),
 			Intents:  intentSvc,
 			Plans:    plans.NewService(pool, clk, intentSvc, log),
-			Metrics:  metrics,
+			// The merge check reads and writes nothing (ADR-0008).
+			MergeCheck: mergecheck.NewService(pool, clk),
+			Metrics:    metrics,
 			// Beyond loopback, /metrics needs a token (ADR-0008).
 			MetricsPublic: api.LoopbackAddr(cfg.addr),
 			Tracing:       tracing,

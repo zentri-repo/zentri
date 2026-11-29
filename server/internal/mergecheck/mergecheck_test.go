@@ -120,6 +120,9 @@ func TestParseBranch(t *testing.T) {
 	}{
 		{"zentri/fix-login-0a1b2c3d", true, "0a1b2c3d"},
 		{"zentri/task-ffffffff", true, "ffffffff"},
+		{"refs/heads/zentri/task-ffffffff", true, "ffffffff"},
+		{"refs/heads/zentri/bad", true, ""},
+		{"refs/heads/main", false, ""},
 		{"zentri/a-b-c-12345678", true, "12345678"},
 		{"zentri/fix-login-0A1B2C3D", true, ""},
 		{"zentri/fix-login-0a1b2c3", true, ""},

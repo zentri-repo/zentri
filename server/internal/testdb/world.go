@@ -26,6 +26,7 @@ import (
 	"zentri.dev/zentri/server/internal/clock"
 	"zentri.dev/zentri/server/internal/domain"
 	"zentri.dev/zentri/server/internal/intents"
+	"zentri.dev/zentri/server/internal/mergecheck"
 	"zentri.dev/zentri/server/internal/notices"
 	"zentri.dev/zentri/server/internal/plans"
 	"zentri.dev/zentri/server/internal/projects"
@@ -52,8 +53,9 @@ type World struct {
 	// Intents uses the offline hash embedder, no LLM, and DataKey, so raw
 	// prompts are stored. IntentsWith builds one with other models, and
 	// UseModels serves the API with them.
-	Intents *intents.Service
-	Plans   *plans.Service
+	Intents    *intents.Service
+	Plans      *plans.Service
+	MergeCheck *mergecheck.Service
 
 	// Admin is the bootstrap admin of the default org.
 	Admin Caller
@@ -91,7 +93,8 @@ func (w *World) UseModels(t testing.TB, cfg intents.Config) {
 	w.Plans = plans.NewService(w.App, w.Clock, w.Intents, w.log)
 	w.api = api.New(api.Deps{
 		DB: w.App, Auth: w.Auth, Projects: w.Projects, Sessions: w.Sessions, Claims: w.Claims,
-		Notices: w.Notices, Intents: w.Intents, Plans: w.Plans, Metrics: w.Metrics, Log: w.log, Clock: w.Clock,
+		Notices: w.Notices, Intents: w.Intents, Plans: w.Plans, MergeCheck: w.MergeCheck,
+		Metrics: w.Metrics, Log: w.log, Clock: w.Clock,
 	})
 }
 
@@ -121,6 +124,7 @@ func NewWorld(t testing.TB) *World {
 	w.Claims = claims.NewService(db.App, w.Clock, w.Metrics)
 	w.Sessions = sessions.NewService(db.App, w.Clock, w.Claims, w.Metrics, log)
 	w.Notices = notices.NewService(db.App, w.Clock)
+	w.MergeCheck = mergecheck.NewService(db.App, w.Clock)
 	w.log = log
 	w.UseModels(t, intents.Config{})
 

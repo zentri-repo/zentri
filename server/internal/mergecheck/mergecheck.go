@@ -41,7 +41,8 @@ const (
 
 // Request is a merge check as the caller sent it. Every field is untrusted.
 type Request struct {
-	// HeadRef is the pull request's branch, without refs/heads/.
+	// HeadRef is the pull request's branch. A leading refs/heads/ is
+	// dropped.
 	HeadRef string `json:"head_ref"`
 	// HeadSHA is the commit the check is for. The check only echoes it.
 	HeadSHA string `json:"head_sha"`
@@ -152,12 +153,14 @@ type Branch struct {
 // slug is lowercase letters, digits, and single dashes (pkg/launcher).
 var sessionBranch = regexp.MustCompile(`^zentri/[a-z0-9]+(?:-[a-z0-9]+)*-([0-9a-f]{8})$`)
 
-// ParseBranch reads a head_ref. A ref under zentri/ is a session branch
-// even when it does not parse, so a malformed one fails the check instead
-// of passing as a human branch.
+// ParseBranch reads a head_ref. A leading refs/heads/ is dropped, so a full
+// ref cannot pass a session branch off as a human one. A ref under zentri/
+// is a session branch even when it does not parse, so a malformed one
+// fails the check instead of passing as a human branch.
 func ParseBranch(ref string) Branch {
-	b := Branch{Ref: ref, Session: strings.HasPrefix(ref, "zentri/")}
-	if m := sessionBranch.FindStringSubmatch(ref); m != nil {
+	name := strings.TrimPrefix(ref, "refs/heads/")
+	b := Branch{Ref: ref, Session: strings.HasPrefix(name, "zentri/")}
+	if m := sessionBranch.FindStringSubmatch(name); m != nil {
 		b.Suffix = m[1]
 	}
 	return b

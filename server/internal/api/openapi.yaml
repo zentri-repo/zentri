@@ -30,6 +30,8 @@ tags:
     description: Plans, snapshots, and session diffs, and the overlaps between sessions.
   - name: mcp
     description: The coordinator's tools over MCP (ADR-0007).
+  - name: checks
+    description: The merge check a pull request must pass (ADR-0008).
 paths:
   /healthz:
     get:
@@ -398,6 +400,57 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/projects/{project_id}/merge-check:
+    post:
+      operationId: runMergeCheck
+      tags: [checks]
+      summary: Decide whether a pull request may merge (viewer or above, or an integration token with checks:read)
+      description: |
+        The caller sends the branch and the changed files. Everything else
+        comes from the coordinator's own state, read in one snapshot. The
+        call writes nothing. Session tokens are refused, so an agent cannot
+        probe its own gate.
+
+        A `head_ref` of `zentri/<slug>-<id8>` names the project session
+        whose ID ends in `<id8>`, ended sessions included. A leading
+        `refs/heads/` is dropped. The check fails when any rule holds:
+
+        - `session`: a ref under `zentri/` names no session, more than one,
+          or does not have that shape.
+        - `unclaimed`: a changed file has no claim row of the branch's
+          session. Released and expired claims count.
+        - `held`: another session holds a live claim on a changed file.
+        - `duplicate`: the session's intent was registered as
+          `active_duplicate` with `run_anyway`, and the intent it matched is
+          still active.
+
+        Any other branch is checked for `held` only, and the summary says so.
+        A path that cannot be normalized for claims, such as one over 1024
+        bytes, can never be claimed, so it is `unclaimed` on a session
+        branch.
+      parameters:
+        - $ref: "#/components/parameters/ProjectID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MergeCheckInput" }
+      responses:
+        "200":
+          description: The verdict. A failure is still a 200.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MergeCheck" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413":
+          description: The body is over 1 MiB.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "429": { $ref: "#/components/responses/TooMany" }
   /v1/sessions/{session_id}:
     get:
@@ -1463,6 +1516,40 @@ components:
       properties:
         prompt: { type: string, maxLength: 16384, description: "The task as written. Untrusted text; it is never treated as instructions." }
         fork_of: { type: [string, "null"], format: uuid, description: "Register a competing attempt at this intent. Matching skips its fork family." }
+    MergeCheckInput:
+      type: object
+      additionalProperties: false
+      required: [head_ref, head_sha, base_ref, pull_request, files]
+      properties:
+        head_ref: { type: string, minLength: 1, maxLength: 255, description: "The pull request's branch. Untrusted. It must be a valid git branch name." }
+        head_sha: { type: string, pattern: "^(?:[0-9a-f]{40}|[0-9a-f]{64})$", description: "The commit checked. Only echoed by callers; the verdict does not read it." }
+        base_ref: { type: string, minLength: 1, maxLength: 255, description: "The branch the pull request merges into. It must be a valid git branch name." }
+        pull_request: { type: integer, minimum: 1 }
+        files:
+          type: array
+          maxItems: 3000
+          description: Changed paths, relative to the repository root. A rename lists its old and its new path. Each is valid UTF-8 without control characters, with no empty, `.`, or `..` segment.
+          items: { type: string, minLength: 1, maxLength: 4096 }
+    MergeCheck:
+      type: object
+      required: [conclusion, summary, session_id, findings, findings_omitted]
+      properties:
+        conclusion: { type: string, enum: [success, failure], description: "failure exactly when findings is not empty." }
+        summary: { type: string, maxLength: 60000, description: "Markdown for a check run or a job summary. Paths are shown as code spans." }
+        session_id: { type: [string, "null"], format: uuid, description: "The session the branch names, or null." }
+        findings:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/MergeCheckFinding" }
+        findings_omitted: { type: integer, minimum: 0, description: "Findings left out of findings." }
+    MergeCheckFinding:
+      type: object
+      required: [rule, path, session_id, intent_id]
+      properties:
+        rule: { type: string, enum: [session, unclaimed, held, duplicate] }
+        path: { type: [string, "null"], description: "The changed file as sent. Null for session and duplicate." }
+        session_id: { type: [string, "null"], format: uuid, description: "The branch's session for unclaimed, the holder for held, and the session running the matched intent for duplicate." }
+        intent_id: { type: [string, "null"], format: uuid, description: "That session's intent, or the matched intent for duplicate." }
     IntentRegisterInput:
       type: object
       additionalProperties: false

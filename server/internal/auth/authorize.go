@@ -60,6 +60,8 @@ const (
 
 	MCPConnect Action = "mcp.connect"
 
+	MergeCheckRun Action = "merge_check.run"
+
 	MetricsRead Action = "metrics.read"
 )
 
@@ -151,6 +153,10 @@ var rules = map[Action][]rule{
 	// the caller's own session, and each tool then authorizes its own
 	// actions (ADR-0007).
 	MCPConnect: {ownSession("")},
+
+	// The merge check reads state and writes nothing. A session token is
+	// refused, so an agent cannot probe its own gate (ADR-0008).
+	MergeCheckRun: {role(domain.RoleViewer), integration(ScopeChecksRead)},
 
 	// /metrics asks for a token only when the coordinator listens beyond
 	// loopback (ADR-0008). Its resource is the caller's own org.

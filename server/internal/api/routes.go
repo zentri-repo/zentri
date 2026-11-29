@@ -48,6 +48,7 @@ var routes = []Route{
 	{Method: "POST", Pattern: "/v1/projects/{project_id}/sessions", OperationID: "createSession", Action: auth.SessionsCreate, h: createSession},
 	{Method: "GET", Pattern: "/v1/projects/{project_id}/sessions", OperationID: "listSessions", Action: auth.SessionsList, h: listSessions},
 	{Method: "GET", Pattern: "/v1/projects/{project_id}/claims", OperationID: "listProjectClaims", Action: auth.ProjectClaimsList, h: listProjectClaims},
+	{Method: "POST", Pattern: "/v1/projects/{project_id}/merge-check", OperationID: "runMergeCheck", Action: auth.MergeCheckRun, h: runMergeCheck},
 
 	{Method: "GET", Pattern: "/v1/sessions/{session_id}", OperationID: "getSession", Action: auth.SessionsRead, h: getSession},
 	{Method: "POST", Pattern: "/v1/sessions/{session_id}/status", OperationID: "setSessionStatus", Action: auth.SessionsTransition, h: setSessionStatus},

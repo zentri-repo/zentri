@@ -97,6 +97,7 @@ var expected = map[Action]string{
 	UserNoticesList:         "FFFFFFF.....",
 	UserNoticesAck:          "FFFFFFF.....",
 	MCPConnect:              ".......F....",
+	MergeCheckRun:           "FFFFFFF...F.",
 	MetricsRead:             "FF..........",
 }
 
@@ -165,6 +166,30 @@ func TestMetricsReadNeedsTheIntegrationScope(t *testing.T) {
 	user := Principal{Kind: domain.TokenUser, OrgID: f.org, Role: domain.RoleLead, Scopes: []string{ScopeMetricsRead}}
 	if g := Authorize(user, MetricsRead, res); g != Deny {
 		t.Fatalf("lead with a stray metrics:read scope got %v", g)
+	}
+}
+
+// The merge check takes an integration token only with scope checks:read. A
+// metrics scraper, another org's checker, and a session token that somehow
+// carries the scope are all refused.
+func TestMergeCheckNeedsTheChecksScope(t *testing.T) {
+	f := newFixture()
+	res := Resource{OrgID: f.org, ProjectID: f.project}
+	checker := Principal{Kind: domain.TokenIntegration, OrgID: f.org, Scopes: []string{ScopeChecksRead}}
+	if g := Authorize(checker, MergeCheckRun, res); g != Full {
+		t.Fatalf("checks:read integration got %v", g)
+	}
+	scraper := Principal{Kind: domain.TokenIntegration, OrgID: f.org, Scopes: []string{ScopeMetricsRead}}
+	if g := Authorize(scraper, MergeCheckRun, res); g != Deny {
+		t.Fatalf("metrics:read integration got %v", g)
+	}
+	checker.OrgID = f.otherOrg
+	if g := Authorize(checker, MergeCheckRun, res); g != Deny {
+		t.Fatalf("integration of another org got %v", g)
+	}
+	session := Principal{Kind: domain.TokenSession, OrgID: f.org, SessionID: f.session, ProjectID: f.project, Scopes: append([]string{ScopeChecksRead}, SessionScopes...)}
+	if g := Authorize(session, MergeCheckRun, res); g != Deny {
+		t.Fatalf("session token with checks:read got %v", g)
 	}
 }
 

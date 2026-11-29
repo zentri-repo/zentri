@@ -28,6 +28,7 @@ import (
 	"zentri.dev/zentri/server/internal/domain"
 	"zentri.dev/zentri/server/internal/intents"
 	"zentri.dev/zentri/server/internal/mcp"
+	"zentri.dev/zentri/server/internal/mergecheck"
 	"zentri.dev/zentri/server/internal/notices"
 	"zentri.dev/zentri/server/internal/plans"
 	"zentri.dev/zentri/server/internal/projects"
@@ -61,7 +62,9 @@ type Deps struct {
 	Notices  *notices.Service
 	Intents  *intents.Service
 	Plans    *plans.Service
-	Metrics  *telemetry.Metrics
+	// MergeCheck decides pull requests (ADR-0008).
+	MergeCheck *mergecheck.Service
+	Metrics    *telemetry.Metrics
 	// MetricsPublic serves /metrics without a token. Set it only when the
 	// coordinator listens on loopback (see LoopbackAddr).
 	MetricsPublic bool
