@@ -518,7 +518,7 @@ func TestDoneStopsKeepsBranchAndRemovesToken(t *testing.T) {
 			t.Fatalf("%s still exists: %v", p, err)
 		}
 	}
-	for _, s := range []string{"M4", "zentri/task-0000bb01", "/work/trees/repo/task-0000bb01", "push"} {
+	for _, s := range []string{"does not push", "zentri/task-0000bb01", "/work/trees/repo/task-0000bb01", "push"} {
 		if !strings.Contains(out, s) {
 			t.Fatalf("done output lacks %q:\n%s", s, out)
 		}

@@ -225,8 +225,8 @@ func newDoneCmd(d Deps) *cobra.Command {
 		Use:   "done [SESSION]",
 		Short: "Mark a session done and stop its agent, keeping its branch",
 		Long: `Mark a session done, stop its agent, and delete its session token. The
-worktree and the branch stay, so you can push them. Pushing and opening a
-pull request are not automated until M4.
+worktree and the branch stay, so you can push them. Zentri does not push
+or open a pull request.
 
 For an openshell session, zt first brings the sandbox's branch home: it
 bundles the branch in the sandbox, downloads the bundle and fast-forwards
@@ -286,7 +286,7 @@ func (d Deps) done(ctx context.Context, arg string) error {
 	if sandboxed(l) {
 		fmt.Fprintf(w, "zt brought the branch home from sandbox %s and deleted the sandbox.\n", rec.Launcher.Name)
 	}
-	fmt.Fprintln(w, "Pushing and opening a pull request are not automated until M4. zt kept the branch and the worktree:")
+	fmt.Fprintln(w, "Zentri does not push or open a pull request. zt kept the branch and the worktree:")
 	fmt.Fprintf(w, "  branch    %s\n  worktree  %s\n", rec.Launcher.Branch, rec.Launcher.Worktree)
 	fmt.Fprintf(w, "Push it yourself: git -C %s push -u origin %s\n", rec.Launcher.Worktree, rec.Launcher.Branch)
 	return nil

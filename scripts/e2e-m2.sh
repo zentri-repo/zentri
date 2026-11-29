@@ -305,7 +305,7 @@ grep -q "^attach-session -t =" "$tmp/ana/tmux/calls.log" || fail "zt attach did 
 zt_as ana done-ana "done"
 want_code 0 done-ana
 show done-ana
-grep -q 'M4' "$tmp/out/done-ana.out" || fail "zt done does not say push and PR come in M4: $(out done-ana)"
+grep -q 'does not push' "$tmp/out/done-ana.out" || fail "zt done does not say that Zentri does not push: $(out done-ana)"
 grep -q '^kill-session -t =' "$tmp/ana/tmux/calls.log" || fail "zt done did not stop the tmux session"
 [[ ! -e $token_file ]] || fail "zt done left the session token file"
 ls -d "$tmp/ana/worktrees"/*/* >/dev/null 2>&1 || fail "zt done removed the worktree"
