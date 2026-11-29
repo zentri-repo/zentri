@@ -13,3 +13,4 @@ To propose a decision, copy `template.md` to the next free number, set the statu
 | [0005](0005-coordinator-persistence-claims-audit.md) | Coordinator persistence, file claims, and audit chain | Accepted |
 | [0006](0006-intent-pipeline.md) | Intent pipeline: extraction, embedding, matching, and registration | Accepted |
 | [0007](0007-mcp-and-agent-adapters.md) | MCP server and agent adapters | Accepted in part (slice 1) |
+| [0008](0008-sandbox-launcher-and-merge-check.md) | Sandbox launcher, merge check, and M4 enforcement | Proposed |

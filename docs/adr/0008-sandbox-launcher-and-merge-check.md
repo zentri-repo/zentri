@@ -1,0 +1,145 @@
+# 0008. Sandbox launcher, merge check, and M4 enforcement
+
+- Status: Proposed. M4 builds it in the slice order under [Slices](#slices).
+- Date: 2026-11-29
+- Deciders: owner (approved M4 work on 2026-11-29; `/metrics` token approved 2026-11-24)
+
+## Context
+
+M4 turns the advisory parts of M3 into enforcement. Four things are missing.
+
+1. Agents run on the host. `local-dev` gives no isolation, so an agent can edit its own hooks, read every file the user can, and reach any host.
+2. Nothing gates a merge. The pre-commit hook warns and `--no-verify` skips it (ADR-0007, 9.4). ADR-0004 names the GitHub merge check as the real gate.
+3. `/metrics` takes no token (ADR-0005, 10). That is safe only while the coordinator listens on loopback.
+4. Operators have no single command that says what is wrong with their setup.
+
+ADR-0004 chose OpenShell and drove it through its CLI. ADR-0007 deferred three sandbox parts to M4. These are the token as a file outside the workspace (3.5), kits as managed config (8.2), and `zt upload` into the sandbox (13.1).
+
+### What ran here
+
+On 2026-11-29, OpenShell v0.1.10 ran on this machine. The machine is macOS 15.7.9 on arm64 with Docker Desktop 29.3.0 (`DOCKER_CONTEXT=desktop-linux`). The gateway ran as a host process with the Docker driver in bridge mode, and with TLS off on 127.0.0.1. All of the following is measured.
+
+- A sandbox starts in about 4 s once its images are cached. It runs as uid 1000 (`ubuntu`), with `NoNewPrivs` set and seccomp in filter mode. PID 1 is the OpenShell supervisor.
+- The workdir and `HOME` are `/sandbox`, not `/workspace`. ADR-0004 and ADR-0007 13.1 assumed `/workspace`.
+- Egress is denied by default. A rule for `host.openshell.internal:18999`, scoped to one binary, reached a server bound to 127.0.0.1 on the host. Another host port and `example.com:443` were denied.
+- `filesystem_policy` applies through Landlock with `compatibility: hard_requirement`. A path listed as `read_only` cannot be written, even in a directory the image gave to uid 1000.
+- `openshell sandbox upload` runs as the sandbox user, after Landlock applies. An upload into a `read_only` path fails with "Permission denied". An upload into a `read_write` path keeps mode `0600`. Uploading directory `X` to a destination that does not exist creates `<dest>/X`.
+- `--env` on `sandbox create` reaches the main process and every `sandbox exec`. A process cannot read another process's `/proc/<pid>/environ`, even under the same uid.
+- `--upload` cannot be combined with a trailing command. `sandbox create --detach -- <cmd>` can.
+- `openshell policy lint` works offline.
+- The default `nvcr.io/nvidia/base/ubuntu:24.04` image has no `curl`.
+
+### Versions targeted
+
+Checked on 2026-11-29.
+
+| Component | Version or shape | Source |
+| --- | --- | --- |
+| OpenShell CLI and gateway | v0.1.10 (2026-11-24) is the latest release. A `dev` pre-release also exists and is not targeted. Assets exist for `aarch64-apple-darwin`, `x86_64-unknown-linux-musl` (CLI), and `x86_64-unknown-linux-gnu` (gateway), each with a `*-checksums-sha256.txt`. Filesystem and process policy are static. Network policy changes live with `openshell policy update`. Docker mounts need gateway-side `allow_driver_config` or `enable_bind_mounts`. | [releases](https://github.com/NVIDIA/OpenShell/releases/tag/v0.1.10), [docs at v0.1.10](https://github.com/NVIDIA/OpenShell/tree/v0.1.10/docs), local runs above |
+| OpenShell images | `quay.io/ai-openshell/supervisor:0.1.10`, `quay.io/ai-openshell/sandbox:0.1.10`, base `nvcr.io/nvidia/base/ubuntu:24.04` | Pulled by the gateway on 2026-11-29 |
+| OpenShell Go SDK | Moved to `github.com/ai-openshell/sdk-go`. Tags track the core (v0.1.10). It stays below v1 and its README lists intentional source-incompatible changes. It ships a fake client. | [repo](https://github.com/ai-openshell/sdk-go), README "Migrating from v0.0.101" |
+| GitHub webhooks | `X-Hub-Signature-256` is `sha256=` plus the hex HMAC-SHA256 of the raw body under the webhook secret. Compare in constant time. `X-Hub-Signature` (SHA-1) is legacy. | [Validating webhook deliveries](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries) |
+| GitHub Checks API | "To create a check run, you must use a GitHub App." `name` and `head_sha` are required. `output.summary` and `output.text` hold at most 65535 characters. At most 50 annotations go in one request. | [Check runs](https://docs.github.com/en/rest/checks/runs) |
+| GitHub Actions hardening | Avoid `pull_request_target` unless needed, and never check out untrusted code under it. Pass untrusted values through `env:`, never `${{ }}` inside `run:`. Give `GITHUB_TOKEN` read-only by default. Pin actions to full commit SHAs. | [Secure use reference](https://docs.github.com/en/actions/reference/security/secure-use) |
+| GitHub OIDC | Issuer `https://token.actions.githubusercontent.com`. Claims include `repository`, `repository_id`, `ref`, `sha`, `event_name`, `job_workflow_ref`, and `aud`. | [OpenID Connect](https://docs.github.com/en/actions/concepts/security/openid-connect) |
+
+## Decision
+
+### 1. `/metrics` needs a token beyond loopback
+
+1. The coordinator decides once, at start-up, from its listen address. A host of `127.0.0.1`, `::1`, or `localhost` is loopback. An empty host, `0.0.0.0`, `::`, or any other address is not.
+2. On loopback `/metrics` stays public, as ADR-0005 decided.
+3. Beyond loopback it takes a bearer token through the usual `authenticate()`, and the route gets an action, `metrics.read`. An admin user token passes. So does an integration token with the new scope `metrics:read`. Prometheus sends it with `authorization.credentials_file`.
+4. Inside the Compose stack the server listens on `:8080`, so Compose deployments now need a metrics token. Compose still publishes the port on 127.0.0.1 only.
+
+### 2. `zt doctor`
+
+`zt doctor [--json]` runs local checks and prints one line per check, with `ok`, `warn`, or `fail` and a hint. It exits 1 when any check fails. Warnings do not fail it. The checks are these.
+
+- The config file parses, and its server URL passes `client.CheckServer`.
+- The credential file and session token files are `0600`, in a `0700` directory.
+- The coordinator answers `/healthz` and `/readyz`, its version is reported, and the stored user token works on `/v1/me`. The embedder mode is reported when the coordinator exposes it.
+- git is present at 2.31 or later, for `GIT_CONFIG_COUNT`.
+- tmux is present, for `local-dev`.
+- Each agent binary on `PATH` is compared with the version its kit targets. A missing agent is a warning. Claude Code before 2.1.295 is a failure.
+- docker answers on the current context, and `openshell --version` is at least v0.1.10. Both are warnings when missing, because only the `openshell` launcher needs them.
+
+No output carries a token. The JSON is `{"checks":[{"name","status","detail","hint"}],"ok":bool}`, and every string passes the CLI's token redactor before it prints.
+
+### 3. The `openshell` launcher
+
+The launcher implements `pkg/launcher.Launcher` and drives the CLI with an argv. It refuses OpenShell before v0.1.10. `zt start --launcher openshell` selects it, then `ZENTRI_LAUNCHER`, then `launcher` in the config file. The default stays `local-dev`, because the sandbox needs a gateway the user runs. `local-dev` keeps its `INSECURE` banner.
+
+1. **Host side.** The launcher creates the same worktree and branch `zentri/<slug>-<id8>` as `local-dev`. It never uploads the worktree itself. A linked worktree's `.git` file points at the host repo. Instead it uploads `git bundle create` of the branch, and the sandbox clones it into `/sandbox/<repo>`.
+2. **Sandbox create.** `openshell sandbox create --name zentri-<id8> --from zentri-agent-<agent>:<version> --policy <rendered> --detach --no-tty [--provider <name>]... --env K=V... -- zentri sandbox run --session <id> -- <agent argv>`. `zentri sandbox run` is the main process. It waits up to 60 s for `/tmp/zentri/ready`, which the launcher uploads last. Then it clones the bundle, writes `.zentri/.gitignore`, starts the heartbeat in-process, and starts the agent in a tmux session. It exits when the agent exits.
+3. **Session token.** The token goes in a file, uploaded to `/var/lib/zentri/session.token` with mode `0600`. The image creates `/var/lib/zentri` as `0700`, owned by uid 1000, and the policy makes it `read_write`. Only `ZENTRI_SESSION_TOKEN_FILE` goes through `--env`. The launcher refuses any `--env` value that looks like a token. The agent can still read the file, as ADR-0007 3.3 accepts.
+4. **Managed kits.** Each image renders its kit at build time from the kits embedded in `zentri` (`zentri kit render --target sandbox`) into root-owned paths under `/etc`. These are `/etc/claude-code/managed-settings.json` with the hooks and `allowManagedHooksOnly`, `/etc/claude-code/managed-mcp.json`, `/etc/codex/requirements.toml`, and `/etc/opencode`. The policy lists `/etc` as `read_only`. Nothing from the kit goes into `/sandbox`.
+5. **`edits_fail_open`.** The launcher passes `ZENTRI_EDITS_FAIL_OPEN` with `--env` at create time. The supervisor sets it on the main process, and the agent's harness and its hooks inherit it. In sandbox mode the hook reads only this variable and ignores any state file. Per-project values cannot be baked into an image, and an upload cannot reach a `read_only` path. The agent can set the variable for a new child process, but not for the harness that runs its hooks. That gains nothing a shell write does not already give, and the merge check catches both.
+6. **Policies.** `sandbox/openshell/policies/<agent>.yaml` holds one template per agent. The launcher fills in the coordinator host and port and the git remote host, and writes the result to a private temp file. Egress is denied by default. The coordinator endpoint is allowed for `/usr/local/bin/zentri` only, and the vendor endpoints for the agent binary only. The git remote host is allowed for git only, when a remote is configured. `filesystem_policy` makes `/usr`, `/lib`, `/etc`, and `/opt` read-only, and `/sandbox`, `/tmp`, and `/var/lib/zentri` read-write. `scripts/check-openshell-policies.sh` runs in `make lint`. It fails on a network rule without `enforcement: enforce`, and it runs `openshell policy lint` on each rendered template when the CLI is present.
+7. **Coordinator URL.** When the host's coordinator URL is loopback, the launcher rewrites the host to `host.openshell.internal` and keeps the port. `client.CheckServer` accepts plain `http` for `host.openshell.internal`, because that traffic stays on the gateway host like loopback. On native Linux the coordinator must listen on an address the Docker bridge reaches.
+8. **Lifecycle.** `Alive` reads `openshell sandbox get --output json`. `Attach` runs `openshell sandbox exec` with a TTY into the agent's tmux session. `Stop` first brings the work home. It bundles the branch inside the sandbox, downloads the bundle, and fetches it into the host branch. Then it deletes the sandbox. Pushing from inside the sandbox needs a git credential, through an OpenShell provider the owner creates, so the download path is the default.
+9. **`zt upload`.** For an `openshell` session it runs `openshell sandbox upload <name> <file> /sandbox/<repo>/.zentri/uploads/<name>` and prints that path. The limits from ADR-0007 13.1 stay.
+10. **Heartbeat.** `zentri sandbox run` runs the existing heartbeat loop inside the sandbox, against the rewritten coordinator URL, through the coordinator policy rule. The host sidecar does not run for sandbox sessions.
+11. **Images.** `sandbox/openshell/images/` holds `Dockerfile.<agent>`, built on `nvcr.io/nvidia/base/ubuntu:24.04` with git, tmux, and a Linux `zentri` at `/usr/local/bin/zentri`. A `stub` image with a scripted agent exists for tests. Images are built locally and never published (ADR-0004, 8).
+12. **The Go SDK stays a prototype.** It is below v1 and changes its API on purpose. The CLI is the launcher's only path in M4. The switch waits for an SDK v1.
+13. **Testing.** Unit tests run the launcher against a fake `openshell` that records argv, env, and uploaded files. `scripts/e2e-openshell.sh` runs a real gateway and real sandboxes, and `make e2e-openshell` runs it. It is not part of `make e2e`, because it needs OpenShell and a working Docker engine. A CI workflow runs it on `ubuntu-latest` with the pinned Linux assets. It cannot run before the owner pushes.
+
+### 4. The merge check
+
+1. **Endpoint.** `POST /v1/projects/{project_id}/merge-check` with action `merge_check.run`. An integration token with `checks:read` passes, as does any project viewer. Session tokens are refused, so an agent cannot probe its own gate. The call reads state and writes nothing.
+2. **Input is untrusted.** The body is `{"head_ref","head_sha","base_ref","pull_request","files":[path,...]}`. It holds at most 3000 files, which is GitHub's cap on PR files. Each path is relative, valid UTF-8 without control characters, at most 4096 bytes, with no `.` or `..` segment. The coordinator recomputes everything else from its own state.
+3. **Session match.** A `head_ref` of `zentri/<slug>-<id8>` maps to the project session whose ID ends in `<id8>`. No match or two matches is a failure.
+4. **Rules.** The check fails when any of the following holds.
+   - `unclaimed`. A changed file has no claim row of the PR's session. Released and expired claims count, since claim history is never deleted.
+   - `held`. Another session holds an active claim on a changed file.
+   - `duplicate`. The session's intent was registered as `active_duplicate` with resolution `run_anyway`, and the intent it matched is still active. A `fork` resolution passes.
+   A branch that is not a Zentri session branch is checked for `held` only, and the result says so.
+5. **Output.** `{"conclusion":"success"|"failure","summary","session_id","findings":[{"rule","path","session_id","intent_id"}]}`. A pure function in `server/internal/mergecheck` computes the verdict from rows the service loads.
+6. **The Action** (`integrations/github-check/action.yml`) is a composite action that runs `check.sh`. It works with `GITHUB_TOKEN` and needs no App. The documented trigger is `pull_request_target` with `permissions: pull-requests: read`. The workflow never checks out the PR, so no PR code runs with the secret. The script lists the PR's files through the REST API with `GITHUB_TOKEN`, reads the event through `$GITHUB_EVENT_PATH` with `jq`, and posts to the coordinator with an integration token from a secret. It writes the summary to `$GITHUB_STEP_SUMMARY` and exits 1 on failure. The job is the check. Branch protection must require it.
+7. **The App adapter** (`integrations/github-check/app`) sits behind two interfaces, `GitHub` and `Coordinator`, each with a mock. It verifies `X-Hub-Signature-256` over the raw body in constant time before it parses anything, and caps the body at 25 MiB. It handles `pull_request` `opened`, `synchronize`, `reopened`, and `ready_for_review`, plus `ping`. It lists files with an installation token from an RS256 App JWT, calls the coordinator, and creates a check run named `zentri/merge-check`. A static file maps repositories to projects. No App exists, so it runs only against fakes.
+
+### 5. The collision scenario
+
+`scripts/e2e-m4.sh` plays two engineers with overlapping work, through the CLI, the hooks, and the Action's `check.sh` against a fake GitHub API. It runs in `make e2e` and in CI with the `local-dev` launcher, a fake `tmux`, and a stub agent, because the CI e2e job has no OpenShell gateway.
+
+1. ana starts an intent. ben starts a near-duplicate and runs it anyway.
+2. ana's pre-edit hook claims `auth/login.go`. ben's is denied and names ana. ben writes the file through the shell and commits.
+3. The check passes ana's branch. It fails ben's branch with `unclaimed`, `held`, and `duplicate`. It fails a human branch that touches the file with `held`.
+4. ana ends her session. ben's hook now claims the file, and his branch passes.
+
+### Slices
+
+Each slice ends green on `make build test lint`, and on `test-integration` and `e2e` where it touches them.
+
+1. This ADR and the M4 slice order in the ROADMAP.
+2. `/metrics` token beyond loopback.
+3. `zt doctor`.
+4. The merge check endpoint.
+5. The Action and `scripts/e2e-m4.sh`.
+6. The App adapter.
+7. The `openshell` launcher, with policies, images, managed kits, upload, heartbeat, the fake-binary tests, the real e2e script, and its CI workflow.
+8. Docs: THREAT_MODEL, CHANGELOG, README, NEEDS, architecture, and the as-built record here.
+
+## Consequences
+
+- A sandboxed agent cannot remove its hooks or switch fail-open. It cannot reach hosts outside the policy, and it cannot push except to the configured remote.
+- The agent can still read its session token. The defense stays its scope and its 8-hour cap (ADR-0003).
+- Bundles replace the worktree upload. A large repository costs one bundle per session, and the bundle holds history, which a shallow clone would skip.
+- Collecting work by download keeps M4 free of git credentials. It also means work lives only in the sandbox until `zt done` or `zt stop`.
+- The Action trusts the workflow file of the base branch. A user who can push to the base branch can weaken it. The App runs outside the repository and is the stronger gate (T11).
+- Compose deployments need a metrics token.
+- The coordinator still does not record the launcher kind on the session row, which ADR-0004 (1) planned. Neither the check nor `zt ls` needs it yet, so it is deferred.
+- The real sandbox path is tested on macOS with Docker Desktop. Linux CI runs it only once the owner pushes.
+
+## Alternatives considered
+
+- **Session token through `--env`.** ADR-0004's plan. Rejected. Every command the agent runs inherits it, and the CLI warns about credential-looking keys.
+- **Session token through an OpenShell provider.** The proxy would substitute the token only on requests to the coordinator, so the agent would never see it. Rejected for M4. A provider is created on the gateway by the operator, and session tokens are per session. Worth revisiting once the coordinator issues tokens a provider can refresh.
+- **Managed config in a read-only Docker volume** through `--driver-config-json`. Per-session values could then live in a file the agent cannot change. Rejected for now. It needs gateway-side `allow_driver_config` and labeled volumes, which a default gateway does not allow.
+- **Uploading the worktree.** Rejected. The `.git` file points at the host, and the kit would land where the agent can edit it.
+- **Pushing from the sandbox by default.** Rejected for M4. It needs a git credential per user. It stays as an opt-in through a provider.
+- **The Go SDK now.** Rejected. It is below v1 and breaks callers on purpose.
+- **A check run from the Action.** The job is already a check. Creating a separate check run would need `checks: write` and would add nothing.
+- **`pull_request` instead of `pull_request_target`.** It keeps secrets from fork PRs, but a PR can then rewrite the workflow that checks it. `pull_request_target` without a checkout runs the base branch's workflow and no PR code.
+- **OIDC from the Action instead of an integration token.** The coordinator would verify GitHub's JWT and map `repository_id` to a project, with no long-lived secret. Deferred. It needs JWKS fetching and a repository mapping on the coordinator.
+- **A static metrics token from a file.** Rejected. Integration tokens already have hashing, revocation, and audit.

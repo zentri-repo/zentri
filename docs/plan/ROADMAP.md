@@ -117,6 +117,8 @@ Demo: `make build e2e`. `scripts/e2e-m3.sh` runs two sessions through the real s
 
 ## M4: Sandboxing and enforcement
 
+Designed in [ADR-0008](../adr/0008-sandbox-launcher-and-merge-check.md). Slice order: ADR, `/metrics` token, `zt doctor`, merge check endpoint, Action and the collision scenario, App adapter, `openshell` launcher, docs.
+
 - [ ] `openshell` launcher (CLI first, Go SDK prototype), per-agent policies, session tokens, heartbeat
 - [ ] `/metrics` requires a token when the coordinator listens beyond localhost (owner approved 2026-11-24)
 - [ ] GitHub check (App and Action)
