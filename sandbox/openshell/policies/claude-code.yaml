@@ -1,0 +1,84 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# OpenShell v0.1.10 policy for Claude Code 2.1.332.
+#
+# This is a template. zentri renders it before `openshell sandbox create`:
+# the COORDINATOR_HOST and COORDINATOR_PORT placeholders become the coordinator
+# the sandbox reaches, and the lines between the GIT_BEGIN and GIT_END markers
+# stay only when a git remote is configured. Egress not listed here is denied.
+#
+# Vendor hosts are the core hosts in
+# https://code.claude.com/docs/en/network-config, checked 2026-11-29. The
+# optional hosts there (updates, telemetry, error reports, npm, GitHub) stay
+# denied. The image sets CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, so
+# Claude Code does not try them. /usr/local/bin/claude is the native binary
+# the image installs there as a regular file, because a rule names a real
+# path, not a symlink.
+version: 1
+
+filesystem_policy:
+  include_workdir: false
+  read_only: [/usr, /lib, /etc, /opt]
+  read_write: [/sandbox, /tmp, /var/lib/zentri]
+
+landlock:
+  compatibility: hard_requirement
+
+process:
+  run_as_user: "1000"
+  run_as_group: "1000"
+
+network_policies:
+  zentri_coordinator:
+    name: zentri-coordinator
+    endpoints:
+      - host: "@COORDINATOR_HOST@"
+        port: @COORDINATOR_PORT@
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: "*", path: "/v1/**"}
+          - allow: {method: "*", path: "/mcp"}
+          - allow: {method: GET, path: "/healthz"}
+    binaries:
+      - path: /usr/local/bin/zentri
+  claude_code:
+    name: claude-code
+    endpoints:
+      - host: api.anthropic.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        access: full
+      - host: claude.ai
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        access: full
+      - host: claude.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        access: full
+      - host: platform.claude.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        access: full
+    binaries:
+      - path: /usr/local/bin/claude
+  # @GIT_BEGIN@
+  git_remote:
+    name: git-remote
+    endpoints:
+      - host: "@GIT_HOST@"
+        port: @GIT_PORT@
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: GET, path: "@GIT_PATH@/info/refs*"}
+          - allow: {method: POST, path: "@GIT_PATH@/git-upload-pack"}
+          - allow: {method: POST, path: "@GIT_PATH@/git-receive-pack"}
+    binaries:
+      - path: /usr/bin/git
+  # @GIT_END@

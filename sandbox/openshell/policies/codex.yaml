@@ -1,0 +1,81 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# OpenShell v0.1.10 policy for Codex CLI 0.172.0.
+#
+# This is a template. zentri renders it before `openshell sandbox create`:
+# the COORDINATOR_HOST and COORDINATOR_PORT placeholders become the coordinator
+# the sandbox reaches, and the lines between the GIT_BEGIN and GIT_END markers
+# stay only when a git remote is configured. Egress not listed here is denied.
+#
+# OpenAI publishes no list of required hosts. These are the hosts its docs
+# name, checked 2026-11-29: api.openai.com for an API key, and chatgpt.com
+# (/backend-api/) and auth.openai.com for a ChatGPT login.
+# https://learn.chatgpt.com/docs/config-file/config-reference
+# https://learn.chatgpt.com/docs/agent-approvals-security
+# A rest endpoint refuses a WebSocket upgrade with 403, so Codex must use its
+# HTTP transport. /usr/local/bin/codex is the native binary the image
+# installs there as a regular file, because a rule names a real path.
+version: 1
+
+filesystem_policy:
+  include_workdir: false
+  read_only: [/usr, /lib, /etc, /opt]
+  read_write: [/sandbox, /tmp, /var/lib/zentri]
+
+landlock:
+  compatibility: hard_requirement
+
+process:
+  run_as_user: "1000"
+  run_as_group: "1000"
+
+network_policies:
+  zentri_coordinator:
+    name: zentri-coordinator
+    endpoints:
+      - host: "@COORDINATOR_HOST@"
+        port: @COORDINATOR_PORT@
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: "*", path: "/v1/**"}
+          - allow: {method: "*", path: "/mcp"}
+          - allow: {method: GET, path: "/healthz"}
+    binaries:
+      - path: /usr/local/bin/zentri
+  codex:
+    name: codex
+    endpoints:
+      - host: api.openai.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        access: full
+      - host: chatgpt.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: "*", path: "/backend-api/**"}
+      - host: auth.openai.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        access: full
+    binaries:
+      - path: /usr/local/bin/codex
+  # @GIT_BEGIN@
+  git_remote:
+    name: git-remote
+    endpoints:
+      - host: "@GIT_HOST@"
+        port: @GIT_PORT@
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: GET, path: "@GIT_PATH@/info/refs*"}
+          - allow: {method: POST, path: "@GIT_PATH@/git-upload-pack"}
+          - allow: {method: POST, path: "@GIT_PATH@/git-receive-pack"}
+    binaries:
+      - path: /usr/bin/git
+  # @GIT_END@

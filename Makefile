@@ -42,12 +42,13 @@ test: ## Run unit tests with the race detector, and the terminal kit's smoke tes
 test-integration: ## Run integration tests on ZENTRI_TEST_DATABASE_URL, or on a throwaway Postgres container
 	scripts/test-integration.sh
 
-lint: ## Run golangci-lint, shellcheck and the license-header check
+lint: ## Run golangci-lint, shellcheck, the license-header check and the OpenShell policy check
 	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run ./...
 ifneq ($(SHELL_SCRIPTS),)
 	shellcheck $(SHELL_SCRIPTS)
 endif
 	scripts/check-license-headers.sh
+	scripts/check-openshell-policies.sh
 
 dev: ## Run Postgres and the coordinator with Docker Compose
 	$(COMPOSE) up --build
