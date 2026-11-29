@@ -40,9 +40,6 @@ const (
 	gitMinVersion = "2.31"
 	// tmuxMinVersion is the tmux the local-dev launcher needs.
 	tmuxMinVersion = "3.2"
-	// openShellMinVersion is the openshell the openshell launcher needs
-	// (ADR-0008, section 2).
-	openShellMinVersion = "0.1.10"
 	// The Codex and OpenCode kits target these releases (ADR-0007). An older
 	// one only warns: Claude Code alone has a floor zt start enforces.
 	codexTargetVersion    = "0.172.0"
@@ -335,8 +332,8 @@ func (r *doctorRun) openCode(ctx context.Context) checkResult {
 
 func (r *doctorRun) openShell(ctx context.Context) checkResult {
 	return r.program(ctx, program{
-		name: "openshell", path: "openshell", args: []string{"--version"}, min: openShellMinVersion, need: statusWarn,
-		hint: "install openshell " + openShellMinVersion + " or later; only the openshell launcher needs it",
+		name: "openshell", path: cmp.Or(r.d.Getenv("ZENTRI_OPENSHELL"), "openshell"), args: []string{"--version"}, min: launcher.OpenShellMinVersion, need: statusWarn,
+		hint: "install openshell " + launcher.OpenShellMinVersion + " or later; only the openshell launcher needs it",
 	})
 }
 
