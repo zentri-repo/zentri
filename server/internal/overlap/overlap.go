@@ -19,8 +19,10 @@ import (
 
 // NearDuplicateSimilarity is the pg_trgm similarity of two normalized names
 // at or above which two symbols of the same kind count as near duplicates.
-// It stays 0.6 until calibration replaces it.
-const NearDuplicateSimilarity = 0.6
+// `zentri-server overlap calibrate` picked it on examples/symbols/pairs.jsonl
+// (ADR-0007, "Slice 2 as built"). Name trigrams are a weak signal: precision
+// and recall are both near 0.7 there and on the held-out set.
+const NearDuplicateSimilarity = 0.63
 
 // MaxResults bounds the overlaps one plan or snapshot reports. The most
 // direct overlaps come first, so a cut drops the weakest.

@@ -82,7 +82,7 @@ func newRootCmd(stdout io.Writer) *cobra.Command {
 		SilenceErrors: true,
 	}
 	root.CompletionOptions.DisableDefaultCmd = true
-	root.AddCommand(newServeCmd(stdout), newMigrateCmd(stdout), newAuditCmd(), newIntentsCmd(stdout), newVersionCmd())
+	root.AddCommand(newServeCmd(stdout), newMigrateCmd(stdout), newAuditCmd(), newIntentsCmd(stdout), newOverlapCmd(), newVersionCmd())
 	return root
 }
 

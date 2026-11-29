@@ -59,7 +59,7 @@ func TestSnapshotOrdersExactFirstAndDropsNonMatches(t *testing.T) {
 	ben := Party{SessionID: uuid.New(), UserHandle: "ben"}
 	mine := []Symbol{sym(symbols.Func, "ParseInvoice", "api/invoice.go"), sym(symbols.Type, "Invoice", "api/invoice.go")}
 	cands := []Candidate{
-		{Mine: 0, Party: ben, Source: SourcePlan, Symbol: sym(symbols.Func, "ParseInvoices", ""), Similarity: 0.6153846},
+		{Mine: 0, Party: ben, Source: SourcePlan, Symbol: sym(symbols.Func, "ParseInvoices", ""), Similarity: 0.8125},
 		{Mine: 0, Party: ben, Source: SourceSnapshot, Symbol: sym(symbols.Func, "parse_invoice", "billing/parse.go"), Similarity: 1},
 		{Mine: 1, Party: ben, Source: SourceSnapshot, Symbol: sym(symbols.Type, "Invoicer", "x.go"), Similarity: 0.5},
 	}
@@ -70,8 +70,8 @@ func TestSnapshotOrdersExactFirstAndDropsNonMatches(t *testing.T) {
 	if got[0].Kind != domain.NoticeOverlapSymbol || got[0].Other.Path != "billing/parse.go" || got[0].Similarity != 1 {
 		t.Errorf("first = %+v, want the exact match", got[0])
 	}
-	if got[1].Kind != domain.NoticeSymbolNearDuplicate || got[1].Other.Source != SourcePlan || got[1].Similarity != 0.615 {
-		t.Errorf("second = %+v, want the near match from the plan at 0.615", got[1])
+	if got[1].Kind != domain.NoticeSymbolNearDuplicate || got[1].Other.Source != SourcePlan || got[1].Similarity != 0.813 {
+		t.Errorf("second = %+v, want the near match from the plan at 0.813", got[1])
 	}
 	if got[0].Symbol.Name != "ParseInvoice" || got[0].Symbol.Path != "api/invoice.go" {
 		t.Errorf("first names our symbol as %+v", got[0].Symbol)

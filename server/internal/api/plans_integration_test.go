@@ -25,6 +25,7 @@ import (
 	"zentri.dev/zentri/server/internal/domain"
 	"zentri.dev/zentri/server/internal/intents"
 	"zentri.dev/zentri/server/internal/notices"
+	"zentri.dev/zentri/server/internal/overlap"
 	"zentri.dev/zentri/server/internal/plans"
 	"zentri.dev/zentri/server/internal/sessions"
 	"zentri.dev/zentri/server/internal/testdb"
@@ -421,7 +422,7 @@ func TestPlanOverlaps(t *testing.T) {
 		lines = append(lines, overlapLine(o))
 		switch o.Reason {
 		case "similar_symbol":
-			if o.Similarity == nil || *o.Similarity < 0.6 || *o.Similarity >= 1 {
+			if o.Similarity == nil || *o.Similarity < overlap.NearDuplicateSimilarity || *o.Similarity >= 1 {
 				t.Errorf("similar symbol similarity = %v", o.Similarity)
 			}
 		case "summary":
@@ -574,7 +575,7 @@ func TestSnapshotSymbolOverlaps(t *testing.T) {
 		t.Fatalf("alice has %d near-duplicate notices", len(near))
 	}
 	if p := payloadOf[symbolNoticePayload](t, near[0]); p.Symbol.Name != "InvoiceTotals" || p.Other.Name != "InvoiceTotal" ||
-		p.Other.Source != "snapshot" || p.Other.Path != "b/parse.go" || p.Similarity < 0.6 {
+		p.Other.Source != "snapshot" || p.Other.Path != "b/parse.go" || p.Similarity < overlap.NearDuplicateSimilarity {
 		t.Errorf("alice's near-duplicate = %+v", p)
 	}
 
