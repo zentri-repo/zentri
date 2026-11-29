@@ -10,7 +10,7 @@ Zentri is an open-source, self-hosted coordinator for teams that run many coding
 
 Each session runs in an [NVIDIA OpenShell](https://docs.nvidia.com/openshell/) sandbox with deny-by-default egress. Every user brings their own agent credentials. Zentri never proxies, stores, or resells model access.
 
-> **Status: pre-alpha (milestone M3, slice 1).** The coordinator stores users, projects, sessions, file claims, and a hash-chained audit log, and it dedupes intents: `zt start` checks a task against existing work before an agent runs. Agents reach it over MCP, and the Claude Code, Codex, and OpenCode kits claim each file before the agent edits it. Agents run through the `local-dev` launcher, which is **not sandboxed**. Plans, overlap, and the symbol index finish M3. OpenShell sandboxes, the merge check, and Slack land in M4 and M5. See [the roadmap](docs/plan/ROADMAP.md).
+> **Status: pre-alpha (milestone M3 done locally).** The coordinator stores users, projects, sessions, file claims, and a hash-chained audit log, and it dedupes intents: `zt start` checks a task against existing work before an agent runs. Agents reach it over MCP, and the Claude Code, Codex, and OpenCode kits claim each file before the agent edits it. Sessions submit plans, and each commit sends the session's diff and the public symbols it changed, so two sessions are told when their plans, files, or new symbols overlap. Agents run through the `local-dev` launcher, which is **not sandboxed**. OpenShell sandboxes, the merge check, and Slack land in M4 and M5. See [the roadmap](docs/plan/ROADMAP.md).
 
 ## Architecture
 
@@ -116,7 +116,11 @@ Zentri: another session holds a file this edit would change.
 Work on something else, or ask the holder to release it, then retry. Do not write the file another way.
 ```
 
-ana's agent hears about it at the end of its next tool result. When the coordinator is unreachable, edits are refused after 8 s, unless a lead sets the project's `edits_fail_open`. A shell command that changes a held file is caught afterwards, and the agent is told to revert it. A commit runs the repo's own pre-commit hook, then warns about held files and commits anyway. [`adapters/`](adapters/) documents each kit, and [ADR-0007](docs/adr/0007-mcp-and-agent-adapters.md) the design. Any other agent gets only the git hooks.
+ana's agent hears about it at the end of its next tool result. When the coordinator is unreachable, edits are refused after 8 s, unless a lead sets the project's `edits_fail_open`. A shell command that changes a held file is caught afterwards, and the agent is told to revert it. A commit runs the repo's own pre-commit hook, warns about held files, sends the coordinator a snapshot of the session's diff, and commits anyway.
+
+Before its first edit the agent submits a plan with `zentri_submit_plan`: a summary, its steps, and the files and public symbols it expects to touch. The coordinator tells both sessions when a plan overlaps another session's claims, plan, or symbols, and when two sessions add the same public symbol, or one whose name is close (`overlap_symbol`, `symbol_near_duplicate`). `zentri_get_session_diff` shows the other session's changes. When the work a queued intent waits for ends, its owner is told, and `zt start --queued <intent>` starts it. `zt upload FILE` copies a file into the worktree for the agent to read, and [`integrations/terminal/`](integrations/terminal/) binds a key that pastes a clipboard image that way.
+
+[`adapters/`](adapters/) documents each kit, and [ADR-0007](docs/adr/0007-mcp-and-agent-adapters.md) the design. Any other agent gets only the git hooks.
 
 Claims also work over HTTP. A session claims a file with its token, and a second session asking for the same file is told who holds it:
 
@@ -141,7 +145,7 @@ make test-integration      # against ZENTRI_TEST_DATABASE_URL, or a throwaway Po
 make lint e2e              # e2e needs a local Docker engine
 ```
 
-`make e2e` runs one script per milestone. `scripts/e2e-m3.sh` starts two sessions and checks that the second one's edit hook is refused a file the first one holds, through the real `zentri mcp` shim and `/mcp`. When `claude` is installed it also runs `claude plugin validate --strict` on the kit.
+`make e2e` runs one script per milestone. `scripts/e2e-m3.sh` starts two sessions and plays both agents through the real `zentri mcp` shim, kit hooks, and `/mcp`: a refused edit, a shell write caught afterwards, overlapping plans, the same and similar symbols committed in each session, a diff read, an upload, a queued intent that unblocks and starts, and an outage. When `claude` is installed it also runs `claude plugin validate --strict` on the kit.
 
 `ZENTRI_TEST_DATABASE_URL` must name a role that can create databases and roles. Each test creates its own database and drops it afterwards.
 

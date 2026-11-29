@@ -8,6 +8,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Plans, overlap, and the symbol index (M3 slice 2), recorded in ADR-0007 under "Slice 2 as built":
+  - `zentri_submit_plan` and `zentri_get_session_diff`, so `/mcp` serves all nine tools. REST gains `POST /v1/sessions/{session_id}/plans`, `POST /v1/sessions/{session_id}/snapshots`, and `GET /v1/sessions/{session_id}/diff`. Only a session's own token posts its plans and snapshots, each 30 a minute. A diff comes back as numstat, symbols, and patch slices of at most 24 KiB, and only to the same project.
+  - Migration `00005_plans_snapshots.sql`: insert-only `plans`, `session_snapshots`, and `session_symbols`, `pg_trgm` with a trigram index on symbol names, and the notice kinds `overlap_symbol`, `overlap_plan`, `symbol_near_duplicate`, and `intent_unblocked`. `zentri_app` gets only `SELECT` and `INSERT` on the new tables.
+  - The pre-commit hook sends a cumulative snapshot: numstat, the public symbols the session added or changed, and the patch against the base commit, in at most 1 MiB with the patch at most 512 KiB. It still fails open after 5 s.
+  - A public symbol index in the CLI. TS, TSX, JS, and Python use gotreesitter v0.58.0 with four grammars, Go uses `go/parser`, and SQL uses regexes. Tests, migrations, and Next.js route handlers are read by their paths. Other files give no symbols. A file past 1 MiB, one the parser rejects, or one whose parse runs past 1.25 s falls back to regexes. `pkg/symbols` holds the record both sides share, and the coordinator checks every symbol as untrusted input and computes its normalized name itself.
+  - `scripts/check-cgo.sh`, run by `make build`, fails when a binary needs cgo, when the build tags drift between the Makefile, `.golangci.yml`, and `.goreleaser.yaml`, or when `zentri-server` links the parser.
+  - Overlap notices. The same symbol in two active sessions raises `overlap_symbol` for both, and a `pg_trgm` similarity of at least 0.63 within one kind raises `symbol_near_duplicate`. A plan's result lists the sessions whose claims, plan files, symbols, or plan summary overlap it, and each of them gets `overlap_plan`.
+  - `zentri-server overlap calibrate` and `scripts/calibrate-symbols.sh`, with 240 labeled name pairs in `examples/symbols/` and 200 frozen held-out pairs in `examples/symbols/heldout/`. At 0.63 the held-out set scored precision 0.710 [0.611, 0.792] and recall 0.660 [0.563, 0.745].
+  - The secret scanner also redacts plan summaries and steps, and snapshot patches, signatures, and docs, and audits `plan.redacted` and `snapshot.redacted`.
+  - Queued intents. When an intent ends, each owner of a queued intent waiting on it gets `intent_unblocked`. `zt ls` lists the queued work you can start, and `zt start --queued <intent>` starts it through `POST /v1/intents/{intent_id}/start`. Nothing starts by itself.
+  - `zt upload <file> [--session ID]` copies a file of at most 50 MiB into `<worktree>/.zentri/uploads/` and prints the path to paste. It refuses symlinks and writes only inside the worktree.
+  - `integrations/terminal/`: `zt-paste` for macOS and Linux, `zt-paste.ps1`, `tmux.conf`, and `wezterm.lua`. One key saves the clipboard image, uploads it, and types the path into the pane. It is opt-in.
+  - `zentri_context` returns the session's plan, and a note also reaches sessions whose plan files or snapshot paths cover its paths. The Claude Code skill asks for a plan before the first edit.
+  - `scripts/e2e-m3.sh` adds overlapping plans and symbols, a diff read, an upload, and a queued intent that unblocks and starts.
 - MCP and agent adapters (M3 slice 1), designed in ADR-0007:
   - `POST /mcp` on go-sdk v1.8.0, stateless with JSON responses. It takes only a session token as a bearer and refuses cross-site browser requests. Seven tools, `zentri_claim_file`, `zentri_release_file`, `zentri_heartbeat`, `zentri_check_inbox`, `zentri_list_active_sessions`, `zentri_post_note`, and `zentri_context`, each through the same `authorize()` actions and services as REST.
   - A notice digest on every MCP result and every claim, heartbeat, and note response. Repeats fold into one notice with a count. A priority registry picks at most 3 lines of at most 160 characters, and `zentri_check_inbox` acks them.
@@ -65,6 +79,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- A session's `edits_fail_open` moved from `.zentri/session.json`, which the agent can write, into the launcher's `0600` state file next to the session token. While the coordinator is unreachable, the edit hook denies the edit when that file is missing, open to the group or others, or names another session.
 - A ticket named in passing no longer makes two tasks the same work. Only a ticket that is each task's subject decides, as M2's rule let "see LED-88" match a task for LED-88. Intents registered before this change keep the ticket they were stored with.
 - With an LLM configured, only the judge runs by default. The LLM extractor no longer runs unless `ZENTRI_LLM_STEPS` includes `extract`, so set `ZENTRI_LLM_STEPS=extract,judge` to keep the M2 behavior. On the 63 training pairs that name a ticket, it took `same_ticket` from 27 of 27 right to 17, because a ticket the model leaves out is demoted, and 48 of its 126 calls timed out at 25 s. It also adds a model call before the judge.
 - Go 1.26 or later is required.

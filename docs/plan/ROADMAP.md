@@ -62,7 +62,7 @@ Goal: every task is compared with existing work before an agent runs, and two id
 - [x] Integration tests against real Postgres and against a fake OpenAI-compatible server. Prompt-injection test: the LLM output tries to set a status, and the schema rejects it.
 - [x] End-to-end test `scripts/e2e-m2.sh`: two users start the same ticket, the second sees `active_duplicate` and joins as watcher. A same-user duplicate offers four choices. Offline mode works with no LLM.
 - [~] `zt done` keeps the branch and prints the `git push` command. Automated push and pull request land in M4.
-- [~] A queued intent does not start by itself when the work it waits for ends. That lands with the agent adapters in M3.
+- [x] A queued intent's owner is told when the work it waits for ends, and `zt start --queued` starts it (M3 slice 2). It never starts by itself, because the coordinator cannot reach the owner's machine ([ADR-0007](../adr/0007-mcp-and-agent-adapters.md), section 12).
 - [~] `zt doctor` lands in M4. Until then the coordinator warns at start-up that the hash embedder catches near-identical wording only.
 - [~] The CLI keeps the user token in a `0600` file. The OS keychain that ADR-0003 prefers is deferred.
 - [~] The OpenAI embedder and the LLM extractor are tested only against fake servers. No hosted model was measured, and none is required.
@@ -96,13 +96,24 @@ Follow-up:
 - [x] Judge timeouts between 5 s and 25 s, measured on the training set, chosen under the 30 s write limit (5, 10, 15, and 25 s. Only 5 s kept both precision floors, and only because many of its judge calls time out, so the default stays 5 s. Every value kept p95 under 30 s.)
 - [x] A second frozen held-out set from a fresh writer, because the first set's misses informed these changes. Both sets are reported. (174 pairs in `examples/intents/heldout-v2/`)
 
-## M3: MCP and agent adapters
+## M3: MCP and agent adapters (done locally)
 
-- [~] MCP server (Streamable HTTP plus stdio shim) with every tool, and notices piggybacked on each response. Slice 1 ships `POST /mcp`, the `zentri mcp` shim, seven tools, and the digest on every result. `zentri_submit_plan` and `zentri_get_session_diff` need plans and snapshots, which come in slice 2 ([ADR-0007](../adr/0007-mcp-and-agent-adapters.md#slice-1-as-built)).
+Goal: parallel sessions are told, while they work, when their edits, plans, or new public code overlap. [ADR-0007](../adr/0007-mcp-and-agent-adapters.md) records the design and both slices as built.
+
+- [x] MCP server (Streamable HTTP plus stdio shim) with every tool, and notices piggybacked on each response. `POST /mcp` and the `zentri mcp` shim serve all nine tools of ADR-0007 section 4, each through the same `authorize()` actions as REST, with the digest on every result. `tools/list` is 4,754 bytes of tool JSON. The M5 tools ship with M5, with no stubs.
 - [~] Claude Code, Codex, and OpenCode kits, verified against each tool's current docs. All three kits are built and re-checked against the docs and source. The Claude Code kit passes `claude plugin validate --strict` and `scripts/e2e-m3.sh`. Codex and OpenCode were not installed, so neither kit has run in its agent.
-- [x] Git pre-commit hook. It runs the repo's own hook first, claims the staged paths, warns about held ones, and fails open after 5 s. The snapshot upload comes with `zentri_get_session_diff` in slice 2.
-- [ ] Live overlap detection and the public symbol index (tree-sitter for TS, JS, Python, and Go, with a regex fallback)
-- [ ] `zt upload`, terminal ergonomics kit
+- [x] Git pre-commit hook. It runs the repo's own hook first, claims the staged paths, warns about held ones, sends a cumulative snapshot (numstat, changed public symbols, and the patch), and fails open after 5 s. A held path warns and does not block, by owner decision. The M4 check is the gate.
+- [x] Plans and session diffs: `zentri_submit_plan` and `zentri_get_session_diff`, insert-only `plans` and `session_snapshots`, the secret scan on both, and `overlap_plan` on files, symbols, and summary embeddings
+- [x] Live overlap detection and the public symbol index. TS, TSX, JS, and Python use gotreesitter, Go uses `go/parser`, and SQL uses regexes, all with `CGO_ENABLED=0`, which `make build` checks. Exact matches raise `overlap_symbol`, and `pg_trgm` near matches raise `symbol_near_duplicate`.
+- [x] Near-duplicate threshold calibrated on 240 labeled name pairs and scored on 200 frozen held-out pairs (`examples/symbols/`, `scripts/calibrate-symbols.sh`). 0.63 reached precision 0.710 [0.611, 0.792] and recall 0.660 [0.563, 0.745] on the held-out set. Name trigrams miss synonyms and flag antonym prefixes and versions ([ADR-0007](../adr/0007-mcp-and-agent-adapters.md#calibration)).
+- [~] Doc-text cosine for near-duplicate symbols (ADR-0007, 10.7) is not built. It needs a semantic embedder and a job that embeds snapshot docs.
+- [x] Queued intents get `intent_unblocked`, and `zt start --queued` starts one. Nothing starts by itself.
+- [x] `zt upload`: at most 50 MiB into `<worktree>/.zentri/uploads/`, refusing symlinks and paths outside the worktree
+- [~] Terminal ergonomics kit in `integrations/terminal/` (not `adapters/terminal/`, because `adapters/` is embedded in the CLI). shellcheck and a smoke test with stub tools pass. No real tmux, WezTerm, PowerShell, or clipboard has run it.
+- [x] `edits_fail_open` sits in a `0600` state file next to the session token, not in the worktree. In local-dev this is defense in depth only, and M4 bakes it into the sandbox.
+- [~] CI has not run the M3 slice 2 commits on GitHub yet. They are local until the owner pushes.
+
+Demo: `make build e2e`. `scripts/e2e-m3.sh` runs two sessions through the real shim and kit: a denied edit, a shell write caught afterwards, overlapping plans and symbols, a diff read, an upload, a queued intent that unblocks, and an outage.
 
 ## M4: Sandboxing and enforcement
 
@@ -111,6 +122,9 @@ Follow-up:
 - [ ] GitHub check (App and Action)
 - [ ] `zt doctor`
 - [ ] Section 11 collision scenario passes in CI
+- [ ] Kits as managed config in the sandbox images, with the hooks and `edits_fail_open` out of the agent's reach ([ADR-0007](../adr/0007-mcp-and-agent-adapters.md), 8.2)
+- [ ] The session token reaches OpenShell as a file outside `/workspace`, not through `--env` (ADR-0007, 3.5)
+- [ ] `zt upload` through `openshell sandbox upload` (ADR-0007, 13.1)
 
 ## M5: Humans in the loop
 
@@ -132,3 +146,5 @@ Follow-up:
 - `ee/LICENSE` is a placeholder. It is not in force until the owner approves the wording.
 - Release publishing (GHCR, Homebrew, signatures) is configured but disabled until the owner approves.
 - The `zentri.dev/zentri` vanity import path does not resolve until `zentri.dev` serves a `go-import` meta tag.
+- `goreleaser check` needs Go 1.27.4 or later for GoReleaser v2.20.3, so it was not run locally on the M3 build tags. `scripts/check-cgo.sh` checks the tags and `CGO_ENABLED` in `.goreleaser.yaml`.
+- A plain `go build` of the CLI outside `make` links every gotreesitter grammar. `make` and the release config pass the four-grammar `GO_TAGS`.

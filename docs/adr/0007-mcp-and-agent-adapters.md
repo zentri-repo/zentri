@@ -1,6 +1,6 @@
 # 0007. MCP server and agent adapters
 
-- Status: Accepted in part. Slice 1 built sections 1 to 3, 5, 6, 8, and 9, and parts of 4 and 7, as amended in [Slice 1 as built](#slice-1-as-built). Sections 10 to 13 and the rest of 4, 7, and 9 are still Proposed.
+- Status: Accepted. Slices 1 and 2 built it for M3, as amended in [Slice 1 as built](#slice-1-as-built) and [Slice 2 as built](#slice-2-as-built). The doc-text cosine in 10.7 is not built. The M4 parts (3.5, the sandbox column of 8.2, and the OpenShell upload in 13.1) wait for M4.
 - Date: 2026-11-28
 - Deciders: owner
 
@@ -20,7 +20,7 @@ M3 connects agents to the coordinator. An agent must hold a claim before it edit
 
 ## Decision
 
-Slice 1 changed parts of this decision. [Slice 1 as built](#slice-1-as-built) lists each change, and it describes the code where the two differ.
+Slices 1 and 2 changed parts of this decision. [Slice 1 as built](#slice-1-as-built) and [Slice 2 as built](#slice-2-as-built) list each change, and they describe the code where they differ from it.
 
 ### 1. One MCP endpoint, as a thin adapter
 
@@ -122,7 +122,7 @@ Slice 1 changed parts of this decision. [Slice 1 as built](#slice-1-as-built) li
 
 1. The launcher sets `GIT_CONFIG_COUNT=1`, `GIT_CONFIG_KEY_0=core.hooksPath`, and `GIT_CONFIG_VALUE_0=<worktree>/.zentri/git-hooks` in the agent's environment. This was measured with git 2.50.1. In a linked worktree, it overrides a `core.hooksPath` set in the repo config. Repo config and `.git/hooks` stay untouched. All worktrees of a repo share `.git/hooks`, so a hook there would also run in the user's own checkout.
 2. The Zentri hook first runs the hook the repo would have run. The override hides the repo's own `core.hooksPath`, so the launcher reads it before launch and records it in `.zentri/session.json`, with the session's base commit. When it is unset, the hook runs `$(git rev-parse --git-common-dir)/hooks/pre-commit`. Husky and similar setups keep working.
-3. Then it claims every staged path. It fails the commit only when another session holds one of them. It posts a snapshot to `POST /v1/sessions/{id}/snapshots` with the `--numstat` and the patch against the base commit, plus the symbols from section 10. The body stays within the REST limit of 1 MiB. Symbols go first, and the patch gets what remains, up to 512 KiB, marked truncated when cut. The snapshot is cumulative, so after a failed post the next one resends everything. Slice 1 warns instead of failing and posts no snapshot (see [Slice 1 as built](#slice-1-as-built)).
+3. Then it claims every staged path. It fails the commit only when another session holds one of them. It posts a snapshot to `POST /v1/sessions/{id}/snapshots` with the `--numstat` and the patch against the base commit, plus the symbols from section 10. The body stays within the REST limit of 1 MiB. Symbols go first, and the patch gets what remains, up to 512 KiB, marked truncated when cut. The snapshot is cumulative, so after a failed post the next one resends everything. Slice 1 warns instead of failing and posts no snapshot. Slice 2 posts the snapshot and still only warns (see [Slice 1 as built](#slice-1-as-built) and [Slice 2 as built](#slice-2-as-built)).
 4. It has a 5 s deadline and then fails open. `--no-verify` skips it. The GitHub check in M4 is the real gate.
 
 ### 10. Symbol index and overlap
@@ -144,9 +144,9 @@ Slice 1 changed parts of this decision. [Slice 1 as built](#slice-1-as-built) li
 6. Storage is `session_snapshots` and `session_symbols`. Both are insert-only, because `zentri_app` has no `DELETE`. Overlap queries read the latest snapshot of each active session.
 7. The server matches after each snapshot and each plan.
    - The same `(kind, normalized)` in another active session of the project raises `overlap_symbol` for both sessions.
-   - A `pg_trgm` similarity of at least 0.6 on `normalized`, within one kind, raises `symbol_near_duplicate`.
-   - Doc text is compared with cosine against the project's `partial_cosine`, and raises `symbol_near_duplicate` when it passes. It runs only with a semantic embedder, and the existing background job embeds the docs. It is off with `hash`, which catches only near-identical text.
-   - The 0.6 is a guess. No labeled set exists, so these notices stay low priority until one does.
+   - A `pg_trgm` similarity of at least 0.63 on `normalized`, within one kind, raises `symbol_near_duplicate`.
+   - Doc text is compared with cosine against the project's `partial_cosine`, and raises `symbol_near_duplicate` when it passes. It runs only with a semantic embedder, and the existing background job embeds the docs. It is off with `hash`, which catches only near-identical text. Slice 2 does not build this.
+   - The 0.63 was picked on 240 labeled name pairs and scored on 200 more, frozen before any tuning. On those 200 it reached precision 0.710 and recall 0.660. Name trigrams are a weak signal, so `symbol_near_duplicate` is the lowest-priority session notice. [Calibration](#calibration) has the method and the misses.
 
 ### 11. Plans
 
@@ -160,12 +160,12 @@ A plan does not claim files. Claims come from edits.
 
 ### 12. Queued intents
 
-When the intent a queued intent waits on ends, the coordinator writes `intent_unblocked` to the queued intent's owner. `zt ls` shows it. `zt start --queued <intent>` starts it, through the usual session creation. Starting it automatically would need a process on the owner's machine that the coordinator can reach, and M3 has none.
+When the intent a queued intent waits on ends, the coordinator writes `intent_unblocked` to the queued intent's owner. `zt ls` shows it. `zt start --queued <intent>` starts it, through the usual session creation. Starting it automatically would need a process on the owner's machine that the coordinator can reach, and M3 has none. Slice 2 built this with a start route of its own (see [Slice 2 as built](#slice-2-as-built)).
 
 ### 13. `zt upload` and the terminal kit
 
 1. `zt upload <file> [--session ID]` copies a file into the session's `.zentri/uploads/` and prints the path to paste into the agent. In local-dev, the copy goes into the worktree. In M4, `openshell sandbox upload` puts it in `/workspace/.zentri/uploads/`. The limit is 50 MiB. Git never tracks an upload, because `.zentri/` ignores itself. The session defaults to `$ZENTRI_SESSION_ID`, then to the only live session.
-2. `adapters/terminal/` ships `wezterm.lua`, `tmux.conf`, `zt-paste` (macOS via `osascript`, Linux via `wl-paste` or `xclip`), and `zt-paste.ps1` for Windows. One key binding saves the clipboard image to a temp file, runs `zt upload`, and types the path into the pane. `zt-paste` reads the session ID from the tmux session's environment. The kit is opt-in, and `zt` installs none of it.
+2. `adapters/terminal/` ships `wezterm.lua`, `tmux.conf`, `zt-paste` (macOS via `osascript`, Linux via `wl-paste` or `xclip`), and `zt-paste.ps1` for Windows. One key binding saves the clipboard image to a temp file, runs `zt upload`, and types the path into the pane. `zt-paste` reads the session ID from the tmux session's environment. The kit is opt-in, and `zt` installs none of it. Slice 2 put it in `integrations/terminal/` (see [Slice 2 as built](#slice-2-as-built)).
 
 ### Versions targeted
 
@@ -183,7 +183,7 @@ Checked on 2026-11-28 unless a row says otherwise. Slice 1 re-checked each agent
 | `github.com/tree-sitter/go-tree-sitter` | v0.24.0 (2024-10-14). Needs cgo, and so do the grammar bindings. Rejected. | [tags](https://github.com/tree-sitter/go-tree-sitter/tags) |
 | GoReleaser with cgo | Cross builds with cgo "won't work out of the box". | [cookbook](https://goreleaser.com/cookbooks/cgo-and-crosscompiling/) |
 | git | 2.50.1. A `core.hooksPath` from `GIT_CONFIG_COUNT` overrides the repo config in a linked worktree. | Local test, 2026-11-28 |
-| `pg_trgm` | A contrib extension. It is assumed to be in `pgvector/pgvector:pg16`. | Not checked. The first migration's integration test proves it. |
+| `pg_trgm` | 1.6, a contrib extension in `pgvector/pgvector:pg16` (PostgreSQL 16.16, pgvector 0.8.7). | Checked on 2026-11-28 by querying `pg_extension` in that image. Migration `00005` and its integration tests use it. |
 
 ## Slice 1 as built
 
@@ -239,31 +239,132 @@ Slice 1 shipped on 2026-11-28. Where this section and the Decision differ, this 
 - The symbol index, `pg_trgm`, and overlap (section 10), with the kinds `overlap_plan`, `overlap_symbol`, `symbol_near_duplicate`, and `intent_unblocked`.
 - The secret scan for plans and diffs (T18).
 
-Queued intents (section 12) and `zt upload` with the terminal kit (section 13) are in neither slice yet.
+Queued intents (section 12) and `zt upload` with the terminal kit (section 13) were planned for neither slice. Slice 2 built all of the above and both of these ([Slice 2 as built](#slice-2-as-built)).
 
 ### Not yet verified
 
 - Codex was not run. That hooks load from a profile, that hook trust is asked once per machine, and that `writable_roots` lets commits through all remain inferred.
 - OpenCode was not run. A Node driver tests the plugin. Whether OpenCode's Node build resolves `@opencode/plugin` without `node_modules` is unchecked.
-- The `tools/list` size (Consequences) is not measured.
+- The `tools/list` size (Consequences) was not measured. Slice 2 measured it ([Measurements](#measurements)).
+
+## Slice 2 as built
+
+Slice 2 was built on 2026-11-28 and closes M3. Where this section differs from the Decision or from Slice 1 as built, this section describes the code.
+
+### What slice 2 built
+
+- `zentri_submit_plan` and `zentri_get_session_diff` (section 4), so `POST /mcp` serves all nine tools. REST gains `POST /v1/sessions/{session_id}/plans`, `POST /v1/sessions/{session_id}/snapshots`, `GET /v1/sessions/{session_id}/diff`, and `POST /v1/intents/{intent_id}/start`, with the actions `plans.submit`, `snapshots.create`, `session_diff.read`, and `intents.start`.
+- Migration `00005_plans_snapshots.sql` adds the insert-only tables `plans`, `session_snapshots`, and `session_symbols` (10.6), `pg_trgm` with a `gin_trgm_ops` index on `session_symbols.normalized`, and the kinds `overlap_symbol`, `overlap_plan`, `symbol_near_duplicate`, and `intent_unblocked`. `zentri_app` gets only `SELECT` and `INSERT` on the three tables. `deploy/postgres/init/001-extensions.sql` installs `pg_trgm` too.
+- The pre-commit hook (9.3) posts a cumulative snapshot: the numstat, the public symbols the session added or changed, and the patch against the base commit. The body fits in 1 MiB and the patch in 512 KiB. The hook still only warns about a held path, and it still fails open after 5 s.
+- `pkg/symbols` holds the symbol record and its checks, which the CLI and the coordinator share. `pkg/symbols/parse` reads TS, TSX, JS, and Python with gotreesitter v0.58.0, Go with `go/parser`, and SQL with regexes (10.2 to 10.5). Tests, migrations, and Next.js route handlers are read by their paths, and other files give no symbols. `TestFileGolden` over `pkg/symbols/testdata` and `FuzzFile` cover it. `make build` runs `scripts/check-cgo.sh`, which fails when a binary was built with cgo, when the build tags in `.golangci.yml` or `.goreleaser.yaml` drift from the Makefile's `GO_TAGS`, or when `zentri-server` links the parser.
+- The coordinator treats every symbol as untrusted input. It checks each field against the schema and computes `normalized` itself (THREAT_MODEL T32).
+- Overlap (10.7 and section 11) lives in `server/internal/overlap` as pure functions, which `server/internal/plans` feeds from the database.
+  - A snapshot's symbols are matched against the other active sessions' latest snapshots and current plans. The same `(kind, normalized)` raises `overlap_symbol` for both sessions. A `pg_trgm` similarity of at least 0.63 within one kind raises `symbol_near_duplicate` for both.
+  - A plan's files are matched against other sessions' live claims and plan files, its symbols the same way as a snapshot's, and its summary embedding against other plans' at `partial_cosine`. The result lists the overlaps, and each other session gets one `overlap_plan`.
+- The secret scanner (T18) now also redacts a plan's summary and steps, and a snapshot's patch, signatures, and docs, before they are stored. It records `plan.redacted` and `snapshot.redacted` audit entries.
+- Queued intents (section 12). When an intent ends, each owner of a queued intent waiting on it gets one `intent_unblocked`. `zt ls` lists those intents with the command that starts them, and `zt start --queued <intent>` starts one.
+- `zt upload <file> [--session ID]` (13.1) copies a file of at most 50 MiB into `<worktree>/.zentri/uploads/`. It writes through an `os.Root` on the worktree, and it refuses a symlink as the source or anywhere on the way to the destination (THREAT_MODEL T31).
+- The terminal kit (13.2) is in `integrations/terminal/`. `make lint` runs shellcheck on `zt-paste`, and `make test` runs `integrations/terminal/test.sh`, a smoke test with stub `zt`, `tmux`, and clipboard tools.
+- `edits_fail_open` moved from `.zentri/session.json` into the launcher's `0600` state file next to the session token (NEEDS row 17).
+- Changes to slice 1 code:
+  - `zentri_context` returns the session's current plan.
+  - A note reaches the sessions whose claims, plan files, or snapshot paths cover its `paths` (`TestNotesReachPlansAndSnapshots`).
+  - The Claude Code skill tells the agent to submit a plan before its first edit and to read an overlapping session's diff.
+- `scripts/e2e-m3.sh` now also has two sessions submit overlapping plans and commit overlapping symbols. Both sessions hear about it, and one reads the other's diff. ana uploads a file, and a queued intent is unblocked and started with `zt start --queued`.
+
+### Calibration
+
+`examples/symbols/pairs.jsonl` holds 240 labeled name pairs (120 `near_duplicate`, 120 `distinct`) for tuning. `examples/symbols/heldout/pairs.jsonl` holds 200 more (100 and 100), from other fictional products, by a writer who saw neither the tuning pairs nor the scoring code. The held-out set was committed before the calibration code existed, and nothing read it during tuning. `scripts/calibrate-symbols.sh` runs `zentri-server overlap calibrate` against a throwaway `pgvector/pgvector:pg16`, so each score is the `pg_trgm` `similarity()` that the coordinator matches with. It sweeps thresholds from 0.30 to 0.95 in steps of 0.01 on the tuning set only and picks the best F0.5, which weighs precision twice as much as recall, because a false notice costs every session that gets it. A tie goes to the higher threshold. Intervals are 95% Wilson intervals.
+
+| Set | Threshold | TP | FP | FN | TN | Precision [95% CI] | Recall [95% CI] | F0.5 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Tuning, 240 pairs | 0.63 (picked) | 78 | 34 | 42 | 86 | 0.696 [0.606, 0.774] | 0.650 [0.561, 0.729] | 0.687 |
+| Tuning, 240 pairs | 0.60 (the old guess) | 89 | 45 | 31 | 75 | 0.664 [0.581, 0.739] | 0.742 [0.657, 0.812] | 0.678 |
+| Held-out, 200 pairs | 0.63 | 66 | 27 | 34 | 73 | 0.710 [0.611, 0.792] | 0.660 [0.563, 0.745] | 0.699 |
+| Held-out, 200 pairs | 0.60 | 72 | 33 | 28 | 67 | 0.686 [0.592, 0.767] | 0.720 [0.625, 0.799] | 0.692 |
+
+- 0.63 beats 0.60 by less than the noise. Every interval overlaps, and on the held-out set 0.60 has the better recall for 0.024 less precision. 0.63 ships because it was the rule's pick. An owner who prefers recall can take 0.60.
+- Name trigrams see spelling, not meaning. These misses are inherent to the method, not to the threshold:
+  - Synonyms are missed: `Customer` and `Client` score 0.067, `Instructor` and `Coach` 0, and `ComputeTax` and `CalculateTax` 0.300.
+  - Abbreviations are missed: `LoadConfig` and `LoadCfg` score 0.400, and `InvoiceDTO` and `InvoiceDataTransferObject` 0.281.
+  - Antonym prefixes are flagged: `lock_class_roster` and `unlock_class_roster` score 0.727, and `serializeInvoice` and `deserializeInvoice` 0.727.
+  - Versions are flagged: `ForecastModelV1` and `ForecastModelV2` score 0.800, and `/api/v1/tracking/:id` and `/api/v2/tracking/:id` 0.818.
+  - A name and its child are flagged: `parse_carrier_invoice` and `parse_carrier_invoice_line` score 0.815.
+  - A one-letter difference is flagged: `ParseID` and `ParseIP` score 0.636.
+  - Word order is invisible, because trigrams ignore it: `loanFromLender` and `lenderFromLoan` score 1.0.
+- The pairs between 0.60 and 0.63 are mostly typos and affixes that count as duplicates, such as `schedulePayout` and `schedulePayuot` at 0.600, and `PaymentSchedule` and `PaymnetSchedule` at 0.619.
+- One pair, `ParseID` and `ParseIP`, is in both sets. It is labeled `distinct` in each and is a false positive at both thresholds, so it did not flatter the held-out score.
+
+### Measurements
+
+Measured on 2026-11-28 on an Apple M4 with Go 1.26.4.
+
+| What | Result |
+| --- | --- |
+| `bin/zentri`, darwin/arm64, stripped, `-trimpath` | 20,744,546 bytes (19.8 MiB) with the four-grammar subset. About 4.5 MiB of it is gotreesitter. Built without the subset tags, it is 22,335,634 bytes. |
+| `bin/zentri-server`, same build | 25,136,850 bytes. It links no grammar. |
+| Parse a 983 KiB TS file | 232 ms (191 to 271 ms) |
+| Parse a 983 KiB Go file | 21.5 ms |
+| A file past 1 MiB, regex fallback | 79 ms |
+| A typical TS, Python, and Go file | 0.23, 0.19, and 0.03 ms |
+| The slowest crafted file | 1.07 to 1.35 s, then the regex fallback |
+| `tools/list` through the shim, 9 tools | 4,754 bytes of tool JSON, about 1,200 tokens at 4 bytes a token (an estimate, not a tokenizer count) |
+
+### Deviations
+
+| Section | The ADR says | Slice 2 does | Why |
+| --- | --- | --- | --- |
+| 4 | `zentri_get_session_diff` returns numstat, symbols, and the patch in slices. | It returns text, not JSON. `path` filters only the patch. A bad `offset` or `path` gets 422. | An agent reads a diff as text. The numstat and symbols are small, and the patch is what needs slicing. |
+| 4, 11 | A session submits plans and snapshots. | Only the session's own token posts them, 30 a minute each. An ended session gets 409 `session_ended`. Another org's session is not found. A plan needs a `summary`, and a snapshot with a repeated numstat path gets 422. | Bounds what one session can write (T16), and keeps a peer from writing as another. |
+| 9.3 | Symbols go first, and the patch gets what remains. | The numstat goes first, then symbols, then the patch. The hook reads blobs with one `git cat-file --batch` and diffs with `--no-textconv` and `a/` and `b/` prefixes. | Overlap and notes match on the numstat paths, so they must never be cut. A repo's textconv or prefix settings would change the patch. |
+| 9.3 | One 5 s deadline. | Claims get until 2.5 s. Symbol parsing stops at 3.5 s, and the post must finish by 4.5 s. | A slow parse still leaves time to send what it found. |
+| 9.3 | Each commit posts a snapshot. | A commit in a repository nested inside the worktree posts none. | It is not the session's change. |
+| 10.2 | A file the parser rejects, or one past 1 MiB, falls back to regexes. | So does one whose parse has not finished after 1.25 s: a 1 s parser timeout plus a quarter. The parser's iteration limit is not used. | gotreesitter checks its timeout only between parse steps, and one step can run for seconds on a crafted JSX file. The iteration limit made ordinary files 3 to 4 times slower. |
+| 10.5 | A symbol record is `{kind, name, normalized, path, lang, signature, doc}`. | A plan names a symbol as `{kind, name, normalized}`, with no path. Results and notices name symbols as `{kind, name, path}`. | A plan names code that may not exist yet. |
+| 10.7 | Doc text is compared with cosine. | Not built. | Kept out of slice 2's scope. It needs a semantic embedder and a job that embeds every snapshot's docs, and `hash`, the offline default, could not use it. |
+| 10.7 | The threshold is 0.6. | It is 0.63. | [Calibration](#calibration). |
+| 11 | Overlaps come back in the result, and others get `overlap_plan`. | A result lists at most 100 overlaps, most direct first. Each request reads at most 500 near-duplicate candidates and 1,000 claims. The `overlap_plan` payload also carries the plan's ID and summary and the recipient's paths and symbols it overlaps. A newer plan from the same session replaces the unacked notice. | Bounds the work and the notices one request causes (T16). |
+| 12 | `zt ls` shows `intent_unblocked`. | `zt ls` lists the queued work you can start, with the command. `zt ls --json` is unchanged, and `zt status --json` shows the notice. | `zt ls --json` lists intents, and `zt status --json` is where notices already appear. |
+| 12 | `intent_unblocked` goes to the owner when the awaited intent ends. | It is a user notice, written once, in the transaction that ends the intent: when its session ends or when `POST /v1/intents/{intent_id}/status` sets `done` or `abandoned`. An intent registered as `merged` is born ended and sends none. | One write path per end keeps it from repeating. |
+| 12 | `zt start --queued` starts the intent through the usual session creation. | A new route, `POST /v1/intents/{intent_id}/start`, starts a session for the queued intent without matching it again, and its response has no `check`. `zt start --queued` reads the intent first, uses the command's task argument as the prompt or else the intent's summary, and warns when the awaited work has not ended. A lead who starts another user's queued intent owns the session. | The usual path registers a new intent, and the queued intent already exists. |
+| 13.2 | The kit is in `adapters/terminal/`. | It is in `integrations/terminal/`. With no session ID in tmux, `zt-paste` runs `zt upload` without `--session`, so `zt` picks the only live session. The keys are tmux prefix then `C-v`, and `CTRL+SHIFT+ALT+V` in WezTerm. | Everything in `adapters/` is embedded in the CLI and written into each worktree. The terminal kit is opt-in and never written. |
+| Slice 1, 6.5 | `edits_fail_open` is copied into `.zentri/session.json`. | It is in the launcher's `0600` state file, `<state>/sessions/<session_id>.state`, next to the token. While the coordinator is unreachable, pre-edit denies the edit when that file is missing, open to the group or others, or names another session. `zt done` and a failed launch remove it. | The agent can write its worktree. In local-dev it runs as the same user and can still write the state file, so this is defense in depth until M4 (THREAT_MODEL T30). |
+
+Slice 2 also closes these slice 1 deviations: `zentri_context` returns the plan (4), notes reach plan files and snapshot paths (4), all six kinds from 7.2 exist, and the skill covers plans (8.5). The 9.3 row still holds for held paths.
+
+### Known limits
+
+- Whether a file parses can depend on time. A file near the 1.25 s limit can fall back to regexes at the base commit and not at the staged version, or the other way round, and report a signature change that did not happen.
+- `vendor/` and `node_modules/` are parsed like any other path.
+- A TypeScript overload keeps its first signature.
+- A changed symbol is one whose signature changed. An edit to its body alone does not count.
+- A parse the hook gave up on keeps using CPU until the hook process exits, which is at most 5 s after the commit starts.
+- A plain `go build` outside `make` builds the CLI with every gotreesitter grammar, because the tags live in `GO_TAGS`. Releases use `.goreleaser.yaml`, which `scripts/check-cgo.sh` keeps in step.
+- gotreesitter flattens a JSX attribute list in quadratic time. That is why the deadline exists, and it is worth an upstream issue.
+
+### Not yet verified
+
+- No real tmux, WezTerm, PowerShell, or clipboard ran the terminal kit. `test.sh` runs `zt-paste` against stub `zt`, `tmux`, `uname`, `osascript`, `wl-paste`, and `xclip`.
+- Codex and OpenCode were still not run, so the slice 1 items under [Not yet verified](#not-yet-verified) stand.
+- `goreleaser check` did not run on the changed `.goreleaser.yaml`, because GoReleaser v2.20.3 needs Go 1.27.4 or later and this machine has 1.26.4. `scripts/check-cgo.sh` checks its tags and `CGO_ENABLED`.
 
 ## Consequences
 
-- The CLI binary gets larger. gotreesitter's docs give "a few MB" per grammar subset. The first M3 PR measures this.
+- The CLI binary gets larger. Stripped for darwin/arm64 it is 19.8 MiB, of which gotreesitter's four grammars are about 4.5 MiB ([Measurements](#measurements)).
 - gotreesitter is pre-1.0 and releases often. We pin it and rely on golden tests. The regex fallback keeps the index partly working if the parser breaks.
 - During an outage, agents stop editing files they do not hold. This is visible and safe. The sweeper fix keeps a long outage from abandoning every session.
 - Codex still lets edits through when the hook binary is missing or crashes. The post-shell sweep, the pre-commit claim, and the M4 check catch that afterwards.
 - In local-dev, an agent can remove its own hooks. Managed config in the M4 images closes that.
 - Interactive Claude Code asks the user to trust each new worktree before hooks run. Codex asks once per machine to trust the Zentri hook.
 - The launcher writes one file, `$CODEX_HOME/zentri.config.toml`, into the user's Codex home. It applies only under `--profile zentri`.
-- The 0.6 similarity threshold and plan-summary matching are not calibrated. They need a labeled set like the one in ADR-0006.
-- Nine tool schemas cost context in every session. The first PR measures the `tools/list` size.
-- We must build these:
-  - migration 00004 (notice columns and kinds, plans, snapshots, symbols, `pg_trgm`, session activity, grants),
-  - four `authorize()` actions,
+- The 0.63 name threshold is calibrated, but name trigrams are a weak signal. Precision and recall are both near 0.7 on the held-out set, and synonyms are never caught ([Calibration](#calibration)). Plan-summary matching reuses ADR-0006's `partial_cosine` and is not calibrated for plans.
+- Nine tool schemas cost context in every session: 4,754 bytes of tool JSON, about 1,200 tokens by estimate.
+- M3 built these:
+  - migrations `00004` (notice columns and kinds, session activity, the fail-open switch) and `00005` (plans, snapshots, symbols, `pg_trgm`, the other kinds, grants),
+  - five `authorize()` actions: `notes.post`, `plans.submit`, `snapshots.create`, `session_diff.read`, and `intents.start`,
   - the `zentri mcp`, `zentri hook`, and `zt upload` commands,
-  - the kits under `adapters/`,
-  - end-to-end tests for each agent that run a conflicting edit and expect a block.
+  - the kits under `adapters/` and `integrations/terminal/`,
+  - an end-to-end test that runs a conflicting edit through the Claude Code kit and expects a block. Codex and OpenCode were not installed, so their kits have no such run.
 
 ## Alternatives considered
 

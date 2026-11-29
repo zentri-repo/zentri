@@ -2,7 +2,7 @@
 
 # Coordinator schema
 
-The coordinator's Postgres schema as of M2.5. The source of truth is the migrations: [`00001_coordinator_core.sql`](../../server/migrations/00001_coordinator_core.sql), [`00002_intents.sql`](../../server/migrations/00002_intents.sql), and [`00003_judge_cosine.sql`](../../server/migrations/00003_judge_cosine.sql). The design is in [ADR-0005](../adr/0005-coordinator-persistence-claims-audit.md) and [ADR-0006](../adr/0006-intent-pipeline.md).
+The coordinator's Postgres schema as of M3. The source of truth is the migrations: [`00001_coordinator_core.sql`](../../server/migrations/00001_coordinator_core.sql), [`00002_intents.sql`](../../server/migrations/00002_intents.sql), [`00003_judge_cosine.sql`](../../server/migrations/00003_judge_cosine.sql), [`00004_mcp_notices.sql`](../../server/migrations/00004_mcp_notices.sql), and [`00005_plans_snapshots.sql`](../../server/migrations/00005_plans_snapshots.sql). The design is in [ADR-0005](../adr/0005-coordinator-persistence-claims-audit.md), [ADR-0006](../adr/0006-intent-pipeline.md), and [ADR-0007](../adr/0007-mcp-and-agent-adapters.md).
 
 ## Entity relationships
 
@@ -28,6 +28,9 @@ erDiagram
     intents ||--o{ sessions : "run by"
     intents ||--o{ intents : "matched or forked from"
     projects ||--o| intent_thresholds : overrides
+    sessions ||--o{ plans : submits
+    sessions ||--o{ session_snapshots : sends
+    session_snapshots ||--o{ session_symbols : lists
 
     orgs {
         uuid id PK
@@ -39,6 +42,7 @@ erDiagram
         uuid org_id FK
         text name "unique per org"
         boolean case_insensitive_paths
+        boolean edits_fail_open
         timestamptz created_at
     }
     users {
@@ -69,6 +73,7 @@ erDiagram
         uuid user_id FK
         uuid intent_id FK "nullable"
         text status "starting ... abandoned"
+        text activity "nullable, at most 120 characters"
         timestamptz created_at
         timestamptz last_heartbeat_at
         timestamptz ended_at "set only in a terminal state"
@@ -104,9 +109,12 @@ erDiagram
         uuid id PK
         uuid session_id FK "exactly one of session_id, user_id"
         uuid user_id FK
-        text kind "claim_conflict, intent_watcher, intent_escalated"
+        text kind "claim_conflict ... intent_unblocked"
         jsonb payload
+        text dedup_key "nullable, folds repeats"
+        integer count
         timestamptz created_at
+        timestamptz delivered_at "nullable, shown in a digest"
         timestamptz acked_at "nullable"
     }
     intents {
@@ -140,6 +148,45 @@ erDiagram
         double judge_cosine
         text_array ticket_patterns
         timestamptz updated_at
+    }
+    plans {
+        uuid id PK
+        uuid session_id FK
+        uuid project_id FK
+        text summary "redacted"
+        jsonb steps "array of strings, redacted"
+        text_array files "normalized, a trailing / is a directory"
+        jsonb symbols "array of kind, name, normalized"
+        vector embedding "768 dimensions, nullable"
+        text embedding_model "set whenever embedding is"
+        boolean redacted
+        timestamptz created_at
+    }
+    session_snapshots {
+        uuid id PK
+        uuid session_id FK
+        uuid project_id FK
+        text base_commit "40 or 64 hex"
+        jsonb numstat
+        text_array paths "the numstat paths"
+        text patch "redacted, at most 512 KiB"
+        boolean patch_truncated
+        boolean redacted
+        timestamptz created_at
+    }
+    session_symbols {
+        uuid id PK
+        uuid snapshot_id FK
+        uuid session_id FK
+        uuid project_id FK
+        text kind "func, type, component, route, table, migration"
+        text name
+        text normalized "recomputed by the coordinator, trigram index"
+        text path
+        text lang
+        text signature
+        text doc
+        timestamptz created_at
     }
     audit_log {
         bigint seq PK
@@ -175,6 +222,12 @@ erDiagram
 | A vector always names its model | `intents_embedding_has_model` |
 | An intent is not its own fork | `intents_fork_not_self` |
 | A notice goes to one session or one user, never both | `notices_one_recipient` |
+| One unacked notice per session and dedup key, whose `count` grows on a repeat | `notices_dedup_idx`, `notices_count_positive` |
+| A session's activity is at most 120 characters | `sessions_activity_length` |
+| A plan's steps and symbols are arrays, and its embedding names its model | `plans_steps_array`, `plans_symbols_array`, `plans_embedding_has_model` |
+| A snapshot's base commit is a full SHA-1 or SHA-256 hex ID, and its numstat is an array | `session_snapshots_base_commit_hex`, `session_snapshots_numstat_array` |
+
+`plans`, `session_snapshots`, and `session_symbols` are insert-only. The newest row by `(created_at, id)` is a session's current plan or snapshot, and a symbol belongs to the snapshot that listed it.
 
 No column defaults to `now()`. Every timestamp comes from the coordinator's injected clock, so tests can move time.
 
@@ -183,7 +236,7 @@ No column defaults to `now()`. Every timestamp comes from the coordinator's inje
 | Role | Login | Used by | Privileges |
 | --- | --- | --- | --- |
 | Database owner (`POSTGRES_USER` in Compose) | yes | `zentri-server migrate up` | Owns every table. Runs migrations. |
-| `zentri_app` | no | A group role, created by the migration | `SELECT, INSERT` on `orgs`, `projects`, `users`, `user_profiles`, `audit_log`. `SELECT, INSERT, UPDATE` on `invites`, `sessions`, `tokens`, `file_claims`, `notices`, `intents`, `intent_thresholds`. No `DELETE`, `TRUNCATE`, or DDL anywhere. |
+| `zentri_app` | no | A group role, created by the migration | `SELECT, INSERT` on `orgs`, `projects`, `users`, `user_profiles`, `audit_log`, `plans`, `session_snapshots`, `session_symbols`. `UPDATE` on `projects` only for `edits_fail_open`. `SELECT, INSERT, UPDATE` on `invites`, `sessions`, `tokens`, `file_claims`, `notices`, `intents`, `intent_thresholds`. No `DELETE`, `TRUNCATE`, or DDL anywhere. |
 | `zentri_coordinator` | yes | `zentri-server serve --no-migrate` in Compose | Member of `zentri_app`. Created by `deploy/postgres/init/002-coordinator-role.sh`. |
 
 The coordinator never deletes rows. Claims, sessions, and tokens end by setting `released_at`, `ended_at`, or `revoked_at`. A database superuser can still bypass the grants, which is why `zentri-server audit verify` exists.
