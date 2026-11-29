@@ -178,12 +178,22 @@ chmod 0755 "$openshell"
 
 # --- gateway -------------------------------------------------------------------
 
-echo "--- OpenShell gateway on $gateway_addr"
 docker_host=$(docker context inspect -f '{{.Endpoints.docker.Host}}' 2>/dev/null || true)
 case $docker_host in
 unix://*) socket=${docker_host#unix://} ;;
 *) fail "the Docker engine is at '$docker_host'; the OpenShell Docker driver needs a unix socket" ;;
 esac
+# The gateway is unauthenticated, so it listens on loopback only. A native
+# Linux engine runs the supervisor on the host network, OpenShell's default,
+# which reaches that loopback, and host.openshell.internal is the host's
+# loopback. Docker Desktop's host network is its VM's, so there the
+# supervisor runs on the bridge and reaches the host through
+# host.docker.internal.
+case $(docker info --format '{{.OperatingSystem}}') in
+*'Docker Desktop'*) supervisor_network=bridge ;;
+*) supervisor_network=host ;;
+esac
+echo "--- OpenShell gateway on $gateway_addr, supervisor on the $supervisor_network network"
 gw=$tmp/gateway
 mkdir -p "$gw"
 os_env "$gw_bin" generate-certs --output-dir "$gw/tls" >"$gw/certs.log" 2>&1 || fail "generate the gateway keys: $(cat "$gw/certs.log")"
@@ -195,7 +205,6 @@ version = 2
 bind_address   = "$gateway_addr"
 log_level      = "info"
 compute_driver = "docker"
-# The gateway listens on loopback only, for this test.
 disable_tls    = true
 
 [openshell.gateway.auth]
@@ -209,7 +218,7 @@ gateway_id       = "$project"
 
 [openshell.drivers.docker]
 socket_path             = "$socket"
-supervisor_network_mode = "bridge"
+supervisor_network_mode = "$supervisor_network"
 default_image           = "nvcr.io/nvidia/base/ubuntu:24.04"
 sandbox_runtime_image   = "quay.io/ai-openshell/sandbox:0.1.10"
 supervisor_image        = "quay.io/ai-openshell/supervisor:0.1.10"
@@ -247,19 +256,6 @@ scripts/build-sandbox-image.sh stub >"$tmp/image.log" 2>&1 || {
 }
 
 # --- coordinator, project, engineer --------------------------------------------
-
-# On Docker Desktop, host.openshell.internal reaches the host's loopback.
-# On Linux it is the bridge gateway, so the coordinator listens there too.
-if [[ $(uname -s) == Linux ]]; then
-  bridge=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')
-  cat >"$tmp/compose.linux.yml" <<EOF
-services:
-  server:
-    ports:
-      - "$bridge:${ZENTRI_PORT}:8080"
-EOF
-  compose+=(-f "$tmp/compose.linux.yml")
-fi
 
 echo "--- compose up (offline: hash embedder, no LLM)"
 "${compose[@]}" up --build --wait --wait-timeout 180 postgres server
