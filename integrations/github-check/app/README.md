@@ -1,0 +1,109 @@
+# Zentri merge check GitHub App
+
+`zentri-github-check` runs the Zentri merge check as a GitHub App (ADR-0008, 4.7). On each pull request it lists the changed files, asks the coordinator for a verdict, and creates a check run named `zentri/merge-check` on the head commit. Branch protection then requires that check.
+
+The App runs outside the repository, so a user who can push to the base branch cannot weaken it. That makes it the stronger gate next to the Action (T11).
+
+No App exists yet. The code is tested only against fakes of GitHub and of the coordinator.
+
+## What the owner creates
+
+Create a GitHub App under the organization that owns the repositories.
+
+- **Webhook URL.** `https://<host>/webhook`, served through a TLS proxy (see below).
+- **Webhook secret.** At least 16 bytes. Make one with `openssl rand -hex 32`.
+- **Repository permissions.** Checks: read and write. Pull requests: read. Metadata: read, which GitHub requires. Nothing else.
+- **Organization and account permissions.** None.
+- **Events.** Pull request only. The App answers `ping` and ignores every other event.
+- **Where it can be installed.** Only on this account.
+
+Then do the following.
+
+1. Note the App ID.
+2. Generate a private key and download its PEM file.
+3. Install the App on the repositories to check.
+4. Have a Zentri admin create one integration token with the `checks:read` scope, through `POST /v1/integration-tokens`. The token belongs to the organization, so it serves every project in the repo map. Save it to a file and run `chmod 600` on it.
+5. Write the repo map.
+6. In each repository's branch protection or ruleset, require the status check `zentri/merge-check` from this App.
+
+## Configuration
+
+Every setting is a flag or an environment variable. A flag wins over its variable. Secrets come only from files, never from a variable's value.
+
+| Flag | Variable | Default | Meaning |
+| --- | --- | --- | --- |
+| `-app-id` | `ZENTRI_GITHUB_APP_ID` | none | The App ID. |
+| `-private-key-file` | `ZENTRI_GITHUB_APP_PRIVATE_KEY_FILE` | none | The App's PEM private key, RSA of 2048 bits or more. |
+| `-webhook-secret-file` | `ZENTRI_GITHUB_WEBHOOK_SECRET_FILE` | none | The webhook secret, on one line. |
+| `-server` | `ZENTRI_SERVER` | none | The coordinator URL. |
+| `-integration-token-file` | `ZENTRI_INTEGRATION_TOKEN_FILE` | none | A `zt_i_` integration token with `checks:read`. |
+| `-repo-map-file` | `ZENTRI_GITHUB_REPO_MAP_FILE` | none | The repo map. |
+| `-github-api-url` | `ZENTRI_GITHUB_API_URL` | `https://api.github.com` | The REST API base, such as `https://ghe.example.com/api/v3` for GitHub Enterprise Server. |
+| `-addr` | `ZENTRI_GITHUB_CHECK_ADDR` | `127.0.0.1:8090` | The address to listen on. |
+
+The App refuses to start when a setting is missing or wrong, and it names every problem at once.
+
+- The key, the webhook secret, and the token must be regular files that others cannot read or write. Run `chmod 600` on each. Group read is allowed.
+- The repo map must be a regular file that others cannot write.
+- URLs must use `https`. Plain `http` is allowed only to a loopback host. A URL cannot hold a user, a query, or a fragment.
+- Proxy variables such as `HTTPS_PROXY` are ignored, so a token reaches only the configured hosts. Redirects are never followed.
+
+### Repo map
+
+The repo map names each repository and its Zentri project ID. Names match without regard to case.
+
+```json
+{
+  "repositories": {
+    "acme/api": "0b5c4f3e-8d0a-4b8e-9a43-2f1f1f6f6c11",
+    "acme/web": "1c6d5a4f-9e1b-4c9f-8b54-3a2a2a7a7d22"
+  }
+}
+```
+
+A pull request in a repository the map does not name gets no check run, and the App logs a warning. If branch protection requires the check there, the pull request stays blocked.
+
+## Running it
+
+```sh
+go build -o bin/zentri-github-check ./integrations/github-check/app/cmd/zentri-github-check
+
+ZENTRI_GITHUB_APP_ID=123456 \
+ZENTRI_GITHUB_APP_PRIVATE_KEY_FILE=/etc/zentri/github-app.pem \
+ZENTRI_GITHUB_WEBHOOK_SECRET_FILE=/etc/zentri/github-webhook.secret \
+ZENTRI_SERVER=https://zentri.example.com \
+ZENTRI_INTEGRATION_TOKEN_FILE=/etc/zentri/integration.token \
+ZENTRI_GITHUB_REPO_MAP_FILE=/etc/zentri/repos.json \
+bin/zentri-github-check
+```
+
+The binary is not part of `make build` or of a release yet.
+
+It listens on `127.0.0.1:8090` and serves two paths.
+
+- `POST /webhook` takes GitHub deliveries.
+- `GET /healthz` answers `ok`.
+
+Put a TLS proxy in front of it, such as Caddy or nginx, and expose only `/webhook`. It logs JSON to stderr. It never logs a request body, a token, the JWT, or the webhook secret. `SIGINT` or `SIGTERM` stops new deliveries and waits for running checks.
+
+## How a delivery is handled
+
+1. A body over 25 MiB gets 413.
+2. A missing, malformed, or wrong `X-Hub-Signature-256` gets 401. The App checks the signature over the raw body, in constant time, before it parses anything.
+3. `ping` gets 200. Any event other than `pull_request` gets 200 and is ignored.
+4. The actions `opened`, `synchronize`, `reopened`, and `ready_for_review` run the check. Other actions get 200 and are ignored.
+5. A payload with a bad repository name, pull request number, ref, commit SHA, or installation ID gets 400.
+6. The App answers 202 and runs the check in the background, because GitHub waits only 10 seconds for an answer. It runs at most 4 checks at once. A delivery past that gets 503, and no check run.
+
+The check itself works as follows.
+
+1. A pull request from a fork whose head branch starts with `zentri/` fails. A fork cannot stand in for a Zentri session.
+2. The App asks GitHub for an installation token, narrowed to the one repository and to checks write and pull requests read. It caches the token until 5 minutes before it expires.
+3. It lists the changed files, 100 per page. The old path of a renamed file counts too. A pull request that reaches GitHub's cap of 3000 files fails, because the list may be incomplete.
+4. It posts the files to `POST /v1/projects/{project_id}/merge-check` and turns the verdict into the check run. Findings appear in a code block, so a file name cannot inject Markdown.
+
+## When the check cannot run
+
+The check run fails when the App cannot list the files, or when the coordinator refuses the call, sends a bad reply, or does not answer after two retries. It never sets `neutral`, because GitHub counts a neutral check as passing a required check.
+
+To run the check again, push a commit or redeliver the webhook from the App's advanced settings. The Re-run button on the check does nothing yet, because the App does not handle `check_run` events.
