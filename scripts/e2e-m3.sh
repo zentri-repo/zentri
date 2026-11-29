@@ -12,8 +12,11 @@
 # kit's .mcp.json names, with only the environment the kit passes, and it runs
 # the hooks that the kit's hooks.json names, with Claude Code's JSON on stdin.
 # ana claims a file over MCP. ben's pre-edit hook is denied on that file and
-# names ana. ben's shell write, his commit, and an outage follow. Everything is
-# removed when the test ends.
+# names ana. ben's shell write and his commit follow. Then both submit plans
+# that overlap, each commits a func ParseInvoice in a different file, and both
+# are told, with a near-duplicate type pair; ana uploads a file, queues more
+# work behind her session, ends it, and starts the queued intent. An outage
+# comes last. Everything is removed when the test ends.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -369,18 +372,25 @@ for user in ana ben; do
   [[ $(cat "$z/.gitignore") == '*' ]] || fail "$z/.gitignore does not ignore the directory"
   [[ -z $(git -C "$wt" status --porcelain) ]] || fail "the kit shows up in git status: $(git -C "$wt" status --porcelain)"
   [[ $(mode "$z/session.json") == 600 ]] || fail "$z/session.json has mode $(mode "$z/session.json")"
-  jq -e '.edits_fail_open == false' "$z/session.json" >/dev/null || fail "$user's session.json: $(cat "$z/session.json")"
+  jq -e 'has("edits_fail_open") | not' "$z/session.json" >/dev/null || fail "$user's session.json still holds edits_fail_open"
   jq -e '.hooks.PreToolUse[] | select(.matcher | test("Edit")) | .hooks[] | select(.onFailure == "block" and .timeout == 30)' \
     "$z/claude-code/hooks/hooks.json" >/dev/null || fail "$user's PreToolUse hook does not block on failure with a 30 s timeout"
   (cd "$wt" && jq -e '.permissions.allow | index("mcp__plugin_zentri_zentri__*")' "$settings" >/dev/null) ||
     fail "$user's settings do not allow the zentri MCP tools"
   env_file="$tmp/$user/tmux/env"
+  # The hooks read edits_fail_open from the 0600 state file next to the
+  # token, outside the worktree the agent can write.
+  token_file=$(sed -n 's/^ZENTRI_SESSION_TOKEN_FILE=//p' "$env_file")
+  state=${token_file%.token}.state
+  [[ $(mode "$state") == 600 ]] || fail "$state has mode $(mode "$state")"
+  jq -e --arg s "$(jq -r .session_id "$z/session.json")" '.session_id == $s and .edits_fail_open == false' "$state" >/dev/null ||
+    fail "$user's state file: $(cat "$state")"
   if ! grep -qx 'GIT_CONFIG_COUNT=1' "$env_file" || ! grep -qx 'GIT_CONFIG_KEY_0=core.hooksPath' "$env_file" ||
     ! grep -qx "GIT_CONFIG_VALUE_0=$z/git-hooks" "$env_file"; then
     fail "$user's agent env does not point core.hooksPath at the kit: $(cat "$env_file")"
   fi
 done
-echo "each worktree has .zentri/ (ignored by itself, session.json 0600, fail closed), claude gets --plugin-dir and --settings,"
+echo "each worktree has .zentri/ (ignored by itself, session.json 0600), fail closed is in the 0600 state file, claude gets --plugin-dir and --settings,"
 echo "PreToolUse blocks on failure with a 30 s timeout, the MCP tools are allowed, and git hooks point at the kit"
 
 if command -v claude >/dev/null 2>&1; then
@@ -404,13 +414,15 @@ jq -e '.result.serverInfo.name and (.result.instructions | length) > 0 and (.res
 notify notifications/initialized
 tools=$(rpc 2 tools/list '{}')
 names=$(jq -r '[.result.tools[].name] | sort | join(" ")' <<<"$tools")
-want="zentri_check_inbox zentri_claim_file zentri_context zentri_heartbeat zentri_list_active_sessions zentri_post_note zentri_release_file"
+want="zentri_check_inbox zentri_claim_file zentri_context zentri_get_session_diff zentri_heartbeat zentri_list_active_sessions zentri_post_note zentri_release_file zentri_submit_plan"
 [[ $names == "$want" ]] || fail "tools/list through the shim: $names, want $want"
+# The schemas ride in every session's context (ADR-0007, Consequences).
+tools_bytes=$(jq -c '.result.tools' <<<"$tools" | wc -c | tr -d ' ')
 claim=$(call 3 zentri_claim_file '{"paths":["src/report.go"]}')
 jq -e '.isError != true' <<<"$claim" >/dev/null || fail "ana's claim failed: $claim"
 expect 200 GET "/v1/sessions/$ana_session/claims" "$ana_token" | jq -e '[.claims[].path] | index("src/report.go")' >/dev/null ||
   fail "ana does not hold src/report.go after zentri_claim_file"
-echo "initialize and tools/list pass through the shim (7 tools); ana holds src/report.go"
+echo "initialize and tools/list pass through the shim (9 tools, $tools_bytes bytes of tool JSON); ana holds src/report.go"
 
 # --- ben's pre-edit hook --------------------------------------------------------
 
@@ -472,6 +484,108 @@ in_agent ben env E2E_REPO_HOOK_LOG="$hook_log" git -c user.name=ben -c user.emai
 grep -q ana "$tmp/out/commit.err" || fail "the pre-commit hook did not warn that ana holds a staged path: $(cat "$tmp/out/commit.err")"
 sed 's/^/    | /' "$tmp/out/commit.err"
 echo "the repo's own hook runs first, the commit goes through, and the hook warns that ana holds src/report.go"
+
+# --- plans, symbols, and queued work ---------------------------------------------
+
+# mcp_open USER starts USER's shim and initializes it.
+mcp_open() {
+  shim_start "$1"
+  rpc 1 initialize '{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"e2e","version":"0"}}' >/dev/null
+  notify notifications/initialized
+}
+# result_json RESULT prints the JSON object a tool returned as its text.
+result_json() { jq -c '.content[0].text | fromjson' <<<"$1"; }
+# kinds SESSION TOKEN prints the kinds of the session's unacked notices.
+kinds() { expect 200 GET "/v1/sessions/$1/notices?unacked=true" "$2" | jq -c '[.notices[].kind]'; }
+
+if grep -q 'snapshot not sent' "$tmp/out/commit.err"; then fail "ben's first commit sent no snapshot: $(cat "$tmp/out/commit.err")"; fi
+
+echo "--- ana and ben submit plans that overlap"
+mcp_open ana
+plan=$(call 2 zentri_submit_plan '{"summary":"Parse invoices for the CSV export","steps":["add ParseInvoice in api/invoice.go","call it from the exporter"],"files":["api/invoice.go"],"symbols":[{"kind":"func","name":"ParseInvoice"}]}')
+jq -e '.isError != true' <<<"$plan" >/dev/null || fail "ana's plan: $plan"
+ctx=$(call 3 zentri_context '{}')
+jq -e 'tostring | test("Parse invoices for the CSV export")' <<<"$ctx" >/dev/null || fail "zentri_context does not show ana's plan: $ctx"
+shim_stop
+mcp_open ben
+plan=$(call 2 zentri_submit_plan '{"summary":"Parse invoices in the billing module","steps":["add ParseInvoice in billing/parse.go"],"files":["billing/","api/invoice.go"],"symbols":[{"kind":"func","name":"ParseInvoice"}]}')
+jq -e '.isError != true' <<<"$plan" >/dev/null || fail "ben's plan: $plan"
+res=$(result_json "$plan") || fail "ben's plan result is not JSON: $plan"
+jq -e --arg a "$ana_session" '[.overlaps[] | select(.session_id == $a and .user_handle == "ana") | .reason] |
+    index("file") != null and index("symbol") != null' <<<"$res" >/dev/null ||
+  fail "ben's plan does not overlap ana's on a file and a symbol: $res"
+shim_stop
+kinds "$ana_session" "$ana_token" | jq -e 'index("overlap_plan")' >/dev/null || fail "ana has no overlap_plan notice: $(kinds "$ana_session" "$ana_token")"
+jq -r '.overlaps[] | "    | \(.reason) \(.path // (.symbol | values | "\(.kind) \(.name)") // "") (\(.source // "")) with @\(.user_handle)"' <<<"$res"
+echo "ben's result names ana's plan on api/invoice.go and ParseInvoice, ana gets overlap_plan, and zentri_context shows her plan"
+
+echo "--- ana and ben each add func ParseInvoice, in different files, and near-duplicate types"
+in_agent ana sh -c 'mkdir -p api && printf "package api\n\n// ParseInvoice reads one invoice.\nfunc ParseInvoice(b []byte) error { return nil }\n\n// InvoiceTotal sums an invoice.\ntype InvoiceTotal struct{}\n" >api/invoice.go && git add api/invoice.go'
+code=0
+in_agent ana env E2E_REPO_HOOK_LOG="$hook_log" git -c user.name=ana -c user.email=ana@example.invalid commit -qm "ana parses invoices" \
+  >"$tmp/out/commit-ana.out" 2>"$tmp/out/commit-ana.err" || code=$?
+[[ $code == 0 ]] || fail "ana's commit failed: $(cat "$tmp/out/commit-ana.err")"
+if grep -q 'snapshot not sent' "$tmp/out/commit-ana.err"; then fail "ana's commit sent no snapshot: $(cat "$tmp/out/commit-ana.err")"; fi
+in_agent ben sh -c 'mkdir -p billing && printf "package billing\n\n// ParseInvoice reads one invoice.\nfunc ParseInvoice(b []byte) error { return nil }\n\n// InvoiceTotals sums invoices.\ntype InvoiceTotals struct{}\n" >billing/parse.go && git add billing/parse.go'
+code=0
+in_agent ben env E2E_REPO_HOOK_LOG="$hook_log" git -c user.name=ben -c user.email=ben@example.invalid commit -qm "ben parses invoices" \
+  >"$tmp/out/commit-ben.out" 2>"$tmp/out/commit-ben.err" || code=$?
+[[ $code == 0 ]] || fail "ben's commit failed: $(cat "$tmp/out/commit-ben.err")"
+grep -q 'overlap_symbol: your func ParseInvoice in billing/parse.go; @ana (session [0-9a-f]*) has func ParseInvoice in api/invoice.go' "$tmp/out/commit-ben.err" ||
+  fail "ben's commit does not name ana's ParseInvoice: $(cat "$tmp/out/commit-ben.err")"
+sed 's/^/    | /' "$tmp/out/commit-ben.err"
+kinds "$ana_session" "$ana_token" | jq -e 'index("overlap_symbol")' >/dev/null || fail "ana has no overlap_symbol notice: $(kinds "$ana_session" "$ana_token")"
+kinds "$ben_session" "$ben_token" | jq -e 'index("overlap_symbol")' >/dev/null || fail "ben has no overlap_symbol notice: $(kinds "$ben_session" "$ben_token")"
+for s in "$ana_session:$ana_token" "$ben_session:$ben_token"; do
+  kinds "${s%%:*}" "${s#*:}" | jq -e 'index("symbol_near_duplicate")' >/dev/null ||
+    fail "a session has no symbol_near_duplicate for InvoiceTotal and InvoiceTotals: $(kinds "${s%%:*}" "${s#*:}")"
+done
+mcp_open ana
+diff=$(call 2 zentri_get_session_diff "$(jq -cn --arg s "$ben_session" '{session_id: $s}')")
+jq -e '.isError != true and (.content[0].text | test("billing/parse.go") and test("\\+func ParseInvoice"))' <<<"$diff" >/dev/null ||
+  fail "zentri_get_session_diff does not show ben's ParseInvoice: $diff"
+shim_stop
+echo "each commit sends a snapshot, ben's names ana's ParseInvoice, both sessions get overlap_symbol and symbol_near_duplicate, and ana reads ben's diff"
+
+echo "--- ana uploads a screenshot into her worktree"
+printf 'not really a png\n' >"$tmp/shot.png"
+zt_as ana upload upload "$tmp/shot.png" --session "$ana_session"
+want_code 0 upload
+uploaded=$(tail -n1 "$tmp/out/upload.out")
+[[ $uploaded == "$(worktree ana)/.zentri/uploads/"* && -f $uploaded ]] || fail "zt upload did not copy into .zentri/uploads: $(out upload)"
+cmp -s "$tmp/shot.png" "$uploaded" || fail "the upload differs from the file"
+[[ -z $(in_agent ana git status --porcelain -- .zentri) ]] || fail "git sees the upload: $(in_agent ana git status --porcelain -- .zentri)"
+echo "    | $uploaded"
+echo "zt upload copies the file into the worktree's .zentri/uploads, and git does not see it"
+
+echo "--- ana queues more work behind her session, and it unblocks"
+task_a="ENG-301: add CSV export to the reports page"
+zt_as ana queue-ana start "$task_a" --resolution queue --agent "$tmp/bin/claude"
+want_code 0 queue-ana
+zt_as ana ls-queue ls --json --mine
+want_code 0 ls-queue
+queued_id=$(jq -r '[.intents[] | select(.status == "queued")] | if length == 1 then .[0].id else empty end' "$tmp/out/ls-queue.out")
+[[ -n $queued_id ]] || fail "ana has not exactly one queued intent: $(out ls-queue)"
+ana_state=$(sed -n 's/^ZENTRI_SESSION_TOKEN_FILE=//p' "$tmp/ana/tmux/env")
+ana_state=${ana_state%.token}.state
+zt_as ana done-ana "done" "$ana_session"
+want_code 0 done-ana
+[[ ! -e $ana_state ]] || fail "zt done left the session state file $ana_state"
+zt_as ana ls-ready ls
+want_code 0 ls-ready
+grep -q 'Queued work you can start now:' "$tmp/out/ls-ready.out" || fail "zt ls does not offer the queued intent: $(out ls-ready)"
+grep -qF "zt start --queued $queued_id" "$tmp/out/ls-ready.out" || fail "zt ls does not give the start command: $(out ls-ready)"
+sed -n '/Queued work/,$p' "$tmp/out/ls-ready.out" | sed 's/^/    | /'
+rm -f "$tmp/ana/tmux/claude.argv"
+zt_as ana start-queued start --queued "$queued_id" --agent "$tmp/bin/claude"
+want_code 0 start-queued
+for _ in $(seq 1 50); do [[ -s $tmp/ana/tmux/claude.argv ]] && break; sleep 0.2; done
+[[ -s $tmp/ana/tmux/claude.argv ]] || fail "the queued intent's agent did not start: $(out start-queued)"
+new_session=$(sed -n 's/^ZENTRI_SESSION_ID=//p' "$tmp/ana/tmux/env")
+[[ -n $new_session && $new_session != "$ana_session" ]] || fail "zt start --queued started no new session"
+expect 200 GET "/v1/intents/$queued_id" "$admin" | jq -e --arg s "$new_session" '.status == "active" and .session_id == $s' >/dev/null ||
+  fail "the queued intent is not active in the new session: $(cat "$tmp/body")"
+echo "queue launches nothing, zt done on ana's session unblocks it, zt ls names it, and zt start --queued launches it"
 
 # --- coordinator down --------------------------------------------------------------
 
