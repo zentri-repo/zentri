@@ -114,6 +114,7 @@ func NewRoot(name string, d Deps) *cobra.Command {
 		newAttachCmd(d),
 		newStatusCmd(d),
 		newDoneCmd(d),
+		newUploadCmd(d),
 		newMCPCmd(d),
 		newHookCmd(d),
 	)
