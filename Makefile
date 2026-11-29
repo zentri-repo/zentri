@@ -52,17 +52,18 @@ endif
 dev: ## Run Postgres and the coordinator with Docker Compose
 	$(COMPOSE) up --build
 
-e2e: ## Run the end-to-end tests (needs make build, Docker, git, curl and jq)
+e2e: ## Run the end-to-end tests (needs make build, Docker, git, curl, jq, openssl and python3)
 	scripts/e2e-m0.sh
 	scripts/e2e-m1.sh
 	scripts/e2e-m2.sh
 	scripts/e2e-m3.sh
+	scripts/e2e-m4.sh
 
 release-dry-run: ## Build a GoReleaser snapshot into dist/ without publishing
 	go run github.com/goreleaser/goreleaser/v2@$(GORELEASER_VERSION) release --snapshot --clean
 
-demo: ## Run the demo
-	@echo "make demo is available from M4."
+demo: build ## Run the M4 collision scenario: two agents, one file, and the merge check
+	scripts/e2e-m4.sh
 
 clean: ## Remove build output
 	rm -rf bin dist
