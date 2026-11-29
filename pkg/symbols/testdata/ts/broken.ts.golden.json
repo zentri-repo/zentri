@@ -1,0 +1,38 @@
+[
+  {
+    "kind": "func",
+    "name": "chargeCard",
+    "normalized": "charge_card",
+    "path": "ts/broken.ts",
+    "lang": "typescript",
+    "signature": "export function chargeCard(amount: number",
+    "doc": ""
+  },
+  {
+    "kind": "type",
+    "name": "Card",
+    "normalized": "card",
+    "path": "ts/broken.ts",
+    "lang": "typescript",
+    "signature": "export interface Card",
+    "doc": ""
+  },
+  {
+    "kind": "func",
+    "name": "refund",
+    "normalized": "refund",
+    "path": "ts/broken.ts",
+    "lang": "typescript",
+    "signature": "export const refund = async (id: string) =\u003e",
+    "doc": ""
+  },
+  {
+    "kind": "route",
+    "name": "POST /refunds",
+    "normalized": "post /refunds",
+    "path": "ts/broken.ts",
+    "lang": "typescript",
+    "signature": "app.post(\"/refunds\", handler);",
+    "doc": ""
+  }
+]

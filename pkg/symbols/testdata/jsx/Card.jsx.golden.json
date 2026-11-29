@@ -1,0 +1,29 @@
+[
+  {
+    "kind": "component",
+    "name": "Card",
+    "normalized": "card",
+    "path": "jsx/Card.jsx",
+    "lang": "jsx",
+    "signature": "export function Card({ title })",
+    "doc": ""
+  },
+  {
+    "kind": "component",
+    "name": "CardList",
+    "normalized": "card_list",
+    "path": "jsx/Card.jsx",
+    "lang": "jsx",
+    "signature": "export const CardList = ({ items }) =\u003e",
+    "doc": ""
+  },
+  {
+    "kind": "func",
+    "name": "formatTitle",
+    "normalized": "format_title",
+    "path": "jsx/Card.jsx",
+    "lang": "jsx",
+    "signature": "export function formatTitle(t)",
+    "doc": ""
+  }
+]

@@ -1,0 +1,20 @@
+[
+  {
+    "kind": "func",
+    "name": "makeWidget",
+    "normalized": "make_widget",
+    "path": "changed/widget.ts",
+    "lang": "typescript",
+    "signature": "export function makeWidget(): Widget",
+    "doc": "A new file: every export is added."
+  },
+  {
+    "kind": "type",
+    "name": "Widget",
+    "normalized": "widget",
+    "path": "changed/widget.ts",
+    "lang": "typescript",
+    "signature": "export type Widget = {};",
+    "doc": ""
+  }
+]

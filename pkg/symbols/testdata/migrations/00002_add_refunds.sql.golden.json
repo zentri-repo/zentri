@@ -1,0 +1,29 @@
+[
+  {
+    "kind": "migration",
+    "name": "00002_add_refunds",
+    "normalized": "add_refunds",
+    "path": "migrations/00002_add_refunds.sql",
+    "lang": "sql",
+    "signature": "",
+    "doc": ""
+  },
+  {
+    "kind": "table",
+    "name": "refunds",
+    "normalized": "refunds",
+    "path": "migrations/00002_add_refunds.sql",
+    "lang": "sql",
+    "signature": "CREATE TABLE refunds (id uuid PRIMARY KEY, invoice_id uuid NOT NULL);",
+    "doc": ""
+  },
+  {
+    "kind": "table",
+    "name": "invoices",
+    "normalized": "invoices",
+    "path": "migrations/00002_add_refunds.sql",
+    "lang": "sql",
+    "signature": "ALTER TABLE invoices ADD COLUMN refunded boolean NOT NULL DEFAULT false;",
+    "doc": ""
+  }
+]

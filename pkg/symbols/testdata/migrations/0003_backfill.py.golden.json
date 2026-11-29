@@ -1,0 +1,20 @@
+[
+  {
+    "kind": "migration",
+    "name": "0003_backfill",
+    "normalized": "backfill",
+    "path": "migrations/0003_backfill.py",
+    "lang": "python",
+    "signature": "",
+    "doc": ""
+  },
+  {
+    "kind": "table",
+    "name": "backfill_state",
+    "normalized": "backfill_state",
+    "path": "migrations/0003_backfill.py",
+    "lang": "python",
+    "signature": "CREATE TABLE backfill_state (id int)\")",
+    "doc": ""
+  }
+]

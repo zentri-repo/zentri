@@ -1,0 +1,128 @@
+[
+  {
+    "kind": "type",
+    "name": "Invoice",
+    "normalized": "invoice",
+    "path": "go/kinds.go",
+    "lang": "go",
+    "signature": "type Invoice struct",
+    "doc": "Invoice is a bill sent to a customer."
+  },
+  {
+    "kind": "type",
+    "name": "Line",
+    "normalized": "line",
+    "path": "go/kinds.go",
+    "lang": "go",
+    "signature": "type Line struct",
+    "doc": "Line is one charge on an invoice."
+  },
+  {
+    "kind": "type",
+    "name": "Store",
+    "normalized": "store",
+    "path": "go/kinds.go",
+    "lang": "go",
+    "signature": "type Store interface",
+    "doc": "Store keeps invoices."
+  },
+  {
+    "kind": "type",
+    "name": "ID",
+    "normalized": "id",
+    "path": "go/kinds.go",
+    "lang": "go",
+    "signature": "type ID = string",
+    "doc": ""
+  },
+  {
+    "kind": "type",
+    "name": "List",
+    "normalized": "list",
+    "path": "go/kinds.go",
+    "lang": "go",
+    "signature": "type List[T any] struct",
+    "doc": "List is a generic list."
+  },
+  {
+    "kind": "func",
+    "name": "ParseInvoice",
+    "normalized": "parse_invoice",
+    "path": "go/kinds.go",
+    "lang": "go",
+    "signature": "func ParseInvoice(b []byte) (Invoice, error)",
+    "doc": "ParseInvoice reads an invoice from b."
+  },
+  {
+    "kind": "func",
+    "name": "Invoice.Total",
+    "normalized": "invoice_total",
+    "path": "go/kinds.go",
+    "lang": "go",
+    "signature": "func (inv *Invoice) Total() int",
+    "doc": "Total adds up the lines."
+  },
+  {
+    "kind": "func",
+    "name": "List.Push",
+    "normalized": "list_push",
+    "path": "go/kinds.go",
+    "lang": "go",
+    "signature": "func (l *List[T]) Push(v T)",
+    "doc": "Push appends v."
+  },
+  {
+    "kind": "func",
+    "name": "Routes",
+    "normalized": "routes",
+    "path": "go/kinds.go",
+    "lang": "go",
+    "signature": "func Routes(mux *http.ServeMux, r chiRouter)",
+    "doc": "Routes registers the billing routes."
+  },
+  {
+    "kind": "route",
+    "name": "GET /invoices/{id}",
+    "normalized": "get /invoices/{}",
+    "path": "go/kinds.go",
+    "lang": "go",
+    "signature": "mux.HandleFunc(\"GET /invoices/{id}\", nil)",
+    "doc": ""
+  },
+  {
+    "kind": "route",
+    "name": "POST /invoices",
+    "normalized": "post /invoices",
+    "path": "go/kinds.go",
+    "lang": "go",
+    "signature": "mux.HandleFunc(\"POST example.com/invoices\", nil)",
+    "doc": ""
+  },
+  {
+    "kind": "route",
+    "name": "/healthz",
+    "normalized": "any /healthz",
+    "path": "go/kinds.go",
+    "lang": "go",
+    "signature": "mux.Handle(\"/healthz\", nil)",
+    "doc": ""
+  },
+  {
+    "kind": "route",
+    "name": "GET /payments/{id}",
+    "normalized": "get /payments/{}",
+    "path": "go/kinds.go",
+    "lang": "go",
+    "signature": "r.Get(\"/payments/{id}\", nil)",
+    "doc": ""
+  },
+  {
+    "kind": "route",
+    "name": "POST /payments",
+    "normalized": "post /payments",
+    "path": "go/kinds.go",
+    "lang": "go",
+    "signature": "r.Post(\"/payments\", nil)",
+    "doc": ""
+  }
+]

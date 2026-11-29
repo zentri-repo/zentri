@@ -1,0 +1,56 @@
+[
+  {
+    "kind": "type",
+    "name": "ButtonProps",
+    "normalized": "button_props",
+    "path": "tsx/Button.tsx",
+    "lang": "tsx",
+    "signature": "export interface ButtonProps",
+    "doc": "Props for Button."
+  },
+  {
+    "kind": "component",
+    "name": "Button",
+    "normalized": "button",
+    "path": "tsx/Button.tsx",
+    "lang": "tsx",
+    "signature": "export function Button({ label }: ButtonProps)",
+    "doc": "A clickable button."
+  },
+  {
+    "kind": "component",
+    "name": "IconButton",
+    "normalized": "icon_button",
+    "path": "tsx/Button.tsx",
+    "lang": "tsx",
+    "signature": "export const IconButton = ({ label }: ButtonProps) =\u003e",
+    "doc": ""
+  },
+  {
+    "kind": "component",
+    "name": "Themed",
+    "normalized": "themed",
+    "path": "tsx/Button.tsx",
+    "lang": "tsx",
+    "signature": "export const Themed = React.memo(Button);",
+    "doc": ""
+  },
+  {
+    "kind": "func",
+    "name": "useButton",
+    "normalized": "use_button",
+    "path": "tsx/Button.tsx",
+    "lang": "tsx",
+    "signature": "export function useButton()",
+    "doc": ""
+  },
+  {
+    "kind": "component",
+    "name": "Page",
+    "normalized": "page",
+    "path": "tsx/Button.tsx",
+    "lang": "tsx",
+    "signature": "export default function Page()",
+    "doc": ""
+  }
+]

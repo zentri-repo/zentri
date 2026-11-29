@@ -1,0 +1,20 @@
+[
+  {
+    "kind": "route",
+    "name": "GET /settings",
+    "normalized": "get /settings",
+    "path": "next/app/(admin)/settings/route.ts",
+    "lang": "typescript",
+    "signature": "",
+    "doc": ""
+  },
+  {
+    "kind": "route",
+    "name": "POST /settings",
+    "normalized": "post /settings",
+    "path": "next/app/(admin)/settings/route.ts",
+    "lang": "typescript",
+    "signature": "",
+    "doc": ""
+  }
+]

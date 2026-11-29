@@ -1,0 +1,38 @@
+[
+  {
+    "kind": "func",
+    "name": "charge",
+    "normalized": "charge",
+    "path": "py/broken.py",
+    "lang": "python",
+    "signature": "def charge(amount",
+    "doc": ""
+  },
+  {
+    "kind": "type",
+    "name": "Card",
+    "normalized": "card",
+    "path": "py/broken.py",
+    "lang": "python",
+    "signature": "class Card(",
+    "doc": ""
+  },
+  {
+    "kind": "route",
+    "name": "POST /charges",
+    "normalized": "post /charges",
+    "path": "py/broken.py",
+    "lang": "python",
+    "signature": "@app.post(\"/charges\")",
+    "doc": ""
+  },
+  {
+    "kind": "func",
+    "name": "post_charge",
+    "normalized": "post_charge",
+    "path": "py/broken.py",
+    "lang": "python",
+    "signature": "def post_charge()",
+    "doc": ""
+  }
+]

@@ -1,0 +1,20 @@
+[
+  {
+    "kind": "migration",
+    "name": "20240101000000_init",
+    "normalized": "init",
+    "path": "prisma/migrations/20240101000000_init/migration.sql",
+    "lang": "sql",
+    "signature": "",
+    "doc": ""
+  },
+  {
+    "kind": "table",
+    "name": "User",
+    "normalized": "user",
+    "path": "prisma/migrations/20240101000000_init/migration.sql",
+    "lang": "sql",
+    "signature": "CREATE TABLE \"User\" ( \"id\" TEXT NOT NULL );",
+    "doc": ""
+  }
+]

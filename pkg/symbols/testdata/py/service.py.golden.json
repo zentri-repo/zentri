@@ -1,0 +1,137 @@
+[
+  {
+    "kind": "func",
+    "name": "create_invoice",
+    "normalized": "create_invoice",
+    "path": "py/service.py",
+    "lang": "python",
+    "signature": "def create_invoice(customer_id: str, amount: int) -\u003e dict",
+    "doc": "Create an invoice for a customer."
+  },
+  {
+    "kind": "func",
+    "name": "send_invoice",
+    "normalized": "send_invoice",
+    "path": "py/service.py",
+    "lang": "python",
+    "signature": "async def send_invoice(invoice_id)",
+    "doc": "Send an invoice."
+  },
+  {
+    "kind": "func",
+    "name": "_exported_private",
+    "normalized": "exported_private",
+    "path": "py/service.py",
+    "lang": "python",
+    "signature": "def _exported_private()",
+    "doc": ""
+  },
+  {
+    "kind": "type",
+    "name": "Invoice",
+    "normalized": "invoice",
+    "path": "py/service.py",
+    "lang": "python",
+    "signature": "class Invoice",
+    "doc": "A bill."
+  },
+  {
+    "kind": "func",
+    "name": "get_invoice",
+    "normalized": "get_invoice",
+    "path": "py/service.py",
+    "lang": "python",
+    "signature": "async def get_invoice(invoice_id: str)",
+    "doc": "Fetch one invoice."
+  },
+  {
+    "kind": "func",
+    "name": "post_invoice",
+    "normalized": "post_invoice",
+    "path": "py/service.py",
+    "lang": "python",
+    "signature": "def post_invoice()",
+    "doc": ""
+  },
+  {
+    "kind": "func",
+    "name": "refund",
+    "normalized": "refund",
+    "path": "py/service.py",
+    "lang": "python",
+    "signature": "def refund()",
+    "doc": "Refund a payment."
+  },
+  {
+    "kind": "func",
+    "name": "health",
+    "normalized": "health",
+    "path": "py/service.py",
+    "lang": "python",
+    "signature": "def health()",
+    "doc": ""
+  },
+  {
+    "kind": "func",
+    "name": "create_app",
+    "normalized": "create_app",
+    "path": "py/service.py",
+    "lang": "python",
+    "signature": "def create_app()",
+    "doc": ""
+  },
+  {
+    "kind": "route",
+    "name": "GET /invoices/{invoice_id}",
+    "normalized": "get /invoices/{}",
+    "path": "py/service.py",
+    "lang": "python",
+    "signature": "@app.get(\"/invoices/{invoice_id}\")",
+    "doc": "Fetch one invoice."
+  },
+  {
+    "kind": "route",
+    "name": "POST /invoices",
+    "normalized": "post /invoices",
+    "path": "py/service.py",
+    "lang": "python",
+    "signature": "@router.post(\"/invoices\")",
+    "doc": ""
+  },
+  {
+    "kind": "route",
+    "name": "POST /refunds",
+    "normalized": "post /refunds",
+    "path": "py/service.py",
+    "lang": "python",
+    "signature": "@flask_app.route(\"/refunds\", methods=[\"POST\", \"PUT\"])",
+    "doc": "Refund a payment."
+  },
+  {
+    "kind": "route",
+    "name": "PUT /refunds",
+    "normalized": "put /refunds",
+    "path": "py/service.py",
+    "lang": "python",
+    "signature": "@flask_app.route(\"/refunds\", methods=[\"POST\", \"PUT\"])",
+    "doc": "Refund a payment."
+  },
+  {
+    "kind": "route",
+    "name": "/health",
+    "normalized": "any /health",
+    "path": "py/service.py",
+    "lang": "python",
+    "signature": "@bp.route(\"/health\")",
+    "doc": ""
+  },
+  {
+    "kind": "route",
+    "name": "DELETE /inner/\u003cint:id\u003e",
+    "normalized": "delete /inner/{}",
+    "path": "py/service.py",
+    "lang": "python",
+    "signature": "@inner.route(\"/inner/\u003cint:id\u003e\", methods=(\"DELETE\",))",
+    "doc": ""
+  }
+]

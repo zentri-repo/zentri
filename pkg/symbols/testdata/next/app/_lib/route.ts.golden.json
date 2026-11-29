@@ -1,0 +1,11 @@
+[
+  {
+    "kind": "func",
+    "name": "GET",
+    "normalized": "get",
+    "path": "next/app/_lib/route.ts",
+    "lang": "typescript",
+    "signature": "export function GET()",
+    "doc": ""
+  }
+]

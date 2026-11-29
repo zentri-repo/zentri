@@ -14,8 +14,12 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+# -tags replaces the tags in GOFLAGS, so the grammar tags `make` exports as
+# GO_TAGS are added back: the tests build the parser zentri ships.
+tags=integration${GO_TAGS:+,$GO_TAGS}
+
 if [[ -n ${ZENTRI_TEST_DATABASE_URL:-} ]]; then
-  exec go test -race -tags=integration -count=1 ./...
+  exec go test -race -tags="$tags" -count=1 ./...
 fi
 
 image=pgvector/pgvector:pg16
@@ -45,4 +49,4 @@ done
 
 port=$(docker port "$name" 5432/tcp | head -n1 | sed 's/.*://')
 export ZENTRI_TEST_DATABASE_URL="postgres://zentri:${password}@127.0.0.1:${port}/zentri?sslmode=disable"
-go test -race -tags=integration -count=1 ./...
+go test -race -tags="$tags" -count=1 ./...

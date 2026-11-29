@@ -1,0 +1,38 @@
+[
+  {
+    "kind": "func",
+    "name": "Refund",
+    "normalized": "refund",
+    "path": "go/broken.go",
+    "lang": "go",
+    "signature": "func Refund(id string) error",
+    "doc": ""
+  },
+  {
+    "kind": "func",
+    "name": "Service.Void",
+    "normalized": "service_void",
+    "path": "go/broken.go",
+    "lang": "go",
+    "signature": "func (s *Service) Void(id string) error { return nil }",
+    "doc": ""
+  },
+  {
+    "kind": "type",
+    "name": "Credit",
+    "normalized": "credit",
+    "path": "go/broken.go",
+    "lang": "go",
+    "signature": "type Credit struct",
+    "doc": ""
+  },
+  {
+    "kind": "route",
+    "name": "DELETE /refunds/{id}",
+    "normalized": "delete /refunds/{}",
+    "path": "go/broken.go",
+    "lang": "go",
+    "signature": "func init() { http.HandleFunc(\"DELETE /refunds/{id}\", nil) }",
+    "doc": ""
+  }
+]

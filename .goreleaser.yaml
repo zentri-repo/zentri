@@ -16,6 +16,15 @@ builds:
     binary: zentri
     env: [CGO_ENABLED=0]
     flags: [-trimpath]
+    # GO_TAGS in the Makefile: the four tree-sitter grammars zentri parses,
+    # and none of the copyleft ones. scripts/check-cgo.sh checks they match.
+    tags:
+      - grammar_subset
+      - grammar_subset_javascript
+      - grammar_subset_typescript
+      - grammar_subset_tsx
+      - grammar_subset_python
+      - gotreesitter_no_copyleft
     ldflags: &ldflags
       - -s -w
       - -X zentri.dev/zentri/pkg/version.Version={{ .Version }}

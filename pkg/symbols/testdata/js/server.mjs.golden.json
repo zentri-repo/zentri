@@ -1,0 +1,38 @@
+[
+  {
+    "kind": "func",
+    "name": "start",
+    "normalized": "start",
+    "path": "js/server.mjs",
+    "lang": "javascript",
+    "signature": "export function start(port)",
+    "doc": "Starts the server."
+  },
+  {
+    "kind": "type",
+    "name": "Server",
+    "normalized": "server",
+    "path": "js/server.mjs",
+    "lang": "javascript",
+    "signature": "export class Server",
+    "doc": ""
+  },
+  {
+    "kind": "route",
+    "name": "GET /status",
+    "normalized": "get /status",
+    "path": "js/server.mjs",
+    "lang": "javascript",
+    "signature": "app.get(\"/status\", (req, res) =\u003e res.send(\"ok\"))",
+    "doc": ""
+  },
+  {
+    "kind": "route",
+    "name": "DELETE /sessions/:id",
+    "normalized": "delete /sessions/{}",
+    "path": "js/server.mjs",
+    "lang": "javascript",
+    "signature": "app.delete(\"/sessions/:id\", function (req, res) {})",
+    "doc": ""
+  }
+]

@@ -3,8 +3,17 @@
 version: "2"
 
 run:
+  # These tags replace the ones GOFLAGS sets, so the grammar tags from
+  # GO_TAGS in the Makefile are repeated here: lint reads the code zentri ships.
+  # scripts/check-cgo.sh fails when they stop matching.
   build-tags:
     - integration
+    - grammar_subset
+    - grammar_subset_javascript
+    - grammar_subset_typescript
+    - grammar_subset_tsx
+    - grammar_subset_python
+    - gotreesitter_no_copyleft
 
 linters:
   default: none

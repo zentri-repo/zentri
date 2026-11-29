@@ -1,0 +1,20 @@
+[
+  {
+    "kind": "func",
+    "name": "Refund",
+    "normalized": "refund",
+    "path": "changed/billing.go",
+    "lang": "go",
+    "signature": "func Refund(id, reason string) error",
+    "doc": "Refund returns money, now with a reason."
+  },
+  {
+    "kind": "func",
+    "name": "Void",
+    "normalized": "void",
+    "path": "changed/billing.go",
+    "lang": "go",
+    "signature": "func Void(id string) error",
+    "doc": "Void cancels an invoice."
+  }
+]

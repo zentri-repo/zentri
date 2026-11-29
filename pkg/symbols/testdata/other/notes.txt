@@ -1,0 +1,2 @@
+CREATE TABLE not_sql_file (id int);
+func NotGo() {}

@@ -1,0 +1,20 @@
+[
+  {
+    "kind": "route",
+    "name": "/api/users",
+    "normalized": "any /api/users",
+    "path": "next/pages/api/users/index.ts",
+    "lang": "typescript",
+    "signature": "export default async function handler(req: NextApiRequest, res: NextApiResponse)",
+    "doc": "Lists users."
+  },
+  {
+    "kind": "type",
+    "name": "UserList",
+    "normalized": "user_list",
+    "path": "next/pages/api/users/index.ts",
+    "lang": "typescript",
+    "signature": "export type UserList = string[];",
+    "doc": ""
+  }
+]

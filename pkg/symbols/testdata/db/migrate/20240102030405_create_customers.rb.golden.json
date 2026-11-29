@@ -1,0 +1,11 @@
+[
+  {
+    "kind": "migration",
+    "name": "20240102030405_create_customers",
+    "normalized": "create_customers",
+    "path": "db/migrate/20240102030405_create_customers.rb",
+    "lang": "other",
+    "signature": "",
+    "doc": ""
+  }
+]

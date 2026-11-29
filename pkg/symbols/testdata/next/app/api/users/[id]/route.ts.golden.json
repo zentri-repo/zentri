@@ -1,0 +1,47 @@
+[
+  {
+    "kind": "route",
+    "name": "GET /api/users/[id]",
+    "normalized": "get /api/users/{}",
+    "path": "next/app/api/users/[id]/route.ts",
+    "lang": "typescript",
+    "signature": "export async function GET(req: Request, { params }: { params: { id: string } })",
+    "doc": "Returns one user."
+  },
+  {
+    "kind": "route",
+    "name": "PATCH /api/users/[id]",
+    "normalized": "patch /api/users/{}",
+    "path": "next/app/api/users/[id]/route.ts",
+    "lang": "typescript",
+    "signature": "export const PATCH = async (req: Request) =\u003e",
+    "doc": ""
+  },
+  {
+    "kind": "route",
+    "name": "DELETE /api/users/[id]",
+    "normalized": "delete /api/users/{}",
+    "path": "next/app/api/users/[id]/route.ts",
+    "lang": "typescript",
+    "signature": "async function remove(req: Request)",
+    "doc": ""
+  },
+  {
+    "kind": "func",
+    "name": "toUser",
+    "normalized": "to_user",
+    "path": "next/app/api/users/[id]/route.ts",
+    "lang": "typescript",
+    "signature": "export function toUser(row: unknown): User",
+    "doc": ""
+  },
+  {
+    "kind": "type",
+    "name": "User",
+    "normalized": "user",
+    "path": "next/app/api/users/[id]/route.ts",
+    "lang": "typescript",
+    "signature": "export interface User",
+    "doc": ""
+  }
+]

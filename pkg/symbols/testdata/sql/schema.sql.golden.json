@@ -1,0 +1,38 @@
+[
+  {
+    "kind": "table",
+    "name": "invoices",
+    "normalized": "invoices",
+    "path": "sql/schema.sql",
+    "lang": "sql",
+    "signature": "CREATE TABLE invoices ( id uuid PRIMARY KEY, customer_id uuid NOT NULL );",
+    "doc": ""
+  },
+  {
+    "kind": "table",
+    "name": "billing.Payments",
+    "normalized": "billing_payments",
+    "path": "sql/schema.sql",
+    "lang": "sql",
+    "signature": "create table if not exists \"billing\".\"Payments\" (id uuid);",
+    "doc": ""
+  },
+  {
+    "kind": "table",
+    "name": "audit_log",
+    "normalized": "audit_log",
+    "path": "sql/schema.sql",
+    "lang": "sql",
+    "signature": "CREATE UNLOGGED TABLE `audit_log` (id bigint);",
+    "doc": ""
+  },
+  {
+    "kind": "table",
+    "name": "dbo.Customers",
+    "normalized": "dbo_customers",
+    "path": "sql/schema.sql",
+    "lang": "sql",
+    "signature": "ALTER TABLE IF EXISTS [dbo].[Customers] ADD email text;",
+    "doc": ""
+  }
+]

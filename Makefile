@@ -11,6 +11,15 @@ VERSION_PKG := zentri.dev/zentri/pkg/version
 LDFLAGS := -s -w -X $(VERSION_PKG).Version=$(VERSION) -X $(VERSION_PKG).Commit=$(COMMIT) -X $(VERSION_PKG).Date=$(DATE)
 GOBUILD := CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)"
 
+# GO_TAGS limit gotreesitter's hundreds of tree-sitter grammars to the four
+# zentri parses, and leave out its copyleft ones. Every go command here reads
+# them from GOFLAGS. A go command given its own -tags drops them, so
+# scripts/test-integration.sh adds them to its own, .golangci.yml and
+# .goreleaser.yaml list them too, and scripts/check-cgo.sh fails when either
+# list stops matching.
+export GO_TAGS := grammar_subset,grammar_subset_javascript,grammar_subset_typescript,grammar_subset_tsx,grammar_subset_python,gotreesitter_no_copyleft
+export GOFLAGS += -tags=$(GO_TAGS)
+
 SHELL_SCRIPTS := $(wildcard scripts/*.sh deploy/install/*.sh deploy/postgres/init/*.sh) integrations/terminal/zt-paste integrations/terminal/test.sh
 COMPOSE := docker compose -f deploy/docker-compose.yml
 
@@ -20,10 +29,11 @@ COMPOSE := docker compose -f deploy/docker-compose.yml
 help: ## List targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-build: ## Build bin/zentri, bin/zentri-server and the bin/zt symlink
+build: ## Build bin/zentri, bin/zentri-server and the bin/zt symlink, and check they need no cgo
 	$(GOBUILD) -o bin/zentri ./cli/cmd/zentri
 	$(GOBUILD) -o bin/zentri-server ./server/cmd/zentri-server
 	ln -sf zentri bin/zt
+	scripts/check-cgo.sh
 
 test: ## Run unit tests with the race detector, and the terminal kit's smoke test
 	go test -race ./...

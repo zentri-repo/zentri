@@ -1,0 +1,146 @@
+[
+  {
+    "kind": "func",
+    "name": "parseInvoice",
+    "normalized": "parse_invoice",
+    "path": "ts/kinds.ts",
+    "lang": "typescript",
+    "signature": "export function parseInvoice(raw: string): Invoice",
+    "doc": "Parses an invoice from JSON."
+  },
+  {
+    "kind": "func",
+    "name": "sendInvoice",
+    "normalized": "send_invoice",
+    "path": "ts/kinds.ts",
+    "lang": "typescript",
+    "signature": "export async function sendInvoice(id: string): Promise\u003cvoid\u003e",
+    "doc": "Sends an invoice by email."
+  },
+  {
+    "kind": "func",
+    "name": "totalOf",
+    "normalized": "total_of",
+    "path": "ts/kinds.ts",
+    "lang": "typescript",
+    "signature": "export const totalOf = (inv: Invoice): number =\u003e",
+    "doc": ""
+  },
+  {
+    "kind": "func",
+    "name": "formatMoney",
+    "normalized": "format_money",
+    "path": "ts/kinds.ts",
+    "lang": "typescript",
+    "signature": "export const formatMoney = function (cents: number)",
+    "doc": ""
+  },
+  {
+    "kind": "func",
+    "name": "overloaded",
+    "normalized": "overloaded",
+    "path": "ts/kinds.ts",
+    "lang": "typescript",
+    "signature": "export function overloaded(a: string): string;",
+    "doc": ""
+  },
+  {
+    "kind": "type",
+    "name": "Invoice",
+    "normalized": "invoice",
+    "path": "ts/kinds.ts",
+    "lang": "typescript",
+    "signature": "export interface Invoice",
+    "doc": "An invoice."
+  },
+  {
+    "kind": "type",
+    "name": "Line",
+    "normalized": "line",
+    "path": "ts/kinds.ts",
+    "lang": "typescript",
+    "signature": "export type Line = { amount: number };",
+    "doc": ""
+  },
+  {
+    "kind": "type",
+    "name": "Status",
+    "normalized": "status",
+    "path": "ts/kinds.ts",
+    "lang": "typescript",
+    "signature": "export enum Status",
+    "doc": ""
+  },
+  {
+    "kind": "type",
+    "name": "InvoiceService",
+    "normalized": "invoice_service",
+    "path": "ts/kinds.ts",
+    "lang": "typescript",
+    "signature": "export class InvoiceService",
+    "doc": ""
+  },
+  {
+    "kind": "type",
+    "name": "Repo",
+    "normalized": "repo",
+    "path": "ts/kinds.ts",
+    "lang": "typescript",
+    "signature": "export abstract class Repo\u003cT\u003e",
+    "doc": ""
+  },
+  {
+    "kind": "func",
+    "name": "external",
+    "normalized": "external",
+    "path": "ts/kinds.ts",
+    "lang": "typescript",
+    "signature": "export declare function external(x: number): void;",
+    "doc": ""
+  },
+  {
+    "kind": "func",
+    "name": "cancelInvoice",
+    "normalized": "cancel_invoice",
+    "path": "ts/kinds.ts",
+    "lang": "typescript",
+    "signature": "function voidInvoice(id: string)",
+    "doc": ""
+  },
+  {
+    "kind": "func",
+    "name": "voidInvoice",
+    "normalized": "void_invoice",
+    "path": "ts/kinds.ts",
+    "lang": "typescript",
+    "signature": "function voidInvoice(id: string)",
+    "doc": ""
+  },
+  {
+    "kind": "route",
+    "name": "GET /invoices/:id",
+    "normalized": "get /invoices/{}",
+    "path": "ts/kinds.ts",
+    "lang": "typescript",
+    "signature": "app.get(\"/invoices/:id\", (req, res) =\u003e res.json({}))",
+    "doc": ""
+  },
+  {
+    "kind": "route",
+    "name": "POST /invoices",
+    "normalized": "post /invoices",
+    "path": "ts/kinds.ts",
+    "lang": "typescript",
+    "signature": "router.post('/invoices', auth, createInvoice)",
+    "doc": ""
+  },
+  {
+    "kind": "route",
+    "name": "/health",
+    "normalized": "any /health",
+    "path": "ts/kinds.ts",
+    "lang": "typescript",
+    "signature": "app.all(`/health`, health)",
+    "doc": ""
+  }
+]
