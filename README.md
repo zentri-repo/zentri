@@ -55,6 +55,8 @@ Log in as ana. `zt` reads the invite from stdin, so it stays out of shell histor
 zt login --server $API --project demo --invite - < ~/ana.invite
 ```
 
+Run `zt doctor` after `zt login`. It checks the config, token file modes, the coordinator and its version, git, tmux, the agent CLIs, docker, and openshell, and prints `ok`, `warn`, or `fail` with a hint for each. It exits 1 on a failure, prints no token, and takes `--json` for scripts.
+
 From a clone of any git repository, start a task. `zt` registers it, makes a worktree on a new branch, and runs the agent in a detached tmux session:
 
 ```console
@@ -102,7 +104,7 @@ Choices:
 error: a decision is needed; rerun with --resolution set to one of merge, queue, run_anyway, fork
 ```
 
-`zt ls` lists the project's intents and `zt status` shows your local sessions and notices, both with `--json`. `zt attach` opens the agent's tmux session. `zt done` ends the session, stops the agent, deletes the session token, and keeps the branch for you to push. Automated push and pull request land in M4. A third start of ENG-101 after that is `already_done`.
+`zt ls` lists the project's intents and `zt status` shows your local sessions and notices, both with `--json`. `zt attach` opens the agent's tmux session. `zt done` ends the session, stops the agent, deletes the session token, and keeps the branch for you to push. Zentri does not push or open a pull request, so you do both, and the merge check runs on the pull request. A third start of ENG-101 after that is `already_done`.
 
 Matching runs offline by default, with the heuristic extractor and the `hash` embedder. That catches the same ticket and near-identical wording, but no paraphrase. On the 349 labeled training pairs in [`examples/intents/`](examples/intents/) it matched 0 of 73 paraphrases, and a semantic embedder alone did no better.
 
@@ -121,6 +123,8 @@ ana's agent hears about it at the end of its next tool result. When the coordina
 Before its first edit the agent submits a plan with `zentri_submit_plan`: a summary, its steps, and the files and public symbols it expects to touch. The coordinator tells both sessions when a plan overlaps another session's claims, plan, or symbols, and when two sessions add the same public symbol, or one whose name is close (`overlap_symbol`, `symbol_near_duplicate`). `zentri_get_session_diff` shows the other session's changes. When the work a queued intent waits for ends, its owner is told, and `zt start --queued <intent>` starts it. `zt upload FILE` copies a file into the worktree for the agent to read, and [`integrations/terminal/`](integrations/terminal/) binds a key that pastes a clipboard image that way.
 
 [`adapters/`](adapters/) documents each kit, and [ADR-0007](docs/adr/0007-mcp-and-agent-adapters.md) the design. Any other agent gets only the git hooks.
+
+The hooks only warn at commit time, and `--no-verify` skips them. The gate is the merge check on the pull request. The coordinator compares the pull request's changed files with its own claims and fails a session branch that changed a file it never claimed, a file another session holds, or work that duplicates an active intent. A branch a person pushed is checked for held files only. It runs as a GitHub Action with the job's `GITHUB_TOKEN`, or as a GitHub App. Branch protection must require it. [`integrations/github-check/`](integrations/github-check/README.md) has the setup, and [`docs/architecture/merge-check.md`](docs/architecture/merge-check.md) the flow.
 
 Claims also work over HTTP. A session claims a file with its token, and a second session asking for the same file is told who holds it:
 
@@ -143,9 +147,10 @@ Tests:
 make test                  # unit tests
 make test-integration      # against ZENTRI_TEST_DATABASE_URL, or a throwaway Postgres container
 make lint e2e              # e2e needs a local Docker engine
+make demo                  # the M4 collision scenario alone
 ```
 
-`make e2e` runs one script per milestone. `scripts/e2e-m3.sh` starts two sessions and plays both agents through the real `zentri mcp` shim, kit hooks, and `/mcp`: a refused edit, a shell write caught afterwards, overlapping plans, the same and similar symbols committed in each session, a diff read, an upload, a queued intent that unblocks and starts, and an outage. When `claude` is installed it also runs `claude plugin validate --strict` on the kit.
+`make e2e` runs one script per milestone. `scripts/e2e-m3.sh` starts two sessions and plays both agents through the real `zentri mcp` shim, kit hooks, and `/mcp`: a refused edit, a shell write caught afterwards, overlapping plans, the same and similar symbols committed in each session, a diff read, an upload, a queued intent that unblocks and starts, and an outage. When `claude` is installed it also runs `claude plugin validate --strict` on the kit. `scripts/e2e-m4.sh`, which `make demo` runs alone, plays two engineers who start overlapping work. One agent is refused a file and writes it through the shell anyway, and the merge check, run through the Action's script against a fake GitHub API, fails that branch until the other session ends. It uses the `local-dev` launcher and a stub agent, and needs Docker, `git`, `curl`, `jq`, `openssl`, and `python3`.
 
 `ZENTRI_TEST_DATABASE_URL` must name a role that can create databases and roles. Each test creates its own database and drops it afterwards.
 
