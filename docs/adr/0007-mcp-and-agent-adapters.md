@@ -1,6 +1,6 @@
 # 0007. MCP server and agent adapters
 
-- Status: Proposed
+- Status: Accepted in part. Slice 1 built sections 1 to 3, 5, 6, 8, and 9, and parts of 4 and 7, as amended in [Slice 1 as built](#slice-1-as-built). Sections 10 to 13 and the rest of 4, 7, and 9 are still Proposed.
 - Date: 2026-11-28
 - Deciders: owner
 
@@ -19,6 +19,8 @@ M3 connects agents to the coordinator. An agent must hold a claim before it edit
 - The official tree-sitter Go bindings need cgo. The only pure-Go tree-sitter that is maintained is `gotreesitter`, which is pre-1.0.
 
 ## Decision
+
+Slice 1 changed parts of this decision. [Slice 1 as built](#slice-1-as-built) lists each change, and it describes the code where the two differ.
 
 ### 1. One MCP endpoint, as a thin adapter
 
@@ -88,7 +90,7 @@ M3 connects agents to the coordinator. An agent must hold a claim before it edit
 2. The handler always prints a decision and exits 0 before its own 10 s deadline. The kit sets the hook timeout to 30 s. This matters for Codex, which lets the edit through when a hook errors or times out. What remains open is a missing or crashing binary.
 3. The post-shell hook and the pre-commit hook fail open. They report after the fact, and the next run reports the full state.
 4. **This ADR also amends ADR-0005's sweeper.** Staleness counts from the later of the last heartbeat and the coordinator's start time. Today, after an outage of more than 10 minutes, the restart would abandon every session and revoke every token.
-5. M3 adds no local claim cache and no per-project switch to fail open.
+5. M3 adds no local claim cache. Slice 1 adds a per-project switch to fail open, `edits_fail_open`, as an owner default (see [Slice 1 as built](#slice-1-as-built)).
 
 ### 7. Notices without flooding
 
@@ -120,7 +122,7 @@ M3 connects agents to the coordinator. An agent must hold a claim before it edit
 
 1. The launcher sets `GIT_CONFIG_COUNT=1`, `GIT_CONFIG_KEY_0=core.hooksPath`, and `GIT_CONFIG_VALUE_0=<worktree>/.zentri/git-hooks` in the agent's environment. This was measured with git 2.50.1. In a linked worktree, it overrides a `core.hooksPath` set in the repo config. Repo config and `.git/hooks` stay untouched. All worktrees of a repo share `.git/hooks`, so a hook there would also run in the user's own checkout.
 2. The Zentri hook first runs the hook the repo would have run. The override hides the repo's own `core.hooksPath`, so the launcher reads it before launch and records it in `.zentri/session.json`, with the session's base commit. When it is unset, the hook runs `$(git rev-parse --git-common-dir)/hooks/pre-commit`. Husky and similar setups keep working.
-3. Then it claims every staged path. It fails the commit only when another session holds one of them. It posts a snapshot to `POST /v1/sessions/{id}/snapshots` with the `--numstat` and the patch against the base commit, plus the symbols from section 10. The body stays within the REST limit of 1 MiB. Symbols go first, and the patch gets what remains, up to 512 KiB, marked truncated when cut. The snapshot is cumulative, so after a failed post the next one resends everything.
+3. Then it claims every staged path. It fails the commit only when another session holds one of them. It posts a snapshot to `POST /v1/sessions/{id}/snapshots` with the `--numstat` and the patch against the base commit, plus the symbols from section 10. The body stays within the REST limit of 1 MiB. Symbols go first, and the patch gets what remains, up to 512 KiB, marked truncated when cut. The snapshot is cumulative, so after a failed post the next one resends everything. Slice 1 warns instead of failing and posts no snapshot (see [Slice 1 as built](#slice-1-as-built)).
 4. It has a 5 s deadline and then fails open. `--no-verify` skips it. The GitHub check in M4 is the real gate.
 
 ### 10. Symbol index and overlap
@@ -167,21 +169,83 @@ When the intent a queued intent waits on ends, the coordinator writes `intent_un
 
 ### Versions targeted
 
-Checked on 2026-11-28 unless a row says otherwise.
+Checked on 2026-11-28 unless a row says otherwise. Slice 1 re-checked each agent row.
 
 | Component | Version or shape | Source |
 | --- | --- | --- |
 | MCP specification | 2026-07-28 is current. The previous revision is 2025-11-25. It removes sessions and initialize. It adds `server/discover` and the `_meta` protocol version. Streamable HTTP is one POST endpoint with `MCP-Protocol-Version`, `Mcp-Method`, and `Mcp-Name` headers. An invalid `Origin` gets 403. | [changelog](https://modelcontextprotocol.io/specification/2026-07-28/changelog), [Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http), [tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) |
 | MCP authorization | Optional. When supported over HTTP, OAuth with RFC 9728 metadata. A stdio server takes credentials from the environment. | [authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) |
-| `github.com/modelcontextprotocol/go-sdk` | v1.8.0 (2026-09-14), stable with a semver promise. v1.9.0-pre.1 exists and is not targeted. 2026-07-28 over HTTP needs `Stateless: true`. Provides `auth.RequireBearerToken`. Needs `go 1.26.0`, and its dependencies are pure Go. | [releases](https://github.com/modelcontextprotocol/go-sdk/releases), [package docs](https://pkg.go.dev/github.com/modelcontextprotocol/go-sdk/mcp) |
-| Claude Code | 2.1.332 (2026-11-25). `onFailure` needs 2.1.295. Exit 2 blocks. Other failures let the call through. `additionalContext` is capped at 10,000 characters. A plugin's MCP tools are named `mcp__plugin_<plugin>_<server>__<tool>`. | [hooks](https://code.claude.com/docs/en/hooks), [MCP](https://code.claude.com/docs/en/mcp), [plugins reference](https://code.claude.com/docs/en/plugins-reference), [permissions](https://code.claude.com/docs/en/permissions), [settings](https://code.claude.com/docs/en/settings), [skills](https://code.claude.com/docs/en/skills), `claude --help` |
-| Codex CLI | 0.172.0 (2026-11-24). Streamable HTTP and stdio servers, with `env_vars` and `default_tools_approval_mode`. Hooks are stable and let the call through on failure. `apply_patch` hooks also match `Edit` and `Write`. `SessionStart`, `UserPromptSubmit`, `PreToolUse`, and `PostToolUse` accept `additionalContext`. Hook trust is recorded per definition hash. Profiles overlay `$CODEX_HOME/<name>.config.toml`, and `--config` overrides any key. `approval_policy = "untrusted"` is retired. | [MCP](https://learn.chatgpt.com/docs/extend/mcp), [config reference](https://learn.chatgpt.com/docs/config-file/config-reference), [hooks](https://learn.chatgpt.com/docs/hooks), [sandboxing](https://learn.chatgpt.com/docs/sandboxing), [AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md), [releases](https://github.com/openai/codex/releases) |
-| OpenCode | v2.4.2 (2026-11-26). The repo moved to `anomalyco/opencode`. MCP servers sit under `mcp.servers`, and Code Mode is the default. In a V2 plugin, `execute.before` rejects the call when it throws. The V1 line (v1.19.6) is not targeted. | [docs](https://opencode.ai/docs/), [source](https://github.com/anomalyco/opencode) at `packages/core/src/plugin/hooks.ts`, `tool.ts`, `mcp/`, `config.ts` |
+| `github.com/modelcontextprotocol/go-sdk` | v1.8.0 (2026-09-14), stable with a semver promise. v1.9.0-pre.1 exists and is not targeted. 2026-07-28 over HTTP needs `Stateless: true`. Provides `auth.RequireBearerToken`. Needs `go 1.26.0`, and its dependencies are pure Go. Slice 1 found that v1.8.0 panics when a call's `arguments` are `null` and the input schema sets a `default`, so no Zentri schema sets one. | [releases](https://github.com/modelcontextprotocol/go-sdk/releases), [package docs](https://pkg.go.dev/github.com/modelcontextprotocol/go-sdk/mcp) |
+| Claude Code | 2.1.332 (2026-11-25). `onFailure` needs 2.1.295. Exit 2 blocks. Other failures let the call through. `additionalContext` is capped at 10,000 characters. A plugin's MCP tools are named `mcp__plugin_<plugin>_<server>__<tool>`. Re-checked for slice 1 on 2026-11-28. `claude plugin validate --strict` accepts the kit the launcher writes. | [hooks](https://code.claude.com/docs/en/hooks), [MCP](https://code.claude.com/docs/en/mcp), [plugins reference](https://code.claude.com/docs/en/plugins-reference), [permissions](https://code.claude.com/docs/en/permissions), [settings](https://code.claude.com/docs/en/settings), [skills](https://code.claude.com/docs/en/skills), `claude --help` |
+| Codex CLI | 0.172.0 (2026-11-24). Streamable HTTP and stdio servers, with `env_vars` and `default_tools_approval_mode`. Hooks are stable and let the call through on failure. `apply_patch` hooks also match `Edit` and `Write`. `SessionStart`, `UserPromptSubmit`, `PreToolUse`, and `PostToolUse` accept `additionalContext`. Hook trust is recorded per definition hash. Profiles overlay `$CODEX_HOME/<name>.config.toml`, and `--config` overrides any key. `approval_policy = "untrusted"` is retired. Re-checked for slice 1 from source at `rust-v0.172.0`, commit `3d86e43b`. That hooks load from a profile file is still not verified, because no Codex binary ran. | [MCP](https://learn.chatgpt.com/docs/extend/mcp), [config reference](https://learn.chatgpt.com/docs/config-file/config-reference), [hooks](https://learn.chatgpt.com/docs/hooks), [sandboxing](https://learn.chatgpt.com/docs/sandboxing), [AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md), [releases](https://github.com/openai/codex/releases) |
+| OpenCode | v2.4.2 (2026-11-26). The repo moved to `anomalyco/opencode`. MCP servers sit under `mcp.servers`, and Code Mode is the default. In a V2 plugin, `execute.before` rejects the call when it throws. The V1 line (v1.19.6) is not targeted. Re-checked for slice 1 from source at `v2.4.2`, commit `fc31a485`, published on npm as `@opencode/cli` and `@opencode/plugin`. A plugin is a directory. The docs describe `OPENCODE_CONFIG_CONTENT` only for V1, and the V2 source still reads it. Tools are named `<server>_<tool>`. `--standalone` goes with `--prompt`. | [docs](https://opencode.ai/docs/), [source](https://github.com/anomalyco/opencode) at `packages/core/src/plugin/hooks.ts`, `tool.ts`, `mcp/`, `config.ts` |
 | `github.com/odvcencio/gotreesitter` | v0.58.0 (2026-11-20). Pure Go. Ships Go, JS, TS, TSX, and Python grammars. Build tags select a subset. By its own benchmarks, a full parse takes about 3 times as long as C. MIT. | [repo](https://github.com/odvcencio/gotreesitter), `docs/build-tags.md`, `docs/benchmarks.md` |
 | `github.com/tree-sitter/go-tree-sitter` | v0.24.0 (2024-10-14). Needs cgo, and so do the grammar bindings. Rejected. | [tags](https://github.com/tree-sitter/go-tree-sitter/tags) |
 | GoReleaser with cgo | Cross builds with cgo "won't work out of the box". | [cookbook](https://goreleaser.com/cookbooks/cgo-and-crosscompiling/) |
 | git | 2.50.1. A `core.hooksPath` from `GIT_CONFIG_COUNT` overrides the repo config in a linked worktree. | Local test, 2026-11-28 |
 | `pg_trgm` | A contrib extension. It is assumed to be in `pgvector/pgvector:pg16`. | Not checked. The first migration's integration test proves it. |
+
+## Slice 1 as built
+
+Slice 1 shipped on 2026-11-28. Where this section and the Decision differ, this section describes the code.
+
+### What slice 1 built
+
+- `POST /mcp` (section 1) serves seven tools. They are `zentri_claim_file`, `zentri_release_file`, `zentri_heartbeat`, `zentri_check_inbox`, `zentri_list_active_sessions`, `zentri_post_note`, and `zentri_context`. Each one goes through the same `authorize()` actions and service functions as its REST route.
+- REST gains `POST /v1/sessions/{id}/notes`, `PATCH /v1/projects/{id}` for `edits_fail_open`, `already_edited` on claim requests, and a `digest` on claim, heartbeat, and note responses. Migration `00004_mcp_notices.sql` adds the notice columns from 7.1, the kinds `unclaimed_edit` and `note`, session `activity`, and the project switch.
+- The digest (section 7) rides on every MCP result and every claim, heartbeat, and note response. `zentri_check_inbox` acks it.
+- `zentri mcp` is the stdio shim (section 2). It reads the token from `ZENTRI_SESSION_TOKEN_FILE`.
+- `zentri hook <agent> <event>` (sections 5 and 6) serves Claude Code, Codex, and OpenCode for `pre-edit`, `post-shell`, `session-start`, and `prompt`. `zentri hook git pre-commit` serves git.
+- The kits under `adapters/` (section 8) are embedded in the binary. The launcher writes them into `<worktree>/.zentri/`, and the Codex profile into `$CODEX_HOME/zentri.config.toml`.
+- The launcher writes all 21 client git hooks (section 9). Each runs the repo's own hook first. Only `pre-commit` adds a Zentri step.
+- Both ADR-0005 amendments (5.7 and 6.4) are in place.
+- A secret scanner redacts credentials from notes before they are stored (THREAT_MODEL T18).
+- `scripts/e2e-m3.sh` runs two sessions through the real shim, the hooks from the written Claude Code kit, and `/mcp`. ben's pre-edit on a file ana holds is denied and names ana. When `claude` is installed, `claude plugin validate --strict` checks the written kit. No test runs an agent with a model, because tests never use the owner's agent credentials.
+
+### Owner defaults applied
+
+1. Edits fail closed when the coordinator is unreachable. A per-project `edits_fail_open` switch lets them through. This replaces 6.5.
+2. The bearer is the static session token. There is no OAuth.
+3. OpenCode is supported on V2 only.
+4. Plans do not claim files.
+5. The M5 tools are left out, with no stubs.
+
+### Deviations
+
+| Section | The ADR says | Slice 1 does | Why |
+| --- | --- | --- | --- |
+| 1.2 | `auth.RequireBearerToken` guards the handler. | The REST `authenticate`, rate limiter, and error writer guard it. | The SDK helper writes plain text, sends no realm and no 429, reads `time.Now` directly, and hides its context key. One auth path serves both REST and MCP. |
+| 1.2 | Any token that is not a session token gets 401. | A missing or bad token gets 401 with `WWW-Authenticate`. A valid token that is not a session token gets 403. | The caller is known but not allowed, which is 403 everywhere else in the API. |
+| 1.4 | Each tool names one `auth.Action`. | A tool may name several, as the table in section 4 already shows. `zentri_context` also needs `intents.read`. | It returns the intent summary. |
+| 4 | `zentri_check_inbox` takes `limit`. | `limit` has no schema default. The handler defaults it to 20. | go-sdk v1.8.0 panics on `null` arguments when the schema sets a default. A test covers it. |
+| 4 | `zentri_context` returns the session's plan. | It returns no plan. | Plans are slice 2. |
+| 4 | A note goes to the sessions whose claims, plan files, or snapshot paths cover `paths`. | It goes to the sessions whose claims cover them. | Plans and snapshots are slice 2. |
+| 4 | `zentri_list_active_sessions` lists the active sessions. | It leaves out the caller. | `zentri_context` already describes the caller. |
+| 5.5 | The Codex pre-edit matcher is `^apply_patch$`. | It is `^(apply_patch\|Bash)$`. | A `Bash` call that carries a patch is claimed before it runs. Any other `Bash` call passes, and post-shell checks it. |
+| 6.5 | There is no per-project switch. | `edits_fail_open` is set by a lead or above and copied into `.zentri/session.json` at launch. | Owner default. |
+| 7.2 | M3 adds six kinds. | Slice 1 adds `unclaimed_edit` and `note`. | The others need plans, symbols, or queued intents. |
+| 7.3 | The digest is up to 3 lines and a "more" line. | It starts with a `Zentri notices:` header line, and it also rides on error results. | The header tells the model the lines are notices, not tool output. A denied agent needs the digest most. |
+| 7.6 | `zentri_check_inbox` returns up to 20 notices. | It returns them oldest first and sets `more` when it caps them. | An agent can drain a backlog in order. |
+| 8.2 | Claude Code settings allow `mcp__plugin_zentri_zentri`. | They allow `mcp__plugin_zentri_zentri__*`. | The wildcard names every tool of the server. |
+| 8.2 | The launcher refuses Claude Code before 2.1.295. | It checks `claude --version` at launch, after the intent is registered. A refused session is marked failed and its token file removed. | Starts that never launch an agent do not run `claude`. |
+| 8.2 | The OpenCode plugin is `.zentri/opencode/zentri.ts`. | It is the directory `.zentri/opencode/plugin/`, with `index.ts`. OpenCode runs as `opencode --standalone --prompt "<prompt>"`. | OpenCode V2 loads a plugin from a directory. |
+| 8.5 | The skill covers plans, notices, and denials. | It covers notices and denials. | Plans are slice 2. |
+| 9.3 | A held staged path fails the commit, and the hook posts a snapshot. | A held staged path prints a warning, and the commit goes ahead. No snapshot is posted. | Owner brief. Snapshots are slice 2, and the M4 check is the gate. |
+
+### Deferred to slice 2
+
+- `zentri_submit_plan` and `zentri_get_session_diff`, with the actions `plans.submit`, `snapshots.create`, and `session_diff.read`.
+- Plans (section 11) and snapshots, including the pre-commit snapshot upload (9.3).
+- The symbol index, `pg_trgm`, and overlap (section 10), with the kinds `overlap_plan`, `overlap_symbol`, `symbol_near_duplicate`, and `intent_unblocked`.
+- The secret scan for plans and diffs (T18).
+
+Queued intents (section 12) and `zt upload` with the terminal kit (section 13) are in neither slice yet.
+
+### Not yet verified
+
+- Codex was not run. That hooks load from a profile, that hook trust is asked once per machine, and that `writable_roots` lets commits through all remain inferred.
+- OpenCode was not run. A Node driver tests the plugin. Whether OpenCode's Node build resolves `@opencode/plugin` without `node_modules` is unchecked.
+- The `tools/list` size (Consequences) is not measured.
 
 ## Consequences
 

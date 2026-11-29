@@ -98,9 +98,9 @@ Follow-up:
 
 ## M3: MCP and agent adapters
 
-- [ ] MCP server (Streamable HTTP plus stdio shim) with every tool, and notices piggybacked on each response
-- [ ] Claude Code, Codex, and OpenCode kits, verified against each tool's current docs
-- [ ] Git pre-commit hook
+- [~] MCP server (Streamable HTTP plus stdio shim) with every tool, and notices piggybacked on each response. Slice 1 ships `POST /mcp`, the `zentri mcp` shim, seven tools, and the digest on every result. `zentri_submit_plan` and `zentri_get_session_diff` need plans and snapshots, which come in slice 2 ([ADR-0007](../adr/0007-mcp-and-agent-adapters.md#slice-1-as-built)).
+- [~] Claude Code, Codex, and OpenCode kits, verified against each tool's current docs. All three kits are built and re-checked against the docs and source. The Claude Code kit passes `claude plugin validate --strict` and `scripts/e2e-m3.sh`. Codex and OpenCode were not installed, so neither kit has run in its agent.
+- [x] Git pre-commit hook. It runs the repo's own hook first, claims the staged paths, warns about held ones, and fails open after 5 s. The snapshot upload comes with `zentri_get_session_diff` in slice 2.
 - [ ] Live overlap detection and the public symbol index (tree-sitter for TS, JS, Python, and Go, with a regex fallback)
 - [ ] `zt upload`, terminal ergonomics kit
 

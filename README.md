@@ -10,7 +10,7 @@ Zentri is an open-source, self-hosted coordinator for teams that run many coding
 
 Each session runs in an [NVIDIA OpenShell](https://docs.nvidia.com/openshell/) sandbox with deny-by-default egress. Every user brings their own agent credentials. Zentri never proxies, stores, or resells model access.
 
-> **Status: pre-alpha (milestone M2).** The coordinator stores users, projects, sessions, file claims, and a hash-chained audit log, and it dedupes intents: `zt start` checks a task against existing work before an agent runs. Agents run through the `local-dev` launcher, which is **not sandboxed**. MCP and agent kits, OpenShell sandboxes, the merge check, and Slack land in M3 to M5. See [the roadmap](docs/plan/ROADMAP.md).
+> **Status: pre-alpha (milestone M3, slice 1).** The coordinator stores users, projects, sessions, file claims, and a hash-chained audit log, and it dedupes intents: `zt start` checks a task against existing work before an agent runs. Agents reach it over MCP, and the Claude Code, Codex, and OpenCode kits claim each file before the agent edits it. Agents run through the `local-dev` launcher, which is **not sandboxed**. Plans, overlap, and the symbol index finish M3. OpenShell sandboxes, the merge check, and Slack land in M4 and M5. See [the roadmap](docs/plan/ROADMAP.md).
 
 ## Architecture
 
@@ -108,7 +108,17 @@ Matching runs offline by default, with the heuristic extractor and the `hash` em
 
 Reworded duplicates need the optional LLM judge, which reads the closest stored tasks and answers whether they are the same work. To run it locally, start the stack with `--profile ollama` and pull two models once with `docker compose -f deploy/docker-compose.yml exec ollama ollama pull embeddinggemma:300m` and the same command for `qwen3:4b-instruct`. Then make a data key and set the variables that [`deploy/.env.example`](deploy/.env.example) lists for this setup. `embeddinggemma:300m` ships under Google's Gemma terms of use, so read them first. On a frozen held-out set written after the tuning, on a laptop without a GPU, this setup found 29 of its 52 active duplicates and called 4 other pairs duplicates (precision 0.879, recall 0.558). That is short of the M2.5 target of 0.95 and 0.80. A check took 5.7 s at the median and 11.8 s at p95, and 17% of judge calls hit the 5 s timeout, which keeps the threshold verdict. With `ZENTRI_MODEL_TIMEOUT=25s` it found 41 and still called 4 others duplicates (0.911 and 0.788), and the slowest checks took 25 s. Any OpenAI-compatible endpoint also works for both models (`ZENTRI_EMBEDDER=openai`, `ZENTRI_LLM_BASE_URL`), but none was measured. [ADR-0006](docs/adr/0006-intent-pipeline.md#calibrated-defaults) has the calibration.
 
-File claims work over HTTP until the MCP tools arrive in M3. A session claims a file with its token, and a second session asking for the same file is told who holds it:
+When the agent is `claude`, `codex`, or `opencode`, `zt start` writes its kit into `<worktree>/.zentri/`, which git ignores, and starts the agent with it. The kit runs `zentri mcp`, an MCP server with the coordinator's tools, and a hook before every edit. The hook claims the file first. If ben's agent then tries to edit a file ana's session holds, Claude Code refuses the edit and tells the agent:
+
+```text
+Zentri: another session holds a file this edit would change.
+- src/report.go is held by @ana (session 6fce6c79, working on "eng 301 add csv export reports page")
+Work on something else, or ask the holder to release it, then retry. Do not write the file another way.
+```
+
+ana's agent hears about it at the end of its next tool result. When the coordinator is unreachable, edits are refused after 8 s, unless a lead sets the project's `edits_fail_open`. A shell command that changes a held file is caught afterwards, and the agent is told to revert it. A commit runs the repo's own pre-commit hook, then warns about held files and commits anyway. [`adapters/`](adapters/) documents each kit, and [ADR-0007](docs/adr/0007-mcp-and-agent-adapters.md) the design. Any other agent gets only the git hooks.
+
+Claims also work over HTTP. A session claims a file with its token, and a second session asking for the same file is told who holds it:
 
 ```sh
 S=$(zt status --json | jq -r '.sessions[0].local.session_id')
@@ -130,6 +140,8 @@ make test                  # unit tests
 make test-integration      # against ZENTRI_TEST_DATABASE_URL, or a throwaway Postgres container
 make lint e2e              # e2e needs a local Docker engine
 ```
+
+`make e2e` runs one script per milestone. `scripts/e2e-m3.sh` starts two sessions and checks that the second one's edit hook is refused a file the first one holds, through the real `zentri mcp` shim and `/mcp`. When `claude` is installed it also runs `claude plugin validate --strict` on the kit.
 
 `ZENTRI_TEST_DATABASE_URL` must name a role that can create databases and roles. Each test creates its own database and drops it afterwards.
 
