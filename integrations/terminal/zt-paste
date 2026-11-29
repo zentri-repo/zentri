@@ -1,0 +1,106 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+#
+# zt-paste saves the clipboard image to a private temp file, copies it into
+# the Zentri session with `zt upload`, and prints the uploaded path on stdout.
+# On failure it prints one line on stderr, prints nothing on stdout, and exits 1.
+# See README.md in this directory.
+#
+# The session is the one in the tmux environment of $TMUX_PANE's session, else
+# $ZENTRI_SESSION_ID, else whatever `zt upload` picks (the only live session).
+# $ZT names the zt binary (default `zt`).
+
+set -u
+umask 077
+
+die() {
+	printf 'zt-paste: %s\n' "$1" >&2
+	exit 1
+}
+
+# lastline prints the last non-empty line of a file.
+lastline() {
+	sed '/^[[:space:]]*$/d' "$1" | tail -n 1
+}
+
+has() { command -v "$1" >/dev/null 2>&1; }
+
+zt=${ZT:-zt}
+has "$zt" || die "$zt not found; put zt on PATH or set ZT to its path"
+
+sid=
+if [ -n "${TMUX_PANE:-}" ] && has tmux; then
+	if line=$(tmux show-environment -t "$TMUX_PANE" ZENTRI_SESSION_ID 2>/dev/null); then
+		case $line in
+		ZENTRI_SESSION_ID=?*) sid=${line#ZENTRI_SESSION_ID=} ;;
+		esac
+	fi
+fi
+sid=${sid:-${ZENTRI_SESSION_ID:-}}
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/zt-paste.XXXXXX") || die "cannot create a temp directory"
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
+img=$tmp/clipboard-$(date +%Y%m%d-%H%M%S).png
+
+case $(uname -s) in
+Darwin)
+	has osascript || die "osascript not found"
+	# JavaScript for Automation keeps the script ASCII. It takes PNG data as
+	# is and converts TIFF (what some apps copy) to PNG. The path is an
+	# argument, never part of the script.
+	res=$(osascript -l JavaScript -e '
+ObjC.import("AppKit");
+function run(argv) {
+	var pb = $.NSPasteboard.generalPasteboard;
+	var data = pb.dataForType($.NSPasteboardTypePNG);
+	if (data.isNil()) {
+		var tiff = pb.dataForType($.NSPasteboardTypeTIFF);
+		if (tiff.isNil()) return "none";
+		var rep = $.NSBitmapImageRep.imageRepWithData(tiff);
+		if (rep.isNil()) return "none";
+		data = rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $.NSDictionary.dictionary);
+	}
+	return data.writeToFileAtomically(argv[0], false) ? "ok" : "write failed";
+}' "$img" 2>"$tmp/err") || die "osascript failed: $(lastline "$tmp/err")"
+	case $res in
+	ok) ;;
+	none) die "no image on the clipboard" ;;
+	*) die "osascript: $res" ;;
+	esac
+	;;
+*)
+	if [ -n "${WAYLAND_DISPLAY:-}" ] && has wl-paste; then
+		types=$(wl-paste --list-types 2>/dev/null) || types=
+		printf '%s\n' "$types" | grep -qx 'image/png' || die "no image on the clipboard"
+		wl-paste --no-newline --type image/png >"$img" 2>"$tmp/err" ||
+			die "wl-paste failed: $(lastline "$tmp/err")"
+	elif has xclip; then
+		[ -n "${DISPLAY:-}" ] || die "no display: DISPLAY is unset (tmux keeps the environment it started with)"
+		types=$(xclip -selection clipboard -o -t TARGETS 2>/dev/null) || types=
+		printf '%s\n' "$types" | grep -qx 'image/png' || die "no image on the clipboard"
+		xclip -selection clipboard -o -t image/png >"$img" 2>"$tmp/err" ||
+			die "xclip failed: $(lastline "$tmp/err")"
+	else
+		die "no clipboard tool: install wl-clipboard (Wayland) or xclip (X11)"
+	fi
+	;;
+esac
+[ -s "$img" ] || die "no image on the clipboard"
+
+set -- "$img"
+[ -z "$sid" ] || set -- "$@" "--session=$sid"
+if ! path=$("$zt" upload "$@" 2>"$tmp/err"); then
+	msg=$(lastline "$tmp/err")
+	die "zt upload failed: ${msg:-no error message}"
+fi
+
+# The path is typed into a terminal, so refuse anything but one absolute line.
+case $path in
+/*) ;;
+*) die "zt upload printed no absolute path" ;;
+esac
+case $path in
+*[[:cntrl:]]*) die "zt upload printed a path with control characters" ;;
+esac
+printf '%s\n' "$path"
