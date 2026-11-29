@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Zentri's Codex requirements for a sandbox image, /etc/codex/requirements.toml.
+# `zentri kit render --target sandbox --agent codex` writes it at build time,
+# owned by root, and the OpenShell policy makes /etc read-only. Codex
+# enforces it over every user, project, and profile setting. It holds no
+# secret.
+#
+# Checked 2026-11-29 against https://learn.chatgpt.com/docs/hooks (Managed
+# hooks in local Codex) and https://learn.chatgpt.com/docs/config-file/config-reference
+# (requirements.toml). Codex lets a tool call run when a PreToolUse hook
+# fails or times out; it has no setting that makes a failed hook block.
+
+# Only these hooks run. User, project, session, and plugin hooks are skipped.
+allow_managed_hooks_only = true
+
+# Hooks stay on even when a user turns them off.
+[features]
+hooks = true
+
+[hooks]
+# The hook commands below run the zentri binary there.
+managed_dir = "/usr/local/bin"
+
+# The hooks are the ones in ../zentri.config.toml. kits_test.go checks that
+# the two stay the same.
+[[hooks.PreToolUse]]
+matcher = "^(apply_patch|Bash)$"
+
+[[hooks.PreToolUse.hooks]]
+type = "command"
+command = "@ZENTRI_SH@ hook codex pre-edit"
+timeout = 30
+statusMessage = "Zentri: claiming the file"
+
+[[hooks.PostToolUse]]
+matcher = "^Bash$"
+
+[[hooks.PostToolUse.hooks]]
+type = "command"
+command = "@ZENTRI_SH@ hook codex post-shell"
+timeout = 30
+
+[[hooks.SessionStart]]
+
+[[hooks.SessionStart.hooks]]
+type = "command"
+command = "@ZENTRI_SH@ hook codex session-start"
+timeout = 30
+
+[[hooks.UserPromptSubmit]]
+
+[[hooks.UserPromptSubmit.hooks]]
+type = "command"
+command = "@ZENTRI_SH@ hook codex prompt"
+timeout = 30

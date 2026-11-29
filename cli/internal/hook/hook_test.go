@@ -141,6 +141,9 @@ type fixture struct {
 	cwd     string
 	token   string // ZENTRI_SESSION_TOKEN_FILE; nothing is written there
 	symbols SymbolsFunc
+	// sandboxed and sandboxFailOpen are Env.Sandboxed and
+	// Env.SandboxFailOpen.
+	sandboxed, sandboxFailOpen bool
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -169,6 +172,9 @@ func (f *fixture) env(stdin string) (Env, *bytes.Buffer, *bytes.Buffer) {
 		Stderr:      &errOut,
 		Timings:     f.tim,
 		Symbols:     f.symbols,
+
+		Sandboxed:       f.sandboxed,
+		SandboxFailOpen: f.sandboxFailOpen,
 	}, &out, &errOut
 }
 
@@ -560,6 +566,34 @@ func TestPreEditFailsClosedWhenTheStateFileCannotBeTrusted(t *testing.T) {
 			out, _ := f.run(ClaudeCode, PreEdit, claudeEdit(filepath.Join(f.wt, "a.go")))
 			if o := decode(t, out).HookSpecificOutput; o.PermissionDecision != "deny" || !strings.Contains(o.PermissionDecisionReason, "unreachable") {
 				t.Fatalf("output = %+v", o)
+			}
+		})
+	}
+}
+
+func TestPreEditInASandboxReadsOnlyTheVariable(t *testing.T) {
+	cases := map[string]struct {
+		sandboxed, variable, stateFile bool
+		allow                          bool
+	}{
+		"sandbox, variable true":                 {sandboxed: true, variable: true, allow: true},
+		"sandbox, variable false":                {sandboxed: true},
+		"sandbox ignores the state file":         {sandboxed: true, stateFile: true},
+		"outside a sandbox the variable is moot": {variable: true},
+		"outside a sandbox the state file rules": {stateFile: true, allow: true},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.sandboxed, f.sandboxFailOpen = c.sandboxed, c.variable
+			if c.stateFile {
+				f.failOpen()
+			}
+			f.coord.answer = func(int, client.ClaimInput) (client.ClaimResult, error) { return client.ClaimResult{}, errConn }
+			out, _ := f.run(ClaudeCode, PreEdit, claudeEdit(filepath.Join(f.wt, "a.go")))
+			o := decode(t, out).HookSpecificOutput
+			if denied := o.PermissionDecision == "deny"; denied == c.allow {
+				t.Fatalf("output = %+v, want allow %v", o, c.allow)
 			}
 		})
 	}

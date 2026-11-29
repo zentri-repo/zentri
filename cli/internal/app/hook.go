@@ -51,6 +51,11 @@ func (d Deps) hook(ctx context.Context, a hook.Agent, e hook.Event) error {
 	if env.Timings == (hook.Timings{}) {
 		env.Timings = hook.DefaultTimings
 	}
+	// A marker that cannot be trusted still means sandbox mode, and its
+	// edits never fail open.
+	sandboxed, err := d.Sandbox.Detect()
+	env.Sandboxed = sandboxed || err != nil
+	env.SandboxFailOpen = err == nil && d.Getenv("ZENTRI_EDITS_FAIL_OPEN") == "true"
 	s, err := d.sessionFromEnv()
 	env.SessionID, env.Worktree = s.ID, s.Worktree
 	if err == nil {

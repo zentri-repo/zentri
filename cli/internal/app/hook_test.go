@@ -9,6 +9,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"zentri.dev/zentri/cli/internal/hook"
+	"zentri.dev/zentri/cli/internal/local"
+	"zentri.dev/zentri/cli/internal/sandbox"
 )
 
 // hookSession is a session environment with a worktree, as zt start sets it.
@@ -135,5 +140,68 @@ func TestHookSessionStartAsksForTheDigest(t *testing.T) {
 	hb := h.api.find("POST", "/v1/sessions/"+sessionID+"/heartbeat")
 	if len(hb) != 1 || hb[0].Body["digest"] != true || hb[0].Auth != "Bearer "+fakeSessionToken {
 		t.Fatalf("heartbeats = %+v", hb)
+	}
+}
+
+// TestHookInASandboxTakesFailOpenOnlyFromTheVariable runs the hook with the
+// coordinator down and a state file that says edits fail open, as an agent
+// in a sandbox could write one.
+func TestHookInASandboxTakesFailOpenOnlyFromTheVariable(t *testing.T) {
+	trusted := func(t *testing.T) sandbox.Marker {
+		p := filepath.Join(t.TempDir(), "zentri", "sandbox")
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(sandbox.MarkerText), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(p, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return sandbox.Marker{Path: p, Owner: os.Getuid()}
+	}
+	forged := func(t *testing.T) sandbox.Marker {
+		m := trusted(t)
+		if err := os.Chmod(m.Path, 0o666); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	cases := map[string]struct {
+		marker   func(*testing.T) sandbox.Marker
+		variable string
+		allow    bool
+	}{
+		"no marker: the state file rules":   {marker: func(*testing.T) sandbox.Marker { return sandbox.Marker{} }, allow: true},
+		"marker, no variable":               {marker: trusted},
+		"marker, variable true":             {marker: trusted, variable: "true", allow: true},
+		"marker, variable not exactly true": {marker: trusted, variable: "1"},
+		"untrusted marker, variable true":   {marker: forged, variable: "true"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			wt := h.hookSession()
+			h.sandbox = c.marker(t)
+			h.hookTimings = hook.Timings{Budget: 200 * time.Millisecond, Attempt: 50 * time.Millisecond, Hard: time.Second, Quick: 200 * time.Millisecond, Commit: 200 * time.Millisecond, Backoff: 10 * time.Millisecond}
+			if c.variable != "" {
+				h.env["ZENTRI_EDITS_FAIL_OPEN"] = c.variable
+			}
+			state, _ := json.Marshal(local.SessionState{SessionID: sessionID, EditsFailOpen: true})
+			if err := os.WriteFile(local.StatePath(h.env["ZENTRI_SESSION_TOKEN_FILE"]), state, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			h.api.handle("POST /v1/sessions/{id}/claims", func(w http.ResponseWriter, _ *http.Request) {
+				apiError(w, http.StatusServiceUnavailable, "unavailable", "down")
+			})
+			h.stdin = editPayload(filepath.Join(wt, "a.go"))
+			out, _, err := h.run("hook", "claude-code", "pre-edit")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if denied := strings.Contains(out, `"permissionDecision":"deny"`); denied == c.allow {
+				t.Fatalf("out = %q, want allow %v", out, c.allow)
+			}
+		})
 	}
 }

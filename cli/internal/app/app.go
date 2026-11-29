@@ -24,6 +24,7 @@ import (
 	"zentri.dev/zentri/cli/internal/client"
 	"zentri.dev/zentri/cli/internal/hook"
 	"zentri.dev/zentri/cli/internal/local"
+	"zentri.dev/zentri/cli/internal/sandbox"
 	"zentri.dev/zentri/pkg/launcher"
 	"zentri.dev/zentri/pkg/version"
 )
@@ -54,6 +55,8 @@ type Deps struct {
 	// Command runs a program without a shell and returns its standard
 	// output. A missing program's error wraps exec.ErrNotFound.
 	Command func(ctx context.Context, program string, args ...string) (string, error)
+	// Sandbox finds the sandbox marker; the zero value finds none.
+	Sandbox sandbox.Marker
 }
 
 // SystemDeps returns the real outside world.
@@ -73,6 +76,7 @@ func SystemDeps() Deps {
 		HeartbeatInterval: time.Minute,
 		AgentVersion:      agentVersion,
 		Command:           runCommand,
+		Sandbox:           sandbox.System(),
 	}
 }
 
@@ -138,6 +142,7 @@ func NewRoot(name string, d Deps) *cobra.Command {
 		newMCPCmd(d),
 		newHookCmd(d),
 		newDoctorCmd(d),
+		newKitCmd(d),
 	)
 	return root
 }

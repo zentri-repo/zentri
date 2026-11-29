@@ -91,9 +91,16 @@ const (
 type Env struct {
 	SessionID string
 	Worktree  string // ZENTRI_WORKTREE
-	// TokenFile is ZENTRI_SESSION_TOKEN_FILE. The session state file next
-	// to it says whether edits may go ahead without the coordinator.
+	// TokenFile is ZENTRI_SESSION_TOKEN_FILE. Outside a sandbox, the
+	// session state file next to it says whether edits may go ahead
+	// without the coordinator.
 	TokenFile string
+	// Sandboxed is set inside a Zentri sandbox, and when a sandbox marker
+	// is present but cannot be trusted. edits_fail_open then comes only
+	// from SandboxFailOpen (ZENTRI_EDITS_FAIL_OPEN), never from the state
+	// file, which the agent can write there (ADR-0008 section 3.5).
+	Sandboxed       bool
+	SandboxFailOpen bool
 	// Coordinator is nil when the session environment could not make a
 	// client; CoordinatorErr then says why.
 	Coordinator    Coordinator
@@ -225,10 +232,14 @@ func (env Env) claimFailed(err error, claims []string) Outcome {
 const unreachableReason = "Zentri coordinator unreachable. Wait and retry this edit."
 
 func (env Env) unreachable(claims []string) Outcome {
-	// The state file, not .zentri/session.json, because the agent can
-	// write its worktree. Any doubt about it denies the edit.
-	st, err := local.ReadState(env.TokenFile, env.SessionID)
-	if err != nil || !st.EditsFailOpen {
+	failOpen := env.SandboxFailOpen
+	if !env.Sandboxed {
+		// The state file, not .zentri/session.json, because the agent can
+		// write its worktree. Any doubt about it denies the edit.
+		st, err := local.ReadState(env.TokenFile, env.SessionID)
+		failOpen = err == nil && st.EditsFailOpen
+	}
+	if !failOpen {
 		return deny(unreachableReason)
 	}
 	what := "this edit"

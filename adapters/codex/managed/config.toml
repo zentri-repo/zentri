@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Zentri's Codex system config for a sandbox image, /etc/codex/config.toml.
+# `zentri kit render --target sandbox --agent codex` writes it at build time,
+# owned by root. These are defaults with the lowest precedence; the hooks
+# that Codex enforces are in requirements.toml. It holds no secret. The MCP
+# server reads the session from the environment that the sandbox sets.
+#
+# Checked 2026-11-29 against https://learn.chatgpt.com/docs/config-file/config-basic
+# (configuration precedence, /etc/codex/config.toml).
+
+approval_policy = "on-request"
+sandbox_mode = "workspace-write"
+check_for_update_on_startup = false
+
+[analytics]
+enabled = false
+
+[feedback]
+enabled = false
+
+[sandbox_workspace_write]
+network_access = true
+
+[mcp_servers.zentri]
+command = "@ZENTRI@"
+args = ["mcp"]
+env_vars = ["ZENTRI_SERVER", "ZENTRI_SESSION_ID", "ZENTRI_SESSION_TOKEN_FILE", "ZENTRI_WORKTREE"]
+default_tools_approval_mode = "approve"

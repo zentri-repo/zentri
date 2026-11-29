@@ -26,7 +26,7 @@ import (
 	"unicode/utf8"
 )
 
-//go:embed all:claude-code/plugin codex/zentri.config.toml opencode/plugin
+//go:embed all:claude-code/plugin codex/zentri.config.toml codex/managed opencode/plugin
 var kits embed.FS
 
 // File is one kit file, at a slash-separated path inside its kit.
@@ -109,11 +109,24 @@ type OpenCodeEnv struct {
 // server, the plugin directory, and a rule that allows the server's tools.
 // OpenCode names an MCP tool <server>_<tool>, so zentri_* covers them.
 func OpenCodeConfig(exe, pluginDir string, env OpenCodeEnv) (string, error) {
+	b, err := openCodeConfig(exe, pluginDir, map[string]string{
+		"ZENTRI_SERVER":             env.Server,
+		"ZENTRI_SESSION_ID":         env.SessionID,
+		"ZENTRI_SESSION_TOKEN_FILE": env.TokenFile,
+		"ZENTRI_WORKTREE":           env.Worktree,
+	})
+	return string(b), err
+}
+
+// openCodeConfig is OpenCode config JSON with the zentri MCP server, which
+// starts with environment, the plugin directory, and the rule that allows
+// the server's tools.
+func openCodeConfig(exe, pluginDir string, environment map[string]string) ([]byte, error) {
 	if err := checkExe(exe); err != nil {
-		return "", err
+		return nil, err
 	}
 	if !filepath.IsAbs(pluginDir) {
-		return "", errors.New("adapters: the OpenCode plugin directory must be absolute")
+		return nil, errors.New("adapters: the OpenCode plugin directory must be absolute")
 	}
 	type server struct {
 		Type        string            `json:"type"`
@@ -134,25 +147,16 @@ func OpenCodeConfig(exe, pluginDir string, env OpenCodeEnv) (string, error) {
 		Permissions []permission `json:"permissions"`
 	}
 	cfg.MCP.Servers = map[string]server{"zentri": {
-		Type:    "local",
-		Command: []string{exe, "mcp"},
-		Environment: map[string]string{
-			"ZENTRI_SERVER":             env.Server,
-			"ZENTRI_SESSION_ID":         env.SessionID,
-			"ZENTRI_SESSION_TOKEN_FILE": env.TokenFile,
-			"ZENTRI_WORKTREE":           env.Worktree,
-		},
+		Type:        "local",
+		Command:     []string{exe, "mcp"},
+		Environment: environment,
 		// Codemode would hide the tools behind generated code; the
 		// instructions name them directly.
 		Codemode: false,
 	}}
 	cfg.Plugins = []string{pluginDir}
 	cfg.Permissions = []permission{{Action: "zentri_*", Resource: "*", Effect: "allow"}}
-	b, err := marshal(cfg)
-	if err != nil {
-		return "", err
-	}
-	return string(b), nil
+	return marshal(cfg)
 }
 
 // tree reads one kit directory and fills in exe.

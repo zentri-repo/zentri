@@ -20,7 +20,9 @@ import (
 	"testing"
 	"time"
 
+	"zentri.dev/zentri/cli/internal/hook"
 	"zentri.dev/zentri/cli/internal/local"
+	"zentri.dev/zentri/cli/internal/sandbox"
 	"zentri.dev/zentri/pkg/launcher"
 )
 
@@ -295,6 +297,9 @@ type harness struct {
 	version    string
 	versionErr error
 	versions   []string
+	// sandbox and hookTimings are Deps.Sandbox and Deps.HookTimings.
+	sandbox     sandbox.Marker
+	hookTimings hook.Timings
 	// tools is what Command gives for each program. A program missing
 	// here is not on PATH.
 	tools map[string]fakeTool
@@ -384,6 +389,8 @@ func (h *harness) run(args ...string) (stdout, stderr string, err error) {
 			}
 			return t.out, t.err
 		},
+		Sandbox:     h.sandbox,
+		HookTimings: h.hookTimings,
 	}
 	root := NewRoot("zt", d)
 	root.SetArgs(args)
