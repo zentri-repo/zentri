@@ -18,6 +18,7 @@ import (
 
 	"zentri.dev/zentri/cli/internal/hook"
 	"zentri.dev/zentri/cli/internal/kit"
+	"zentri.dev/zentri/cli/internal/local"
 )
 
 // runAsZentri makes the test binary act as zentri, so a real git commit can
@@ -48,6 +49,7 @@ func TestMain(m *testing.M) {
 type gitSession struct {
 	t        *testing.T
 	repo, wt string
+	base     string // the commit the session started from
 	env      []string
 }
 
@@ -70,6 +72,15 @@ func newGitSession(t *testing.T, server string) *gitSession {
 	g.git(g.repo, "commit", "-q", "-m", "init")
 	g.wt = filepath.Join(filepath.Dir(g.repo), "trees", "task")
 	g.git(g.repo, "worktree", "add", "-q", "-b", "zentri/task", g.wt, "HEAD")
+	out, err := exec.Command("git", "-C", g.wt, "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.base = strings.TrimSpace(string(out))
+	g.write(filepath.Join(g.wt, ".zentri", ".gitignore"), "*\n", 0o644)
+	if err := local.WriteSessionInfo(g.wt, local.SessionInfo{SessionID: sessionID, BaseCommit: g.base}); err != nil {
+		t.Fatal(err)
+	}
 
 	exe, err := os.Executable()
 	if err != nil {
@@ -212,7 +223,46 @@ func TestAnUnreachableCoordinatorLetsTheCommitThroughByTheDeadline(t *testing.T)
 	if d := time.Since(start); d > 5*time.Second {
 		t.Fatalf("commit took %s", d)
 	}
-	if !strings.Contains(stderr, "did not answer within 500ms") {
-		t.Fatalf("stderr = %q", stderr)
+	for _, want := range []string{"zentri: pre-commit: could not record the changed files", "zentri: snapshot not sent: out of time"} {
+		if !strings.Contains(stderr, want) {
+			t.Fatalf("stderr = %q, want %q", stderr, want)
+		}
+	}
+}
+
+func TestACommitSendsTheSessionsSnapshotAndPrintsItsOverlaps(t *testing.T) {
+	api := newFakeAPI(t)
+	api.handle("POST /v1/sessions/{id}/claims", reply(200, map[string]any{"granted": []any{}, "denied": []any{}}))
+	api.handle("POST /v1/sessions/{id}/snapshots", reply(201, map[string]any{
+		"snapshot_id": "01900000-0000-7000-8000-0000000000a5", "created_at": "2026-11-28T12:00:00Z", "redacted": false,
+		"overlaps": []any{map[string]any{
+			"kind": "overlap_symbol", "session_id": otherSessionID, "user_handle": "ben",
+			"symbol": map[string]any{"kind": "func", "name": "ParseInvoice", "path": "a.txt"},
+			"other":  map[string]any{"kind": "func", "name": "ParseInvoice", "path": "billing/parse.go", "source": "snapshot"},
+		}},
+	}))
+	g := newGitSession(t, api.srv.URL)
+	stderr, err := g.commit()
+	if err != nil {
+		t.Fatalf("commit: %v\n%s", err, stderr)
+	}
+	want := "zentri: overlap_symbol: your func ParseInvoice in a.txt; @ben (session 0000bb02) has func ParseInvoice in billing/parse.go\n"
+	if !strings.Contains(stderr, want) {
+		t.Fatalf("stderr = %q, want %q", stderr, want)
+	}
+	snaps := api.find("POST", "/v1/sessions/"+sessionID+"/snapshots")
+	if len(snaps) != 1 || snaps[0].Auth != "Bearer "+fakeSessionToken {
+		t.Fatalf("snapshots = %+v", snaps)
+	}
+	body := snaps[0].Body
+	if body["base_commit"] != g.base || fmt.Sprint(body["numstat"]) != "[map[added:1 binary:false deleted:0 path:a.txt]]" ||
+		!strings.Contains(fmt.Sprint(body["patch"]), "+edit") || body["patch_truncated"] != false || body["symbols"] == nil {
+		t.Fatalf("snapshot body = %v", body)
+	}
+	if claims := api.find("POST", "/v1/sessions/"+sessionID+"/claims"); len(claims) != 1 {
+		t.Fatalf("claims = %+v", claims)
+	}
+	if leak.MatchString(stderr) {
+		t.Fatalf("stderr leaks a token: %q", stderr)
 	}
 }

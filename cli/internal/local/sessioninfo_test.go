@@ -12,7 +12,7 @@ func TestSessionInfoRoundTripsPrivately(t *testing.T) {
 	wt := t.TempDir()
 	in := SessionInfo{
 		SessionID: "s1", ProjectID: "p1", Server: "https://zentri.example", Agent: "claude",
-		BaseCommit: "93ef024", HooksPath: ".githooks", EditsFailOpen: true,
+		BaseCommit: "93ef024", HooksPath: ".githooks",
 	}
 	for range 2 { // writing twice is the same as writing once
 		if err := WriteSessionInfo(wt, in); err != nil {

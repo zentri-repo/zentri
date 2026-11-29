@@ -11,7 +11,8 @@ import (
 
 // SessionInfo is .zentri/session.json in a session's worktree: what the
 // hooks need to know about the session that is not in their environment. It
-// never holds the token.
+// never holds the token, and the agent can write it, so it holds nothing a
+// hook trusts for a security decision; that is SessionState.
 type SessionInfo struct {
 	SessionID  string `json:"session_id"`
 	ProjectID  string `json:"project_id"`
@@ -20,8 +21,7 @@ type SessionInfo struct {
 	BaseCommit string `json:"base_commit"`
 	// HooksPath is the repository's core.hooksPath as configured before
 	// Zentri pointed git at its own hooks; empty when it was unset.
-	HooksPath     string `json:"hooks_path"`
-	EditsFailOpen bool   `json:"edits_fail_open"`
+	HooksPath string `json:"hooks_path"`
 }
 
 // SessionInfoPath is where a worktree keeps its session info.

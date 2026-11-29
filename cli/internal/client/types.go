@@ -5,6 +5,8 @@ package client
 import (
 	"encoding/json"
 	"time"
+
+	"zentri.dev/zentri/pkg/symbols"
 )
 
 // The types below mirror the schemas in server/internal/api/openapi.yaml.
@@ -36,6 +38,11 @@ const (
 const (
 	NoticeIntentWatcher   = "intent_watcher"
 	NoticeIntentEscalated = "intent_escalated"
+	NoticeIntentUnblocked = "intent_unblocked"
+	// The overlap kinds name both a session notice and an Overlap.
+	NoticeOverlapPlan         = "overlap_plan"
+	NoticeOverlapSymbol       = "overlap_symbol"
+	NoticeSymbolNearDuplicate = "symbol_near_duplicate"
 )
 
 // TokenInfo describes a token. The CLI keeps no display prefix: it is the
@@ -210,6 +217,10 @@ type RegisterInput struct {
 	AcceptDefault bool    `json:"accept_default,omitempty"`
 }
 
+// CodeIntentNotQueued is the error code of starting an intent that is not
+// queued.
+const CodeIntentNotQueued = "intent_not_queued"
+
 // Reasons a registration did not happen.
 const (
 	ReasonResolutionRequired   = "resolution_required"
@@ -228,12 +239,95 @@ type IntentRegistered struct {
 	TokenInfo  *TokenInfo  `json:"token_info,omitempty"`
 }
 
-// UserNotice is a notice for the caller: someone watches their work, or an
-// escalation needs a lead.
+// UserNotice is a notice for the caller: someone watches their work, an
+// escalation needs a lead, or queued work can start.
 type UserNotice struct {
 	ID        string          `json:"id"`
 	Kind      string          `json:"kind"`
 	Payload   json.RawMessage `json:"payload"`
 	CreatedAt time.Time       `json:"created_at"`
 	AckedAt   *time.Time      `json:"acked_at,omitempty"`
+}
+
+// IntentUnblocked is the payload of an intent_unblocked notice: the
+// caller's queued intent IntentID waited on WaitedOn, which ended.
+type IntentUnblocked struct {
+	IntentID       string `json:"intent_id"`
+	Summary        string `json:"summary"`
+	WaitedOn       string `json:"waited_on"`
+	WaitedOnStatus string `json:"waited_on_status"`
+}
+
+// WaitedOn is the intent a started intent was queued behind.
+type WaitedOn struct {
+	IntentID string `json:"intent_id"`
+	Status   string `json:"status"`
+}
+
+// IntentStarted is the answer to starting a queued intent: an active
+// registration, plus the intent it waited on when it had one.
+type IntentStarted struct {
+	IntentRegistered
+	WaitedOn *WaitedOn `json:"waited_on,omitempty"`
+}
+
+// Snapshot limits.
+const (
+	MaxSnapshotNumstat = 5000
+	MaxSnapshotPatch   = 512 << 10 // bytes of Patch
+)
+
+// NumstatEntry is one changed file in a snapshot. A binary file has Added
+// and Deleted 0.
+type NumstatEntry struct {
+	Path    string `json:"path"`
+	Added   int    `json:"added"`
+	Deleted int    `json:"deleted"`
+	Binary  bool   `json:"binary"`
+}
+
+// SnapshotInput is the body of a snapshot: the session's whole change
+// against its base commit, with the public symbols it adds or changes.
+type SnapshotInput struct {
+	BaseCommit     string           `json:"base_commit"`
+	Numstat        []NumstatEntry   `json:"numstat"`
+	Symbols        []symbols.Symbol `json:"symbols"`
+	Patch          string           `json:"patch"`
+	PatchTruncated bool             `json:"patch_truncated"`
+}
+
+// Where the other side of an Overlap comes from.
+const (
+	SourceSnapshot = "snapshot"
+	SourcePlan     = "plan" // another session's current plan; the path is empty
+)
+
+// SymbolRef names a symbol in an overlap. Source is set on the other side
+// only.
+type SymbolRef struct {
+	Kind   string `json:"kind"`
+	Name   string `json:"name"`
+	Path   string `json:"path"`
+	Source string `json:"source,omitempty"`
+}
+
+// Overlap is a symbol of this snapshot that another session also has:
+// Kind NoticeOverlapSymbol for the same name, NoticeSymbolNearDuplicate for
+// a similar one.
+type Overlap struct {
+	Kind       string    `json:"kind"`
+	SessionID  string    `json:"session_id"`
+	UserHandle string    `json:"user_handle"`
+	Symbol     SymbolRef `json:"symbol"`
+	Other      SymbolRef `json:"other"`
+	Similarity float64   `json:"similarity"`
+}
+
+// SnapshotResult is the answer to a snapshot.
+type SnapshotResult struct {
+	SnapshotID string    `json:"snapshot_id"`
+	CreatedAt  time.Time `json:"created_at"`
+	Redacted   bool      `json:"redacted"`
+	Overlaps   []Overlap `json:"overlaps"`
+	Digest     string    `json:"digest,omitempty"`
 }

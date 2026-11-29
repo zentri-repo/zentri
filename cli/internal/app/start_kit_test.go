@@ -98,8 +98,21 @@ func TestStartPreparesTheClaudeCodeKitWithTheProjectsFailOpen(t *testing.T) {
 				t.Fatal(err)
 			}
 			if info.SessionID != sessionID || info.ProjectID != tc.id || info.Server != h.api.srv.URL ||
-				info.Agent != kit.Claude || info.EditsFailOpen != tc.failOpen || info.BaseCommit == "" {
+				info.Agent != kit.Claude || info.BaseCommit == "" {
 				t.Fatalf("session.json = %+v", info)
+			}
+			// edits_fail_open lives outside the worktree, where the agent
+			// cannot change it.
+			if b, _ := os.ReadFile(local.SessionInfoPath(wt)); strings.Contains(string(b), "edits_fail_open") {
+				t.Fatalf("session.json holds edits_fail_open:\n%s", b)
+			}
+			tokenFile := h.store().TokenPath(sessionID)
+			st, err := local.ReadState(tokenFile, sessionID)
+			if err != nil || st.EditsFailOpen != tc.failOpen {
+				t.Fatalf("state = %+v, %v; want edits_fail_open %v", st, err, tc.failOpen)
+			}
+			if m := mode(t, local.StatePath(tokenFile)); m != 0o600 || !strings.HasSuffix(local.StatePath(tokenFile), sessionID+".state") {
+				t.Fatalf("state file %s has mode %04o", local.StatePath(tokenFile), m)
 			}
 			if _, err := os.Stat(filepath.Join(root, "settings.json")); err != nil {
 				t.Fatalf("the Claude Code kit is missing: %v", err)
@@ -135,8 +148,10 @@ func TestStartRefusesAClaudeCodeItCannotEquip(t *testing.T) {
 			if len(st) != 1 || st[0].Body["status"] != "failed" {
 				t.Fatalf("status calls = %+v, want one failed", st)
 			}
-			if _, err := os.Stat(h.store().TokenPath(sessionID)); !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("token file exists: %v", err)
+			for _, p := range []string{h.store().TokenPath(sessionID), local.StatePath(h.store().TokenPath(sessionID))} {
+				if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("%s exists: %v", p, err)
+				}
 			}
 		})
 	}

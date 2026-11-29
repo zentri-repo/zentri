@@ -149,6 +149,9 @@ func TestStartNewTaskLaunchesWithTokenOnlyInItsFile(t *testing.T) {
 	if m := mode(t, filepath.Dir(tokenFile)); m != 0o700 {
 		t.Fatalf("state dir mode %04o, want 0700", m)
 	}
+	if st, err := local.ReadState(tokenFile, sessionID); err != nil || st.EditsFailOpen || mode(t, local.StatePath(tokenFile)) != 0o600 {
+		t.Fatalf("session state = %+v, %v", st, err)
+	}
 	for k, v := range spec.Env {
 		if leak.MatchString(v) {
 			t.Fatalf("Env[%s] holds a token", k)
@@ -349,8 +352,10 @@ func TestStartLaunchFailureMarksFailedAndRemovesToken(t *testing.T) {
 	if len(st) != 1 || st[0].Body["status"] != "failed" {
 		t.Fatalf("status calls = %+v, want one failed", st)
 	}
-	if _, err := os.Stat(h.store().TokenPath(sessionID)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("token file still exists: %v", err)
+	for _, p := range []string{h.store().TokenPath(sessionID), local.StatePath(h.store().TokenPath(sessionID))} {
+		if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s still exists: %v", p, err)
+		}
 	}
 	if recs, _ := h.store().List(); len(recs) != 0 {
 		t.Fatalf("a failed launch left records: %+v", recs)
@@ -508,8 +513,10 @@ func TestDoneStopsKeepsBranchAndRemovesToken(t *testing.T) {
 	if len(h.launch.stopped) != 1 || h.launch.stopped[0].Name != "zentri-0000bb01" {
 		t.Fatalf("stopped = %+v", h.launch.stopped)
 	}
-	if _, err := os.Stat(h.store().TokenPath(sessionID)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("token file still exists: %v", err)
+	for _, p := range []string{h.store().TokenPath(sessionID), local.StatePath(h.store().TokenPath(sessionID))} {
+		if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s still exists: %v", p, err)
+		}
 	}
 	for _, s := range []string{"M4", "zentri/task-0000bb01", "/work/trees/repo/task-0000bb01", "push"} {
 		if !strings.Contains(out, s) {

@@ -38,14 +38,14 @@ var choiceHelp = map[string]string{
 }
 
 type startOpts struct {
-	agent, fork, resolution, project, repo string
-	yes, json                              bool
+	agent, fork, resolution, project, repo, queued string
+	yes, json                                      bool
 }
 
 func newStartCmd(d Deps) *cobra.Command {
 	var o startOpts
 	cmd := &cobra.Command{
-		Use:   "start <prompt>",
+		Use:   "start <prompt> | start --queued <intent-id> [prompt]",
 		Short: "Register a task and launch an agent for it",
 		Long: `Register a task with the coordinator, which compares it with active,
 queued and finished work first.
@@ -62,12 +62,25 @@ Every worktree gets a git pre-commit hook that warns when a staged file is
 held by another session. When the agent is claude, codex or opencode, zt
 also gives it the Zentri MCP server and hooks that claim each file before
 the agent edits it. Codex reads the shared "zentri" profile, which zt
-keeps in $CODEX_HOME (default ~/.codex).`,
+keeps in $CODEX_HOME (default ~/.codex).
+
+--queued starts an intent of yours that waits in the queue, once zt ls says
+the work it waited for ended. It launches the same way; the agent gets the
+prompt you pass, else the intent's summary.`,
 		Example: `  zt start "add CSV export to the reports page"
   zt start --resolution run_anyway "fix the flaky login test"
-  zt start --fork 1a2b3c4d "try the export with streaming instead"`,
-		Args: cobra.MinimumNArgs(1),
+  zt start --fork 1a2b3c4d "try the export with streaming instead"
+  zt start --queued 01900000-0000-7000-8000-00000000cc01`,
+		Args: func(cmd *cobra.Command, args []string) error {
+			if o.queued != "" {
+				return nil
+			}
+			return cobra.MinimumNArgs(1)(cmd, args)
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if o.queued != "" {
+				return d.startQueued(cmd.Context(), strings.Join(args, " "), o)
+			}
 			return d.start(cmd.Context(), strings.Join(args, " "), o)
 		},
 	}
@@ -79,6 +92,7 @@ keeps in $CODEX_HOME (default ~/.codex).`,
 	f.StringVar(&o.project, "project", "", "project name or ID (default $ZENTRI_PROJECT, then the config)")
 	f.StringVar(&o.repo, "repo", "", "git repository to branch the worktree from (default the current directory)")
 	f.BoolVar(&o.json, "json", false, "print the registration result as JSON and never ask")
+	f.StringVar(&o.queued, "queued", "", "start this queued intent of yours (full ID) instead of registering a new task")
 	return cmd
 }
 
@@ -131,13 +145,71 @@ func (d Deps) start(ctx context.Context, prompt string, o startOpts) error {
 		return err
 	}
 	if res.Intent.Status == client.IntentActive {
-		return d.launch(ctx, c, p, prompt, plan, res, o.json)
+		return d.launch(ctx, c, p, prompt, plan, client.IntentStarted{IntentRegistered: res}, o.json)
 	}
 	if o.json {
 		return writeJSON(d.Stdout, stripToken(res))
 	}
 	d.printOutcome(res)
 	return nil
+}
+
+// startQueued starts the caller's queued intent and launches its agent the
+// way start launches an active registration. Everything that can fail
+// before the coordinator creates the session is checked first.
+func (d Deps) startQueued(ctx context.Context, prompt string, o startOpts) error {
+	if !uuidPattern.MatchString(o.queued) {
+		return fmt.Errorf("--queued %q is not a full intent ID", o.queued)
+	}
+	if o.fork != "" || o.resolution != "" || o.yes || o.project != "" {
+		return errors.New("--queued starts an intent that is already registered; --fork, --resolution, --yes and --project do not apply to it")
+	}
+	c, err := d.connect()
+	if err != nil {
+		return err
+	}
+	plan, err := d.plan(c.cfg, o)
+	if err != nil {
+		return err
+	}
+	in, err := c.api.Intent(ctx, o.queued)
+	if client.HasStatus(err, http.StatusNotFound) {
+		return fmt.Errorf("--queued %s names no intent", o.queued)
+	}
+	if err != nil {
+		return err
+	}
+	if in.Status != client.IntentQueued {
+		return notQueued(in.ID, in.Status)
+	}
+	if prompt = strings.TrimSpace(prompt); prompt == "" {
+		prompt = summaryOf(in)
+	}
+	if prompt == "" {
+		return fmt.Errorf("intent %s has no summary to give the agent; pass the prompt after the intent ID", short(in.ID))
+	}
+	p, err := d.project(ctx, c, in.ProjectID)
+	if err != nil {
+		return err
+	}
+	res, err := c.api.StartIntent(ctx, in.ID)
+	if client.HasCode(err, client.CodeIntentNotQueued) {
+		return notQueued(in.ID, "")
+	}
+	if err != nil {
+		return err
+	}
+	if w := res.WaitedOn; w != nil && !slices.Contains([]string{client.IntentDone, client.IntentAbandoned, client.IntentMerged}, w.Status) {
+		fmt.Fprintf(d.Stderr, "zentri: intent %s waited on intent %s, which is still %s; starting it anyway.\n", short(in.ID), short(w.IntentID), client.Clean(w.Status))
+	}
+	return d.launch(ctx, c, p, prompt, plan, res, o.json)
+}
+
+func notQueued(id, status string) error {
+	if status == "" {
+		return fmt.Errorf("intent %s is no longer queued; zt ls shows your sessions", short(id))
+	}
+	return fmt.Errorf("intent %s is %s, not queued; only a queued intent can be started", short(id), client.Clean(status))
 }
 
 func (d Deps) plan(cfg local.Config, o startOpts) (launchPlan, error) {
@@ -337,9 +409,10 @@ func (d Deps) ask(r *bufio.Reader, ch client.IntentCheck) (string, error) {
 	}
 }
 
-// launch starts the agent for an active intent. Any failure before the agent
-// runs marks the session failed and deletes its token file.
-func (d Deps) launch(ctx context.Context, c connection, p client.Project, prompt string, plan launchPlan, res client.IntentRegistered, asJSON bool) error {
+// launch starts the agent for an active intent, from a registration or a
+// queued start. Any failure before the agent runs marks the session failed
+// and deletes its token file.
+func (d Deps) launch(ctx context.Context, c connection, p client.Project, prompt string, plan launchPlan, res client.IntentStarted, asJSON bool) error {
 	if res.Session == nil || res.Token == "" {
 		return fmt.Errorf("the coordinator registered intent %s as active without a session", short(res.Intent.ID))
 	}
@@ -354,7 +427,7 @@ func (d Deps) launch(ctx context.Context, c connection, p client.Project, prompt
 		if serr != nil {
 			serr = fmt.Errorf("mark session %s failed: %w", short(sid), serr)
 		}
-		return errors.Join(cause, serr, plan.store.RemoveToken(sid))
+		return errors.Join(cause, serr, plan.store.RemoveSessionFiles(sid))
 	}
 
 	// The Claude Code kit needs flags older releases lack. Checking here,
@@ -371,6 +444,9 @@ func (d Deps) launch(ctx context.Context, c connection, p client.Project, prompt
 	tokenFile, err := plan.store.WriteToken(sid, res.Token)
 	if err != nil {
 		return fail(fmt.Errorf("write the session token file: %w", err))
+	}
+	if _, err := plan.store.WriteState(local.SessionState{SessionID: sid, EditsFailOpen: p.EditsFailOpen}); err != nil {
+		return fail(fmt.Errorf("write the session state file: %w", err))
 	}
 	in := res.Intent
 	slug := strings.Join(firstWords(prompt, 6), " ")
@@ -393,15 +469,14 @@ func (d Deps) launch(ctx context.Context, c connection, p client.Project, prompt
 		Sidecar: []string{plan.exe, "heartbeat", "--session", sid},
 		Prepare: func(ctx context.Context, worktree string) (map[string]string, []string, error) {
 			return kit.Prepare(ctx, worktree, kit.Session{
-				SessionID:     sid,
-				ProjectID:     p.ID,
-				Server:        c.cfg.Server,
-				TokenFile:     tokenFile,
-				Agent:         plan.kind,
-				EditsFailOpen: p.EditsFailOpen,
-				Exe:           plan.exe,
-				CodexHome:     plan.codexHome,
-				Getenv:        d.Getenv,
+				SessionID: sid,
+				ProjectID: p.ID,
+				Server:    c.cfg.Server,
+				TokenFile: tokenFile,
+				Agent:     plan.kind,
+				Exe:       plan.exe,
+				CodexHome: plan.codexHome,
+				Getenv:    d.Getenv,
 			})
 		},
 	}
@@ -435,7 +510,8 @@ func (d Deps) launch(ctx context.Context, c connection, p client.Project, prompt
 	}
 	res.Session = &running
 	if asJSON {
-		return writeJSON(d.Stdout, stripToken(res))
+		res.IntentRegistered = stripToken(res.IntentRegistered)
+		return writeJSON(d.Stdout, res)
 	}
 	w := d.Stdout
 	fmt.Fprintf(w, "Started session %s for intent %s (%s).\n", short(sid), short(in.ID), client.Clean(in.Class))

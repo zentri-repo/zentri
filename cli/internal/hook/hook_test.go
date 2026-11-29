@@ -34,6 +34,29 @@ type fakeCoord struct {
 	digest    string
 	digestErr error
 	digests   int
+	snapshots []client.SnapshotInput
+	// snapshot answers each snapshot; nil accepts it with no overlaps.
+	snapshot func(ctx context.Context, in client.SnapshotInput) (client.SnapshotResult, error)
+}
+
+func (f *fakeCoord) CreateSnapshot(ctx context.Context, id string, in client.SnapshotInput) (client.SnapshotResult, error) {
+	if id != sid {
+		return client.SnapshotResult{}, fmt.Errorf("snapshot for session %q", id)
+	}
+	f.mu.Lock()
+	f.snapshots = append(f.snapshots, in)
+	answer := f.snapshot
+	f.mu.Unlock()
+	if answer == nil {
+		return client.SnapshotResult{SnapshotID: "sn1"}, nil
+	}
+	return answer(ctx, in)
+}
+
+func (f *fakeCoord) sent() []client.SnapshotInput {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]client.SnapshotInput(nil), f.snapshots...)
 }
 
 func (f *fakeCoord) Claim(ctx context.Context, id string, in client.ClaimInput) (client.ClaimResult, error) {
@@ -111,11 +134,13 @@ var fast = Timings{
 }
 
 type fixture struct {
-	t     *testing.T
-	wt    string // the worktree as the agent sees it
-	coord *fakeCoord
-	tim   Timings
-	cwd   string
+	t       *testing.T
+	wt      string // the worktree as the agent sees it
+	coord   *fakeCoord
+	tim     Timings
+	cwd     string
+	token   string // ZENTRI_SESSION_TOKEN_FILE; nothing is written there
+	symbols SymbolsFunc
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -126,7 +151,8 @@ func newFixture(t *testing.T) *fixture {
 	if err := os.MkdirAll(filepath.Join(wt, "src"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	return &fixture{t: t, wt: wt, coord: &fakeCoord{}, tim: fast, cwd: wt}
+	token := filepath.Join(t.TempDir(), "sessions", sid+".token")
+	return &fixture{t: t, wt: wt, coord: &fakeCoord{}, tim: fast, cwd: wt, token: token}
 }
 
 func (f *fixture) env(stdin string) (Env, *bytes.Buffer, *bytes.Buffer) {
@@ -134,6 +160,7 @@ func (f *fixture) env(stdin string) (Env, *bytes.Buffer, *bytes.Buffer) {
 	return Env{
 		SessionID:   sid,
 		Worktree:    f.wt,
+		TokenFile:   f.token,
 		Coordinator: f.coord,
 		Getwd:       func() (string, error) { return f.cwd, nil },
 		Git:         testGit,
@@ -141,6 +168,7 @@ func (f *fixture) env(stdin string) (Env, *bytes.Buffer, *bytes.Buffer) {
 		Stdout:      &out,
 		Stderr:      &errOut,
 		Timings:     f.tim,
+		Symbols:     f.symbols,
 	}, &out, &errOut
 }
 
@@ -153,9 +181,23 @@ func (f *fixture) run(a Agent, e Event, stdin string) (stdout, stderr string) {
 	return out.String(), errOut.String()
 }
 
+// failOpen writes the session state file zt start writes for a project
+// with edits_fail_open.
 func (f *fixture) failOpen() {
 	f.t.Helper()
-	if err := local.WriteSessionInfo(f.wt, local.SessionInfo{SessionID: sid, EditsFailOpen: true}); err != nil {
+	f.writeState(payload(local.SessionState{SessionID: sid, EditsFailOpen: true}), 0o600)
+}
+
+func (f *fixture) writeState(body string, mode os.FileMode) {
+	f.t.Helper()
+	p := local.StatePath(f.token)
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.Chmod(p, mode); err != nil {
 		f.t.Fatal(err)
 	}
 }
@@ -495,6 +537,34 @@ func TestPreEditStillDeniesAHeldFileWhenTheProjectFailsOpen(t *testing.T) {
 	}
 }
 
+func TestPreEditFailsClosedWhenTheStateFileCannotBeTrusted(t *testing.T) {
+	cases := map[string]func(f *fixture){
+		"missing":       func(*fixture) {},
+		"other session": func(f *fixture) { f.writeState(`{"session_id":"someone-else","edits_fail_open":true}`, 0o600) },
+		"readable by others": func(f *fixture) {
+			f.writeState(payload(local.SessionState{SessionID: sid, EditsFailOpen: true}), 0o644)
+		},
+		"not json":        func(f *fixture) { f.writeState("edits_fail_open: true", 0o600) },
+		"no token file":   func(f *fixture) { f.failOpen(); f.token = "" },
+		"fail open false": func(f *fixture) { f.writeState(payload(local.SessionState{SessionID: sid}), 0o600) },
+		// .zentri/session.json is in the worktree, which the agent can write.
+		"session.json says so": func(f *fixture) {
+			writeFile(f.t, local.SessionInfoPath(f.wt), `{"session_id":"`+sid+`","edits_fail_open":true}`)
+		},
+	}
+	for name, setup := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			setup(f)
+			f.coord.answer = func(int, client.ClaimInput) (client.ClaimResult, error) { return client.ClaimResult{}, errConn }
+			out, _ := f.run(ClaudeCode, PreEdit, claudeEdit(filepath.Join(f.wt, "a.go")))
+			if o := decode(t, out).HookSpecificOutput; o.PermissionDecision != "deny" || !strings.Contains(o.PermissionDecisionReason, "unreachable") {
+				t.Fatalf("output = %+v", o)
+			}
+		})
+	}
+}
+
 func TestPreEditDeniesWhenTheSessionHasEnded(t *testing.T) {
 	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
@@ -816,7 +886,10 @@ func TestPreCommitClaimsTheStagedFilesAndWarnsAboutHeldOnes(t *testing.T) {
 
 func TestPreCommitGivesUpAtItsDeadline(t *testing.T) {
 	f := gitFixture(t)
-	f.tim.Commit = 200 * time.Millisecond
+	// The claims get half of this. Under -race with every package running,
+	// git diff can take longer than 100ms, and a killed git diff never
+	// reaches the stuck claim this test is about.
+	f.tim.Commit = time.Second
 	writeFile(t, filepath.Join(f.wt, "src", "edit.go"), "changed")
 	gitT(t, f.wt, "add", ".")
 	env, _, errOut := f.env("")
@@ -825,7 +898,7 @@ func TestPreCommitGivesUpAtItsDeadline(t *testing.T) {
 	if err := Run(context.Background(), Git, PreCommit, env); err != nil {
 		t.Fatal(err)
 	}
-	if took := time.Since(start); took > time.Second {
+	if took := time.Since(start); took > 3*time.Second {
 		t.Fatalf("took %s", took)
 	}
 	if !strings.Contains(errOut.String(), "committing without checking") {

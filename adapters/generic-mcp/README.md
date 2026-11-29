@@ -15,7 +15,30 @@ the agent with these variables set:
 Without hooks, nothing claims a file before the agent edits it. The agent
 must call `zentri_claim_file` itself, so claims are advisory. The git
 pre-commit hook still warns when a commit holds a file another session
-holds.
+holds. It also sends the coordinator a snapshot of the session's changes and
+prints any overlaps with other sessions on stderr.
+
+## Plans and overlaps
+
+Tell the agent to call `zentri_submit_plan` after it reads the task and
+before its first edit. The plan holds a summary, the steps, the files it
+will change (a directory ends in `/`), and the public symbols it will add or
+change. The agent submits it again when the plan changes. A plan claims
+nothing. The result lists overlaps with other sessions. For each one the
+agent reads that session's work with `zentri_get_session_diff` and sends it
+a note with `zentri_post_note`.
+
+Four notice kinds are about overlapping work:
+
+| Kind | Meaning |
+| --- | --- |
+| `overlap_plan` | Another session submitted a plan that overlaps this one. |
+| `overlap_symbol` | Another session adds or changes a public symbol with the same kind and name. |
+| `symbol_near_duplicate` | The same, for a symbol with a similar name. |
+| `intent_unblocked` | Queued work can start. It is for the user, who runs `zt start --queued <intent-id>`. |
+
+Without hooks, notices arrive only at the end of Zentri tool results. The
+agent reads the rest with `zentri_check_inbox`.
 
 ## Stdio (preferred)
 

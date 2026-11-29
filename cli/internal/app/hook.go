@@ -40,12 +40,13 @@ func (d Deps) hook(ctx context.Context, a hook.Agent, e hook.Event) error {
 		return nil
 	}
 	env := hook.Env{
-		Getwd:   d.Getwd,
-		Git:     runGit,
-		Stdin:   d.Stdin,
-		Stdout:  d.Stdout,
-		Stderr:  d.Stderr,
-		Timings: d.HookTimings,
+		TokenFile: d.Getenv("ZENTRI_SESSION_TOKEN_FILE"),
+		Getwd:     d.Getwd,
+		Git:       runGit,
+		Stdin:     d.Stdin,
+		Stdout:    d.Stdout,
+		Stderr:    d.Stderr,
+		Timings:   d.HookTimings,
 	}
 	if env.Timings == (hook.Timings{}) {
 		env.Timings = hook.DefaultTimings

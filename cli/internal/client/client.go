@@ -63,6 +63,12 @@ func HasStatus(err error, statuses ...int) bool {
 	return false
 }
 
+// HasCode reports whether err is an *Error with the given error code.
+func HasCode(err error, code string) bool {
+	var e *Error
+	return errors.As(err, &e) && e.Code == code
+}
+
 // CheckServer validates a coordinator URL and returns it without a trailing
 // slash. It refuses plain http unless the host is loopback.
 func CheckServer(raw string) (string, error) {
@@ -334,6 +340,27 @@ func (c *Client) HeartbeatDigest(ctx context.Context, id string) (string, error)
 func (c *Client) Claim(ctx context.Context, sessionID string, in ClaimInput) (ClaimResult, error) {
 	var out ClaimResult
 	return out, c.do(ctx, http.MethodPost, "/v1/sessions/"+url.PathEscape(sessionID)+"/claims", nil, in, &out)
+}
+
+// CreateSnapshot posts the session's change against its base commit, with
+// the session's own token.
+func (c *Client) CreateSnapshot(ctx context.Context, sessionID string, in SnapshotInput) (SnapshotResult, error) {
+	var out SnapshotResult
+	return out, c.do(ctx, http.MethodPost, "/v1/sessions/"+url.PathEscape(sessionID)+"/snapshots", nil, in, &out)
+}
+
+// StartIntent starts the caller's queued intent and creates its session. A
+// 409 with code CodeIntentNotQueued means the intent is not queued.
+func (c *Client) StartIntent(ctx context.Context, id string) (IntentStarted, error) {
+	path := "/v1/intents/" + url.PathEscape(id) + "/start"
+	var out IntentStarted
+	if err := c.do(ctx, http.MethodPost, path, nil, nil, &out); err != nil {
+		return IntentStarted{}, err
+	}
+	if out.Intent == nil {
+		return IntentStarted{}, fmt.Errorf("POST %s: the answer holds no intent", path)
+	}
+	return out, nil
 }
 
 // RefreshSession extends the calling session token.

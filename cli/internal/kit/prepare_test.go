@@ -28,15 +28,14 @@ func sessionT(t *testing.T, agent string) Session {
 	tokenFile := filepath.Join(dir, "token")
 	writeT(t, tokenFile, fakeToken+"\n", 0o600)
 	return Session{
-		SessionID:     "0b6f3c1e-8d2a-4e5f-9a7b-1c2d3e4f5a6b",
-		ProjectID:     "01900000-0000-7000-8000-00000000aa01",
-		Server:        "http://127.0.0.1:8080",
-		TokenFile:     tokenFile,
-		Agent:         agent,
-		EditsFailOpen: true,
-		Exe:           "/opt/it's zentri/bin/zentri",
-		CodexHome:     filepath.Join(dir, "codex home"),
-		Getenv:        func(string) string { return "" },
+		SessionID: "0b6f3c1e-8d2a-4e5f-9a7b-1c2d3e4f5a6b",
+		ProjectID: "01900000-0000-7000-8000-00000000aa01",
+		Server:    "http://127.0.0.1:8080",
+		TokenFile: tokenFile,
+		Agent:     agent,
+		Exe:       "/opt/it's zentri/bin/zentri",
+		CodexHome: filepath.Join(dir, "codex home"),
+		Getenv:    func(string) string { return "" },
 	}
 }
 
@@ -135,7 +134,7 @@ func TestPrepareWritesTheSessionDirectoryForAnyAgent(t *testing.T) {
 	}
 	want := local.SessionInfo{
 		SessionID: s.SessionID, ProjectID: s.ProjectID, Server: s.Server, Agent: "fake-agent",
-		BaseCommit: gitT(t, wt, "rev-parse", "HEAD"), HooksPath: ".githooks", EditsFailOpen: true,
+		BaseCommit: gitT(t, wt, "rev-parse", "HEAD"), HooksPath: ".githooks",
 	}
 	if info != want {
 		t.Fatalf("session.json = %+v, want %+v", info, want)

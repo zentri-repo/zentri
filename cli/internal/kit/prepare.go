@@ -41,9 +41,8 @@ type Session struct {
 	SessionID, ProjectID, Server string
 	// TokenFile names the 0600 file that holds the session token. Prepare
 	// never reads it, and no kit file holds the token.
-	TokenFile     string
-	Agent         string // AgentKind of the agent's argv
-	EditsFailOpen bool
+	TokenFile string
+	Agent     string // AgentKind of the agent's argv
 	// Exe is the absolute path of the zentri binary that hooks and the MCP
 	// shim run.
 	Exe string
@@ -74,13 +73,12 @@ func Prepare(ctx context.Context, worktree string, s Session) (map[string]string
 		return nil, nil, err
 	}
 	info := local.SessionInfo{
-		SessionID:     s.SessionID,
-		ProjectID:     s.ProjectID,
-		Server:        s.Server,
-		Agent:         s.Agent,
-		BaseCommit:    base,
-		HooksPath:     git.HooksPath,
-		EditsFailOpen: s.EditsFailOpen,
+		SessionID:  s.SessionID,
+		ProjectID:  s.ProjectID,
+		Server:     s.Server,
+		Agent:      s.Agent,
+		BaseCommit: base,
+		HooksPath:  git.HooksPath,
 	}
 	if err := local.WriteSessionInfo(worktree, info); err != nil {
 		return nil, nil, fmt.Errorf("kit: %w", err)

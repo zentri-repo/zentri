@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -58,6 +59,7 @@ func Valid(a Agent, e Event) bool {
 type Coordinator interface {
 	Claim(ctx context.Context, sessionID string, in client.ClaimInput) (client.ClaimResult, error)
 	HeartbeatDigest(ctx context.Context, sessionID string) (string, error)
+	CreateSnapshot(ctx context.Context, sessionID string, in client.SnapshotInput) (client.SnapshotResult, error)
 }
 
 // Timings bound every hook. Tests shrink them.
@@ -89,6 +91,9 @@ const (
 type Env struct {
 	SessionID string
 	Worktree  string // ZENTRI_WORKTREE
+	// TokenFile is ZENTRI_SESSION_TOKEN_FILE. The session state file next
+	// to it says whether edits may go ahead without the coordinator.
+	TokenFile string
 	// Coordinator is nil when the session environment could not make a
 	// client; CoordinatorErr then says why.
 	Coordinator    Coordinator
@@ -98,6 +103,9 @@ type Env struct {
 	Stdin          io.Reader
 	Stdout, Stderr io.Writer
 	Timings        Timings
+	// Symbols finds the public symbols a commit changes; nil is
+	// parse.Changed.
+	Symbols SymbolsFunc
 }
 
 // Outcome is what a hook tells the agent.
@@ -217,8 +225,10 @@ func (env Env) claimFailed(err error, claims []string) Outcome {
 const unreachableReason = "Zentri coordinator unreachable. Wait and retry this edit."
 
 func (env Env) unreachable(claims []string) Outcome {
-	info, err := local.ReadSessionInfo(env.Worktree)
-	if err != nil || !info.EditsFailOpen {
+	// The state file, not .zentri/session.json, because the agent can
+	// write its worktree. Any doubt about it denies the edit.
+	st, err := local.ReadState(env.TokenFile, env.SessionID)
+	if err != nil || !st.EditsFailOpen {
 		return deny(unreachableReason)
 	}
 	what := "this edit"
@@ -344,10 +354,16 @@ func (env Env) digest(ctx context.Context) Outcome {
 }
 
 // preCommit claims the staged paths, both sides of a rename, flagged as
-// already edited. A held path warns on stderr; nothing here blocks the
-// commit, and past the deadline it gives up with a warning.
+// already edited, and then posts the session's snapshot, all within
+// Timings.Commit. A held path or an overlap warns on stderr; nothing here
+// stops the commit. The claims get the first half of the budget. The
+// snapshot gets until a tenth of the budget is left, and stops parsing
+// symbols a fifth of the budget before that, so a slow parse still leaves
+// time to send what it found.
 func (env Env) preCommit(ctx context.Context) {
-	ctx, cancel := context.WithTimeout(ctx, env.Timings.Commit)
+	budget := env.Timings.Commit
+	start := time.Now()
+	ctx, cancel := context.WithDeadline(ctx, start.Add(budget))
 	defer cancel()
 	done := make(chan struct{})
 	go func() {
@@ -357,16 +373,20 @@ func (env Env) preCommit(ctx context.Context) {
 				env.warn("pre-commit failed (%v); committing anyway", r)
 			}
 		}()
-		env.checkStaged(ctx)
+		env.commitCheck(ctx, start.Add(budget/2), start.Add(budget-budget/10), start.Add(budget-budget/10-budget/5))
 	}()
 	select {
 	case <-done:
 	case <-ctx.Done():
-		env.warn("the coordinator did not answer within %s; committing without checking staged files", env.Timings.Commit)
+		env.warn("the coordinator did not answer within %s; committing without checking staged files", budget)
 	}
 }
 
-func (env Env) checkStaged(ctx context.Context) {
+func (env Env) commitCheck(ctx context.Context, claimsBy, snapshotBy, parseBy time.Time) {
+	if env.Coordinator == nil {
+		env.warn("pre-commit: %s; committing without checking staged files or sending a snapshot", errText(env.CoordinatorErr))
+		return
+	}
 	wt, err := openWorktree(env.Worktree)
 	if err != nil {
 		env.warn("pre-commit: %v", err)
@@ -377,17 +397,32 @@ func (env Env) checkStaged(ctx context.Context) {
 		env.warn("pre-commit: %v", err)
 		return
 	}
-	top, err := env.Git(ctx, cwd, "rev-parse", "--show-toplevel")
+	out, err := env.Git(ctx, cwd, "rev-parse", "--show-toplevel")
 	if err != nil {
 		env.warn("pre-commit: git rev-parse: %v", err)
 		return
 	}
+	top := trimNewline(out)
+	claimsCtx, cancel := context.WithDeadline(ctx, claimsBy)
+	env.checkStaged(claimsCtx, wt, cwd, top)
+	cancel()
+	// A commit in another repository, such as one nested in the worktree,
+	// is not the session's change.
+	if resolved, err := filepath.EvalSymlinks(top); err != nil || resolved != wt.root {
+		return
+	}
+	snapCtx, cancel := context.WithDeadline(ctx, snapshotBy)
+	defer cancel()
+	env.sendSnapshot(snapCtx, wt.root, parseBy)
+}
+
+func (env Env) checkStaged(ctx context.Context, wt worktree, cwd, top string) {
 	out, err := env.Git(ctx, cwd, "diff", "--cached", "--name-status", "-z", "-M")
 	if err != nil {
 		env.warn("pre-commit: git diff: %v", err)
 		return
 	}
-	claims, err := wt.claimable(trimNewline(top), nameStatusPaths(out))
+	claims, err := wt.claimable(top, nameStatusPaths(out))
 	if err != nil {
 		env.warn("pre-commit: %v", err)
 	}

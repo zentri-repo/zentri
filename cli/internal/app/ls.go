@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"text/tabwriter"
 
@@ -26,7 +27,10 @@ func newLsCmd(d Deps) *cobra.Command {
 		Long: `List the project's intents, newest first. By default zt shows active,
 queued and watching intents; --all shows every status.
 
-A * in the LOCAL column marks an intent whose session runs from this machine.`,
+A * in the LOCAL column marks an intent whose session runs from this machine.
+
+Below the list, zt names each queued intent of yours whose wait ended, with
+the zt start --queued command that starts it.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return d.ls(cmd.Context(), project, all, mine, asJSON)
@@ -69,8 +73,14 @@ func (d Deps) ls(ctx context.Context, project string, all, mine, asJSON bool) er
 		} else {
 			fmt.Fprintf(d.Stdout, "No active, queued or watching intents in %s. Use --all to see every status.\n", client.Clean(p.Name))
 		}
-		return nil
+	} else if err := d.intentTable(intents); err != nil {
+		return err
 	}
+	d.printUnblocked(ctx, c, intents)
+	return nil
+}
+
+func (d Deps) intentTable(intents []client.Intent) error {
 
 	here := map[string]bool{}
 	if store, err := local.NewStore(d.Getenv); err == nil {
@@ -96,4 +106,42 @@ func (d Deps) ls(ctx context.Context, project string, all, mine, asJSON bool) er
 			short(in.ID), client.Clean(in.Status), client.Clean(in.Class), client.Clean(in.UserHandle), ticket, truncate(summaryOf(in), 60), mark)
 	}
 	return tw.Flush()
+}
+
+// printUnblocked lists the caller's unacked intent_unblocked notices, each
+// with the command that starts the intent. The list is a hint: a failed
+// fetch only warns, and an intent the list shows as no longer queued is
+// left out.
+func (d Deps) printUnblocked(ctx context.Context, c connection, intents []client.Intent) {
+	notices, err := c.api.UserNotices(ctx, true)
+	if err != nil {
+		fmt.Fprintf(d.Stderr, "zentri: could not read your notices: %v\n", err)
+		return
+	}
+	status := make(map[string]string, len(intents))
+	for _, in := range intents {
+		status[in.ID] = in.Status
+	}
+	seen := map[string]bool{}
+	var ready []client.IntentUnblocked
+	for _, n := range notices {
+		var u client.IntentUnblocked
+		if n.Kind != client.NoticeIntentUnblocked || json.Unmarshal(n.Payload, &u) != nil || !uuidPattern.MatchString(u.IntentID) || seen[u.IntentID] {
+			continue
+		}
+		if st, ok := status[u.IntentID]; ok && st != client.IntentQueued {
+			continue
+		}
+		seen[u.IntentID] = true
+		ready = append(ready, u)
+	}
+	if len(ready) == 0 {
+		return
+	}
+	w := d.Stdout
+	fmt.Fprintln(w, "\nQueued work you can start now:")
+	for _, u := range ready {
+		fmt.Fprintf(w, "  intent %s  %s  (waited on %s, now %s)\n", short(u.IntentID), truncate(u.Summary, 60), short(u.WaitedOn), client.Clean(u.WaitedOnStatus))
+		fmt.Fprintf(w, "    zt start --queued %s\n", u.IntentID)
+	}
 }

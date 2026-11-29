@@ -200,6 +200,12 @@ func noticeText(n client.UserNotice) string {
 	case client.NoticeIntentEscalated:
 		return fmt.Sprintf("%s escalated a match: their intent %s overlaps intent %s (%s). A lead needs to decide.",
 			by, short(p.IntentID), short(p.MatchedIntentID), client.Clean(p.Class))
+	case client.NoticeIntentUnblocked:
+		var u client.IntentUnblocked
+		if json.Unmarshal(n.Payload, &u) == nil && uuidPattern.MatchString(u.IntentID) {
+			return fmt.Sprintf("Your queued intent %s can start: intent %s is %s. Run: zt start --queued %s",
+				short(u.IntentID), short(u.WaitedOn), client.Clean(u.WaitedOnStatus), u.IntentID)
+		}
 	}
 	return fmt.Sprintf("%s notice from %s.", client.Clean(n.Kind), by)
 }
@@ -246,8 +252,8 @@ func (d Deps) done(ctx context.Context, arg string) error {
 	if err := d.Launcher.Stop(ctx, rec.Launcher); err != nil {
 		return fmt.Errorf("session %s is done, but stopping its agent failed; rerun zt done %s: %w", id, id, err)
 	}
-	if err := store.RemoveToken(rec.SessionID); err != nil {
-		return fmt.Errorf("delete the token file of session %s: %w", id, err)
+	if err := store.RemoveSessionFiles(rec.SessionID); err != nil {
+		return fmt.Errorf("delete the token and state files of session %s: %w", id, err)
 	}
 	now := d.Now().UTC()
 	rec.State, rec.EndedAt = local.StateDone, &now

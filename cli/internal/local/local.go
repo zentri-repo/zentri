@@ -143,12 +143,17 @@ func (s Store) WriteToken(sessionID, token string) (string, error) {
 	return p, writePrivate(p, []byte(token+"\n"))
 }
 
-// RemoveToken deletes a session's token file. A missing file is fine.
-func (s Store) RemoveToken(sessionID string) error {
-	if err := os.Remove(s.TokenPath(sessionID)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+// RemoveSessionFiles deletes a session's token file and the state file
+// next to it. A missing file is fine.
+func (s Store) RemoveSessionFiles(sessionID string) error {
+	tok := s.TokenPath(sessionID)
+	var errs []error
+	for _, p := range []string{tok, StatePath(tok)} {
+		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
+		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // ReadToken reads a token file, refusing one that others can read.
@@ -199,6 +204,12 @@ func (s Store) List() ([]Record, error) {
 // readPrivate reads a secret file and refuses it when its group or others
 // have any permission, because the secret may already have leaked.
 func readPrivate(path string) ([]byte, error) {
+	return readOwnerOnly(path, fmt.Sprintf("so other users may read the token in it; run chmod 600 %s, and revoke the token if others could read it", path))
+}
+
+// readOwnerOnly reads path and refuses it when its group or others have any
+// permission. why says what such a mode exposes.
+func readOwnerOnly(path, why string) ([]byte, error) {
 	f, err := os.Open(path) //nolint:gosec // G304: the user's own config or state path.
 	if err != nil {
 		return nil, err
@@ -209,7 +220,7 @@ func readPrivate(path string) ([]byte, error) {
 		return nil, err
 	}
 	if fi.Mode().Perm()&0o077 != 0 {
-		return nil, fmt.Errorf("%s has mode %04o, so other users may read the token in it; run chmod 600 %s, and revoke the token if others could read it", path, fi.Mode().Perm(), path)
+		return nil, fmt.Errorf("%s has mode %04o, %s", path, fi.Mode().Perm(), why)
 	}
 	b, err := io.ReadAll(f)
 	if err != nil {

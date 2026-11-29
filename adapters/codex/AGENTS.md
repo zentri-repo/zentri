@@ -3,6 +3,12 @@
 This repository may be edited by several coding agents at once. In a Zentri
 session, a coordinator gives each file to one session at a time.
 
+- After you read the task and before your first edit, call
+  `zentri_submit_plan` with a summary, your steps, the files you plan to
+  change, and the public symbols you will add or change. Submit it again
+  when the plan changes. For each overlap in the result, read that session's
+  work with `zentri_get_session_diff`, then send it a note with
+  `zentri_post_note` saying what you plan and asking how to split the work.
 - Zentri claims a file before each patch. A denial names the session that
   holds the file. Do not write that file another way, such as a shell
   redirect, `sed -i`, or a copy over it. Work on something else and retry
@@ -12,3 +18,9 @@ session, a coordinator gives each file to one session at a time.
   that another session holds. Revert your change to those files.
 - Zentri notices arrive as context. Read them and act on them before you
   continue. `zentri_check_inbox` shows the ones you have not seen.
+- `overlap_plan`, `overlap_symbol` and `symbol_near_duplicate` notices, and
+  the `zentri: overlap_symbol:` and `zentri: symbol_near_duplicate:` lines
+  a commit prints, mean another session plans or wrote the same files or
+  public symbols as you, or symbols with similar names. Handle them like a
+  plan overlap. An `intent_unblocked` notice is for the user, who starts that
+  work with `zt start --queued`. Do not start it yourself.
