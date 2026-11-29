@@ -40,6 +40,10 @@ var registry = []kindInfo{
 	{domain.NoticeUnclaimedEdit, renderUnclaimedEdit},
 	{domain.NoticeClaimConflict, renderClaimConflict},
 	{domain.NoticeNote, renderNote},
+	{domain.NoticeOverlapSymbol, renderOverlapSymbol},
+	{domain.NoticeOverlapPlan, renderOverlapPlan},
+	{domain.NoticeSymbolNearDuplicate, renderNearDuplicate},
+	{domain.NoticeIntentUnblocked, renderIntentUnblocked},
 	{domain.NoticeIntentWatcher, func(p payload) string {
 		return handle(p.By) + " joined your intent as a watcher instead of starting the same work."
 	}},
@@ -58,10 +62,47 @@ type payload struct {
 	From      *party   `json:"from"`
 	Text      string   `json:"text"`
 	By        string   `json:"by"`
+	// With is the other session of a symbol overlap. Symbol is the
+	// recipient's symbol and Other is the other session's.
+	With       *party     `json:"with"`
+	Symbol     *symbolRef `json:"symbol"`
+	Other      *symbolRef `json:"other"`
+	Similarity *float64   `json:"similarity"`
+	// Symbols names the recipient's symbols that a new plan overlaps.
+	Symbols []string `json:"symbols"`
+	// IntentID, Summary, and WaitedOnStatus describe an unblocked intent.
+	IntentID       string `json:"intent_id"`
+	Summary        string `json:"summary"`
+	WaitedOnStatus string `json:"waited_on_status"`
 }
 
 type party struct {
 	UserHandle string `json:"user_handle"`
+}
+
+type symbolRef struct {
+	Kind   string `json:"kind"`
+	Name   string `json:"name"`
+	Path   string `json:"path"`
+	Source string `json:"source"`
+}
+
+// String is "func ParseInvoice", with the path when there is one.
+func (s *symbolRef) String() string {
+	if s == nil {
+		return "a symbol"
+	}
+	if s.Path == "" {
+		return s.Kind + " " + s.Name
+	}
+	return fmt.Sprintf("%s %s (%s)", s.Kind, s.Name, s.Path)
+}
+
+func (p *party) handle() string {
+	if p == nil {
+		return handle("")
+	}
+	return handle(p.UserHandle)
 }
 
 func (p *party) name() string {
@@ -113,6 +154,59 @@ func renderNote(p payload) string {
 		from = handle(p.From.UserHandle)
 	}
 	return "Note from " + from + ": " + p.Text
+}
+
+// nameList names up to two names and counts the rest.
+func nameList(names []string) string {
+	const shown = 2
+	if len(names) <= shown {
+		return strings.Join(names, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(names[:shown], ", "), len(names)-shown)
+}
+
+func renderOverlapSymbol(p payload) string {
+	verb := "also changes"
+	if p.Other != nil && p.Other.Source == "plan" {
+		verb = "also plans"
+	}
+	return fmt.Sprintf("%s %s %s. Agree on one version before you both ship it.", p.With.handle(), verb, p.Other)
+}
+
+func renderNearDuplicate(p payload) string {
+	verb := "adds"
+	if p.Other != nil && p.Other.Source == "plan" {
+		verb = "plans"
+	}
+	mine := "yours"
+	if p.Symbol != nil {
+		mine = "your " + p.Symbol.Name
+	}
+	return fmt.Sprintf("%s %s %s, close to %s. Reuse one instead of keeping both.", p.With.handle(), verb, p.Other, mine)
+}
+
+func renderOverlapPlan(p payload) string {
+	var parts []string
+	if len(p.Paths) > 0 {
+		parts = append(parts, pathList(p.Paths))
+	}
+	if len(p.Symbols) > 0 {
+		parts = append(parts, nameList(p.Symbols))
+	}
+	if p.Similarity != nil {
+		parts = append(parts, "a similar summary")
+	}
+	what := "your work"
+	if len(parts) > 0 {
+		what = strings.Join(parts, "; ")
+	}
+	return fmt.Sprintf("%s plan overlaps yours: %s. Agree who does what with a note.", p.From.name(), what)
+}
+
+func renderIntentUnblocked(p payload) string {
+	status := cmp.Or(p.WaitedOnStatus, "ended")
+	return fmt.Sprintf("The intent your queued intent waited on is %s. Start it with zt start --queued %s: %s",
+		status, p.IntentID, p.Summary)
 }
 
 // kindOrder lists the registry's kinds by priority, for SQL.

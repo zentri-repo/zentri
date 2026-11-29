@@ -13,10 +13,12 @@ import (
 	"github.com/google/uuid"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"zentri.dev/zentri/pkg/symbols"
 	"zentri.dev/zentri/server/internal/auth"
 	"zentri.dev/zentri/server/internal/claims"
 	"zentri.dev/zentri/server/internal/notices"
 	"zentri.dev/zentri/server/internal/oneline"
+	"zentri.dev/zentri/server/internal/plans"
 	"zentri.dev/zentri/server/internal/sessions"
 )
 
@@ -55,8 +57,8 @@ func newTool[In any](def *sdk.Tool, actions []auth.Action, run func(context.Cont
 	}}
 }
 
-// tools is every tool the coordinator serves. M3 ships no plan, diff, or
-// decision tools, and no stubs for them (ADR-0007 section 4).
+// tools is every tool the coordinator serves. Decision tools come later,
+// and the table holds no stubs for them (ADR-0007 section 4).
 var tools = []tool{
 	newTool(&sdk.Tool{
 		Name: "zentri_claim_file",
@@ -114,11 +116,48 @@ var tools = []tool{
 
 	newTool(&sdk.Tool{
 		Name: "zentri_context",
-		Description: "Show this session, its intent, the files it holds, the other active sessions, and the rules. " +
+		Description: "Show this session, its intent and plan, the files it holds, the other active sessions, and the rules. " +
 			"Call it when you start work.",
 		InputSchema: object(nil),
 		Annotations: readHints(),
 	}, []auth.Action{auth.SessionsRead, auth.ClaimsList, auth.SessionsList, auth.IntentsRead}, sessionContext),
+
+	newTool(&sdk.Tool{
+		Name: "zentri_submit_plan",
+		Description: "Say what this session will do before you start, and again when that changes. " +
+			"files may name directories ending in /. The result lists overlaps with other sessions' claims, plans, and symbols.",
+		InputSchema: object(props{
+			"summary": {Type: "string", MinLength: ptr(1), MaxLength: ptr(plans.MaxSummaryBytes)},
+			"steps": {Type: "array", MaxItems: ptr(plans.MaxSteps),
+				Items: &jsonschema.Schema{Type: "string", MinLength: ptr(1), MaxLength: ptr(plans.MaxStepBytes)}},
+			"files": {Type: "array", MaxItems: ptr(plans.MaxFiles), Items: &jsonschema.Schema{Type: "string", MinLength: ptr(1)}},
+			"symbols": {Type: "array", MaxItems: ptr(plans.MaxPlanSymbols), Description: "Public symbols you will add or change.",
+				Items: object(props{
+					"kind": {Type: "string", Enum: symbolKinds()},
+					"name": {Type: "string", MinLength: ptr(1), MaxLength: ptr(symbols.MaxName)},
+				}, "kind", "name")},
+		}, "summary"),
+		Annotations: writeHints(false),
+	}, []auth.Action{auth.PlansSubmit}, submitPlan),
+
+	newTool(&sdk.Tool{
+		Name:        "zentri_get_session_diff",
+		Description: "Read another session's latest diff: changed files, public symbols, and a patch slice. path picks one file.",
+		InputSchema: object(props{
+			"session_id": {Type: "string", Format: "uuid"},
+			"path":       {Type: "string", MinLength: ptr(1)},
+			"offset":     {Type: "integer", Minimum: ptr(0.0), Description: "Patch byte offset, from the last result."},
+		}, "session_id"),
+		Annotations: readHints(),
+	}, []auth.Action{auth.SessionDiffRead}, getSessionDiff),
+}
+
+func symbolKinds() []any {
+	out := make([]any, len(symbols.Kinds))
+	for i, k := range symbols.Kinds {
+		out[i] = string(k)
+	}
+	return out
 }
 
 type props = map[string]*jsonschema.Schema
@@ -320,7 +359,11 @@ func sessionContext(ctx context.Context, c *call, _ noInput) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return renderContext(s, intent, held, others), nil
+	plan, err := c.d.Plans.Current(ctx, s.ID)
+	if err != nil {
+		return "", err
+	}
+	return renderContext(s, intent, plan, held, others), nil
 }
 
 // intentSummary says in one line what the session's intent is for, or ""
@@ -349,9 +392,9 @@ const contextRules = "Rules. Hooks claim each file before an edit. A denied file
 	"Notices arrive at the end of tool results, and zentri_check_inbox reads and acks them."
 
 // renderContext lays out zentri_context in at most MaxContextBytes. The
-// session lines and the rules always show. The claims get half of the room
+// session and plan lines and the rules always show. The claims get half of the room
 // left, and the other sessions the rest.
-func renderContext(s sessions.Session, intent string, held []claims.Claim, others []sessions.Summary) string {
+func renderContext(s sessions.Session, intent string, plan *plans.Plan, held []claims.Claim, others []sessions.Summary) string {
 	lines := []string{fmt.Sprintf("Session %s is %s.", s.ID, s.Status)}
 	if s.Activity != nil && *s.Activity != "" {
 		lines = append(lines, "Activity: "+*s.Activity)
@@ -359,6 +402,7 @@ func renderContext(s sessions.Session, intent string, held []claims.Claim, other
 	if intent != "" {
 		lines = append(lines, "Intent: "+intent)
 	}
+	lines = append(lines, planLines(plan)...)
 	room := MaxContextBytes - len(contextRules)
 	for _, l := range lines {
 		room -= len(l) + 1
@@ -379,7 +423,12 @@ func renderContext(s sessions.Session, intent string, held []claims.Claim, other
 // heldLine lists the session's claimed paths in at most room bytes and
 // counts the ones that do not fit.
 func heldLine(paths []string, room int) string {
-	line := fmt.Sprintf("You hold %d claim(s)", len(paths))
+	return pathsLine(fmt.Sprintf("You hold %d claim(s)", len(paths)), paths, room)
+}
+
+// pathsLine is line followed by as many of paths as fit in room bytes, and
+// a count of the ones that do not.
+func pathsLine(line string, paths []string, room int) string {
 	for i, p := range paths {
 		sep := ": "
 		if i > 0 {

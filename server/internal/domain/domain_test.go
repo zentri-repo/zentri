@@ -36,6 +36,7 @@ func TestEnumsMatchMigrations(t *testing.T) {
 		"intents_resolution_check":         strs(domain.Resolutions),
 		"tokens_kind_check":                strs(domain.TokenKinds),
 		"audit_log_actor_kind_check":       strs(domain.ActorKinds),
+		"session_symbols_kind_check":       strs(domain.SymbolKinds),
 	}
 
 	// Later migrations may redefine a constraint, so the last definition wins.

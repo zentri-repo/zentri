@@ -28,15 +28,12 @@ func TestRegistryCoversEveryKind(t *testing.T) {
 }
 
 func TestPriorityOrder(t *testing.T) {
-	order := []domain.NoticeKind{domain.NoticeUnclaimedEdit, domain.NoticeClaimConflict, domain.NoticeNote}
+	order := []domain.NoticeKind{domain.NoticeUnclaimedEdit, domain.NoticeClaimConflict, domain.NoticeNote,
+		domain.NoticeOverlapSymbol, domain.NoticeOverlapPlan, domain.NoticeSymbolNearDuplicate,
+		domain.NoticeIntentUnblocked, domain.NoticeIntentWatcher, domain.NoticeIntentEscalated}
 	for i := 1; i < len(order); i++ {
 		if priority(order[i-1]) >= priority(order[i]) {
 			t.Errorf("%s should outrank %s", order[i-1], order[i])
-		}
-	}
-	for _, user := range []domain.NoticeKind{domain.NoticeIntentWatcher, domain.NoticeIntentEscalated} {
-		if priority(user) <= priority(domain.NoticeNote) {
-			t.Errorf("%s should rank below note", user)
 		}
 	}
 }
@@ -86,6 +83,48 @@ func TestLine(t *testing.T) {
 		}
 		if !strings.HasPrefix(got, "- Note from @bob: line one line two") {
 			t.Errorf("line = %q", got)
+		}
+	})
+
+	t.Run("renders the overlap and unblock kinds within the cap", func(t *testing.T) {
+		ben := map[string]any{"session_id": uuid.NewString(), "user_handle": "ben"}
+		mine := map[string]any{"kind": "func", "name": "ParseInvoice", "path": "api/invoice.go"}
+		for _, c := range []struct {
+			kind domain.NoticeKind
+			p    map[string]any
+			want []string
+		}{
+			{domain.NoticeOverlapSymbol, map[string]any{"with": ben, "symbol": mine, "similarity": 1.0,
+				"other": map[string]any{"kind": "func", "name": "ParseInvoice", "path": "billing/" + long, "source": "snapshot"}},
+				[]string{"- @ben also changes func ParseInvoice (billing/deep/"}},
+			{domain.NoticeOverlapSymbol, map[string]any{"with": ben, "symbol": mine, "similarity": 1.0,
+				"other": map[string]any{"kind": "func", "name": "ParseInvoice", "path": "", "source": "plan"}},
+				[]string{"- @ben also plans func ParseInvoice. Agree on one version"}},
+			{domain.NoticeSymbolNearDuplicate, map[string]any{"with": ben, "symbol": mine, "similarity": 0.7,
+				"other": map[string]any{"kind": "func", "name": "ParseInvoices", "path": "b.go", "source": "snapshot"}},
+				[]string{"@ben adds func ParseInvoices (b.go), close to your ParseInvoice. Reuse one"}},
+			{domain.NoticeOverlapPlan, map[string]any{"from": ben, "plan_id": uuid.NewString(),
+				"paths": []string{"a.go", "b/", "c.go"}, "symbols": []string{"ParseInvoice"}, "similarity": 0.9,
+				"summary": "Rework invoices"},
+				[]string{"@ben's plan overlaps yours: a.go, b/ and 1 more; ParseInvoice; a similar summary."}},
+			{domain.NoticeOverlapPlan, map[string]any{"from": ben, "paths": []string{}, "symbols": []string{}},
+				[]string{"@ben's plan overlaps yours: your work."}},
+			{domain.NoticeIntentUnblocked, map[string]any{"intent_id": "0190", "summary": strings.Repeat("s", 300),
+				"waited_on": uuid.NewString(), "waited_on_status": "abandoned"},
+				[]string{"is abandoned. Start it with zt start --queued 0190: sss"}},
+		} {
+			got := line(notice(t, c.kind, 2, c.p))
+			if n := utf8.RuneCountInString(got); n > MaxDigestLine {
+				t.Errorf("%s line has %d runes, want at most %d", c.kind, n, MaxDigestLine)
+			}
+			for _, want := range c.want {
+				if !strings.Contains(got, want) {
+					t.Errorf("%s line = %q, want it to contain %q", c.kind, got, want)
+				}
+			}
+			if !strings.HasSuffix(got, " (x2)") {
+				t.Errorf("%s line = %q, want it to end with the count", c.kind, got)
+			}
 		}
 	})
 

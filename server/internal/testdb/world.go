@@ -27,6 +27,7 @@ import (
 	"zentri.dev/zentri/server/internal/domain"
 	"zentri.dev/zentri/server/internal/intents"
 	"zentri.dev/zentri/server/internal/notices"
+	"zentri.dev/zentri/server/internal/plans"
 	"zentri.dev/zentri/server/internal/projects"
 	"zentri.dev/zentri/server/internal/sessions"
 	"zentri.dev/zentri/server/internal/store"
@@ -49,8 +50,10 @@ type World struct {
 	Sessions *sessions.Service
 	Notices  *notices.Service
 	// Intents uses the offline hash embedder, no LLM, and DataKey, so raw
-	// prompts are stored. IntentsWith builds one with other models.
+	// prompts are stored. IntentsWith builds one with other models, and
+	// UseModels serves the API with them.
 	Intents *intents.Service
+	Plans   *plans.Service
 
 	// Admin is the bootstrap admin of the default org.
 	Admin Caller
@@ -80,6 +83,18 @@ func (w *World) IntentsWith(t testing.TB, cfg intents.Config) *intents.Service {
 	return intents.NewService(w.App, w.Clock, cfg, w.Metrics, w.log)
 }
 
+// UseModels rebuilds the World's intents and plans services, and the API
+// that serves them, with cfg's models. Rate limits start over.
+func (w *World) UseModels(t testing.TB, cfg intents.Config) {
+	t.Helper()
+	w.Intents = w.IntentsWith(t, cfg)
+	w.Plans = plans.NewService(w.App, w.Clock, w.Intents, w.log)
+	w.api = api.New(api.Deps{
+		DB: w.App, Auth: w.Auth, Projects: w.Projects, Sessions: w.Sessions, Claims: w.Claims,
+		Notices: w.Notices, Intents: w.Intents, Plans: w.Plans, Metrics: w.Metrics, Log: w.log, Clock: w.Clock,
+	})
+}
+
 // Caller is a token and the principal it authenticates as.
 type Caller struct {
 	Token string
@@ -107,11 +122,7 @@ func NewWorld(t testing.TB) *World {
 	w.Sessions = sessions.NewService(db.App, w.Clock, w.Claims, w.Metrics, log)
 	w.Notices = notices.NewService(db.App, w.Clock)
 	w.log = log
-	w.Intents = w.IntentsWith(t, intents.Config{})
-	w.api = api.New(api.Deps{
-		DB: db.App, Auth: w.Auth, Projects: w.Projects, Sessions: w.Sessions, Claims: w.Claims,
-		Notices: w.Notices, Intents: w.Intents, Metrics: w.Metrics, Log: log, Clock: w.Clock,
-	})
+	w.UseModels(t, intents.Config{})
 
 	var out bytes.Buffer
 	res, err := w.Auth.Bootstrap(Ctx(t), "", &out)

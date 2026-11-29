@@ -148,6 +148,20 @@ func setIntentStatus(c *call) (int, any, error) {
 	return http.StatusOK, out, nil
 }
 
+// startIntent starts a queued intent: it becomes active and gets a new
+// session, as an active registration would.
+func startIntent(c *call) (int, any, error) {
+	i, _, err := c.intent()
+	if err != nil {
+		return 0, nil, err
+	}
+	out, err := c.s.d.Intents.Start(c.r.Context(), c.p, i)
+	if err != nil {
+		return 0, nil, err
+	}
+	return http.StatusCreated, out, nil
+}
+
 func getIntentThresholds(c *call) (int, any, error) {
 	id, _, err := c.project()
 	if err != nil {

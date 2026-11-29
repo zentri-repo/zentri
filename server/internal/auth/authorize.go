@@ -43,12 +43,16 @@ const (
 	NoticesList       Action = "notices.list"
 	NoticesAck        Action = "notices.ack"
 	NotesPost         Action = "notes.post"
+	PlansSubmit       Action = "plans.submit"
+	SnapshotsCreate   Action = "snapshots.create"
+	SessionDiffRead   Action = "session_diff.read"
 
 	IntentsCheck           Action = "intents.check"
 	IntentsCreate          Action = "intents.create"
 	IntentsList            Action = "intents.list"
 	IntentsRead            Action = "intents.read"
 	IntentsTransition      Action = "intents.transition"
+	IntentsStart           Action = "intents.start"
 	IntentThresholdsRead   Action = "intent_thresholds.read"
 	IntentThresholdsUpdate Action = "intent_thresholds.update"
 	UserNoticesList        Action = "user_notices.list"
@@ -121,6 +125,9 @@ var rules = map[Action][]rule{
 	NoticesList:       {ownSession(ScopeNoticesOwn), resourceOwner, role(domain.RoleAdmin)},
 	NoticesAck:        {ownSession(ScopeNoticesOwn), resourceOwner},
 	NotesPost:         {ownSession(ScopeNotesPost)},
+	PlansSubmit:       {ownSession(ScopePlanOwn)},
+	SnapshotsCreate:   {ownSession(ScopePlanOwn)},
+	SessionDiffRead:   {role(domain.RoleViewer), sessionInProject(ScopeDiffRead, Full)},
 
 	// A requester may check and register, but the intents service registers
 	// a requester's intent only as queued (ADR-0006).
@@ -128,8 +135,11 @@ var rules = map[Action][]rule{
 	IntentsCreate: {role(domain.RoleRequester)},
 	IntentsList:   {role(domain.RoleViewer), sessionInProject(ScopeSessionsRead, Summary)},
 	// Full shows the decrypted raw prompt, so only its owner and admins get it.
-	IntentsRead:            {resourceOwner, role(domain.RoleAdmin), roleAt(domain.RoleViewer, Summary), sessionInProject(ScopeSessionsRead, Summary)},
-	IntentsTransition:      {resourceOwner, role(domain.RoleLead)},
+	IntentsRead:       {resourceOwner, role(domain.RoleAdmin), roleAt(domain.RoleViewer, Summary), sessionInProject(ScopeSessionsRead, Summary)},
+	IntentsTransition: {resourceOwner, role(domain.RoleLead)},
+	// Starting a queued intent creates a session, so its owner needs the
+	// role sessions.create needs.
+	IntentsStart:           {all(resourceOwner, role(domain.RoleEngineer)), role(domain.RoleLead)},
 	IntentThresholdsRead:   {role(domain.RoleViewer)},
 	IntentThresholdsUpdate: {role(domain.RoleLead)},
 	UserNoticesList:        {human},
@@ -192,6 +202,18 @@ func roleAt(floor domain.Role, g Grant) rule {
 			return g
 		}
 		return Deny
+	}
+}
+
+// all allows only what every one of rules allows, at the weakest of their
+// grants.
+func all(rules ...rule) rule {
+	return func(p Principal, r Resource) Grant {
+		g := Full
+		for _, allow := range rules {
+			g = min(g, allow(p, r))
+		}
+		return g
 	}
 }
 

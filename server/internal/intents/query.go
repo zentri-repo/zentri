@@ -16,6 +16,7 @@ import (
 	"zentri.dev/zentri/server/internal/audit"
 	"zentri.dev/zentri/server/internal/auth"
 	"zentri.dev/zentri/server/internal/domain"
+	"zentri.dev/zentri/server/internal/notices"
 	"zentri.dev/zentri/server/internal/store"
 )
 
@@ -342,6 +343,9 @@ func (s *Service) SetStatus(ctx context.Context, caller auth.Principal, id uuid.
 		now := s.clock.Now()
 		if _, err := tx.Exec(ctx, `UPDATE intents SET status = $2, ended_at = $3 WHERE id = $1`, id, string(to), now); err != nil {
 			return fmt.Errorf("intents: update status: %w", err)
+		}
+		if err := notices.UnblockQueued(ctx, tx, now, id, to); err != nil {
+			return err
 		}
 		if out, err = get(ctx, tx, id); err != nil {
 			return err

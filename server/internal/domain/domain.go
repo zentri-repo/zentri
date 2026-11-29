@@ -5,7 +5,11 @@
 // fails when the two lists drift.
 package domain
 
-import "slices"
+import (
+	"slices"
+
+	"zentri.dev/zentri/pkg/symbols"
+)
 
 // Role is a user's role. Roles are ordered: each one can do what the roles
 // before it can.
@@ -102,10 +106,29 @@ const (
 	NoticeUnclaimedEdit NoticeKind = "unclaimed_edit"
 	// NoticeNote carries a short message one session posted to another.
 	NoticeNote NoticeKind = "note"
+	// NoticeOverlapSymbol tells two sessions that both change a public
+	// symbol of the same kind and normalized name.
+	NoticeOverlapSymbol NoticeKind = "overlap_symbol"
+	// NoticeOverlapPlan tells a session that another session's new plan
+	// overlaps its claims, plan, or diff.
+	NoticeOverlapPlan NoticeKind = "overlap_plan"
+	// NoticeSymbolNearDuplicate tells two sessions that they add public
+	// symbols with nearly the same name.
+	NoticeSymbolNearDuplicate NoticeKind = "symbol_near_duplicate"
+	// NoticeIntentUnblocked tells a user that the intent their queued intent
+	// waited on has ended.
+	NoticeIntentUnblocked NoticeKind = "intent_unblocked"
 )
 
 // NoticeKinds mirrors notices_kind_check.
-var NoticeKinds = []NoticeKind{NoticeClaimConflict, NoticeIntentEscalated, NoticeIntentWatcher, NoticeUnclaimedEdit, NoticeNote}
+var NoticeKinds = []NoticeKind{
+	NoticeClaimConflict, NoticeIntentEscalated, NoticeIntentWatcher, NoticeUnclaimedEdit, NoticeNote,
+	NoticeOverlapSymbol, NoticeOverlapPlan, NoticeSymbolNearDuplicate, NoticeIntentUnblocked,
+}
+
+// SymbolKinds mirrors session_symbols_kind_check. Package symbols owns the
+// list, because the CLI's parsers produce the records.
+var SymbolKinds = symbols.Kinds
 
 // IntentStatus is an intent's lifecycle state (ADR-0006).
 type IntentStatus string

@@ -33,6 +33,12 @@ var (
 	ClaimRequests = Limit{PerSecond: 1, Burst: 60}
 	// Notes limits the notes one session posts: 10 a minute (ADR-0007).
 	Notes = Limit{PerSecond: 10.0 / 60, Burst: 10}
+	// Plans limits the plans one session submits: 30 a minute.
+	Plans = Limit{PerSecond: 30.0 / 60, Burst: 30}
+	// Snapshots limits the snapshots one session sends: 30 a minute. A
+	// snapshot rides on each commit, so an agent that commits once a minute
+	// uses a thirtieth of it.
+	Snapshots = Limit{PerSecond: 30.0 / 60, Burst: 30}
 )
 
 // idleAfter is how long an unused bucket lives before it is dropped. A full

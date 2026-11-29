@@ -50,6 +50,12 @@ func NotFound(what string) *Error { return newErr(http.StatusNotFound, "not_foun
 // Invalid means the request was malformed.
 func Invalid(msg string) *Error { return newErr(http.StatusBadRequest, "invalid_request", msg) }
 
+// Unprocessable means the request was well-formed JSON but broke the
+// schema: a field out of range, a bad symbol record, a non-canonical path.
+func Unprocessable(msg string) *Error {
+	return newErr(http.StatusUnprocessableEntity, "invalid_request", msg)
+}
+
 // Conflict means the request clashes with current state.
 func Conflict(code, msg string) *Error { return newErr(http.StatusConflict, code, msg) }
 

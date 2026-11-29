@@ -17,6 +17,7 @@ import (
 	"zentri.dev/zentri/server/internal/apperr"
 	"zentri.dev/zentri/server/internal/audit"
 	"zentri.dev/zentri/server/internal/domain"
+	"zentri.dev/zentri/server/internal/overlap"
 	"zentri.dev/zentri/server/internal/secretscan"
 	"zentri.dev/zentri/server/internal/store"
 )
@@ -63,7 +64,8 @@ type sender struct {
 
 // Post delivers a note from one session to other active sessions in its
 // project: to SessionID, or else to every session whose live claims cover
-// any of Paths exactly. It never delivers to the sender. The same text from
+// any of Paths exactly, whose current plan covers one, or whose latest
+// snapshot changes one. It never delivers to the sender. The same text from
 // the same sender folds into one unacked notice. Credentials in the text are
 // redacted before it is stored, and the redaction is audited without them
 // (threat T18). Post returns the sessions it delivered to, which may be none.
@@ -170,22 +172,54 @@ func notePaths(raw []string, caseInsensitive bool) ([]string, error) {
 	return slices.Compact(out), nil
 }
 
-// noteHolders lists the other active sessions with a live claim on any of
-// the paths.
+// noteHolders lists the other active sessions that a note on these paths
+// reaches: those with a live claim on one of them, those whose current plan
+// covers one (a plan directory covers the files under it), and those whose
+// latest snapshot changes one.
 func noteHolders(ctx context.Context, tx pgx.Tx, projectID, from uuid.UUID, want []string, now time.Time) ([]uuid.UUID, error) {
 	rows, err := tx.Query(ctx, `
-		SELECT DISTINCT c.session_id
-		FROM file_claims c
-		JOIN sessions s ON s.id = c.session_id
+		WITH live AS (
+			SELECT id FROM sessions WHERE project_id = $1 AND id <> $4 AND ended_at IS NULL),
+		plan AS (
+			SELECT DISTINCT ON (p.session_id) p.session_id, p.files
+			FROM plans p JOIN live ON live.id = p.session_id
+			ORDER BY p.session_id, p.created_at DESC, p.id DESC),
+		snap AS (
+			SELECT DISTINCT ON (ss.session_id) ss.session_id, ss.paths
+			FROM session_snapshots ss JOIN live ON live.id = ss.session_id
+			ORDER BY ss.session_id, ss.created_at DESC, ss.id DESC)
+		SELECT c.session_id, false, NULL::text[]
+		FROM file_claims c JOIN live ON live.id = c.session_id
 		WHERE c.project_id = $1 AND c.path = ANY($2) AND c.released_at IS NULL AND c.expires_at > $3
-		  AND c.session_id <> $4 AND s.ended_at IS NULL
-		ORDER BY c.session_id`, projectID, want, now, from)
+		UNION ALL
+		SELECT session_id, true, files FROM plan
+		UNION ALL
+		SELECT session_id, false, NULL FROM snap WHERE paths && $2`, projectID, want, now, from)
 	if err != nil {
 		return nil, fmt.Errorf("notices: note holders: %w", err)
 	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	// A claim or snapshot row already matched in SQL. A plan row carries its
+	// files, and the plan path rule decides.
+	type hit struct {
+		id    uuid.UUID
+		plan  bool
+		files []string
+	}
+	hits, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (hit, error) {
+		var h hit
+		return h, r.Scan(&h.id, &h.plan, &h.files)
+	})
 	if err != nil {
 		return nil, fmt.Errorf("notices: note holders: %w", err)
 	}
-	return ids, nil
+	ids := []uuid.UUID{}
+	for _, h := range hits {
+		if !h.plan || slices.ContainsFunc(h.files, func(f string) bool {
+			return slices.ContainsFunc(want, func(p string) bool { return overlap.PathsOverlap(f, p) })
+		}) {
+			ids = append(ids, h.id)
+		}
+	}
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+	return slices.Compact(ids), nil
 }

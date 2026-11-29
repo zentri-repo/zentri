@@ -29,6 +29,7 @@ import (
 	"zentri.dev/zentri/server/internal/intents"
 	"zentri.dev/zentri/server/internal/mcp"
 	"zentri.dev/zentri/server/internal/notices"
+	"zentri.dev/zentri/server/internal/plans"
 	"zentri.dev/zentri/server/internal/projects"
 	"zentri.dev/zentri/server/internal/ratelimit"
 	"zentri.dev/zentri/server/internal/sessions"
@@ -59,6 +60,7 @@ type Deps struct {
 	Claims   *claims.Service
 	Notices  *notices.Service
 	Intents  *intents.Service
+	Plans    *plans.Service
 	Metrics  *telemetry.Metrics
 	Tracing  *telemetry.Tracing
 	Log      *slog.Logger
@@ -95,7 +97,7 @@ func newServer(d Deps, table []Route) *Server {
 		userLimit:    ratelimit.New(ratelimit.UserToken, d.Clock),
 		anonLimit:    ratelimit.New(ratelimit.Anonymous, d.Clock),
 		mcp: mcp.NewHandler(mcp.Deps{Sessions: d.Sessions, Claims: d.Claims, Notices: d.Notices, Intents: d.Intents,
-			Log: d.Log, MaxBodyBytes: MaxBodyBytes}),
+			Plans: d.Plans, Log: d.Log, MaxBodyBytes: MaxBodyBytes}),
 		mcpOrigin: http.NewCrossOriginProtection(),
 	}
 	mux := http.NewServeMux()

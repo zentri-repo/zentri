@@ -25,6 +25,8 @@ tags:
   - name: claims
   - name: notices
   - name: intents
+  - name: plans
+    description: Plans, snapshots, and session diffs, and the overlaps between sessions.
   - name: mcp
     description: The coordinator's tools over MCP (ADR-0007).
 paths:
@@ -724,6 +726,107 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         "429": { $ref: "#/components/responses/TooMany" }
+  /v1/sessions/{session_id}/plans:
+    post:
+      operationId: submitPlan
+      tags: [plans]
+      summary: Submit the session's plan, which becomes its current plan (own session token only)
+      description: |
+        The summary and steps pass the secret scan before storage, and a
+        hit sets `redacted`. The plan is matched against the other active
+        sessions' live claims and current plan files (a directory entry ends
+        in `/` and covers every path under it), their symbols, and their
+        current plan summaries. The submitter learns from `overlaps`, and
+        each other session it overlaps gets one `overlap_plan` notice. A
+        plan never claims files. A session submits at most 30 plans a
+        minute.
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PlanInput" }
+      responses:
+        "201":
+          description: Stored.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlanSubmitted" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/sessions/{session_id}/snapshots:
+    post:
+      operationId: createSnapshot
+      tags: [plans]
+      summary: Store the session's work so far, which becomes its diff (own session token only)
+      description: |
+        A snapshot is cumulative against the session's base commit. The
+        patch and each symbol's signature and doc pass the secret scan, and
+        a hit sets `redacted`. The symbols are matched against the other
+        active sessions' latest snapshots and current plans, and both
+        sessions of each overlap get an `overlap_symbol` or
+        `symbol_near_duplicate` notice. A repeat folds into the unacked
+        notice. A session sends at most 30 snapshots a minute.
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SnapshotInput" }
+      responses:
+        "201":
+          description: Stored.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnapshotCreated" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/sessions/{session_id}/diff:
+    get:
+      operationId: getSessionDiff
+      tags: [plans]
+      summary: Read a slice of a session's latest snapshot (viewer or above, or a session in the same project)
+      description: |
+        `path` limits the patch to that file's section, and `offset` is a
+        byte offset into that patch. A slice is at most 24 KiB, cut on a
+        UTF-8 boundary. The file and symbol lists always come whole. With no
+        snapshot yet, `snapshot_id` is null and the lists are empty.
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+        - name: path
+          in: query
+          required: false
+          schema: { type: string, minLength: 1 }
+          description: A canonical repository path.
+        - name: offset
+          in: query
+          required: false
+          schema: { type: integer, minimum: 0 }
+          description: A byte offset into the patch, from `next_offset`. Past the end is 422.
+      responses:
+        "200":
+          description: The slice.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionDiff" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooMany" }
   /v1/projects/{project_id}/intents/check:
     post:
       operationId: checkIntent
@@ -865,6 +968,32 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Intent" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/intents/{intent_id}/start:
+    post:
+      operationId: startIntent
+      tags: [intents]
+      summary: Start a queued intent and its session (its owner at engineer or above, or a lead)
+      description: |
+        In one transaction the intent becomes `active`, a session starts
+        for it, and the start is audited. The response has the shape of an
+        active registration with no `check`, and `waited_on` names the
+        intent it queued behind, if any. The session token shows only in
+        this response. An intent that is not `queued` is 409
+        `intent_not_queued`.
+      parameters:
+        - $ref: "#/components/parameters/IntentID"
+      responses:
+        "201":
+          description: Started.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntentStarted" }
         "400": { $ref: "#/components/responses/Invalid" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -1061,6 +1190,11 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
     Conflict:
       description: The request clashes with current state.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unprocessable:
+      description: The request is well formed but breaks a rule or a limit.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -1295,7 +1429,8 @@ components:
         acked_at: { type: string, format: date-time }
     NoticeKind:
       type: string
-      enum: [claim_conflict, intent_escalated, intent_watcher, unclaimed_edit, note]
+      enum: [claim_conflict, intent_escalated, intent_watcher, unclaimed_edit, note, overlap_symbol, overlap_plan,
+             symbol_near_duplicate, intent_unblocked]
     UserNotice:
       type: object
       required: [id, kind, payload, created_at]
@@ -1440,6 +1575,180 @@ components:
             - { type: "null" }
         token: { type: string, description: "The session token, zt_s_. Shown only once." }
         token_info: { $ref: "#/components/schemas/TokenInfo" }
+    IntentStarted:
+      type: object
+      required: [registered, intent, session, token, token_info]
+      properties:
+        registered: { type: boolean, const: true }
+        intent: { $ref: "#/components/schemas/Intent" }
+        session: { $ref: "#/components/schemas/Session" }
+        token: { type: string, description: "The session token, zt_s_. Shown only once." }
+        token_info: { $ref: "#/components/schemas/TokenInfo" }
+        waited_on:
+          type: object
+          description: The intent this one queued behind. Absent when it queued behind none.
+          required: [intent_id, status]
+          properties:
+            intent_id: { type: string, format: uuid }
+            status: { $ref: "#/components/schemas/IntentStatus" }
+    SymbolKind:
+      type: string
+      enum: [func, type, component, route, table, migration]
+    Symbol:
+      type: object
+      additionalProperties: false
+      required: [kind, name, path, lang]
+      properties:
+        kind: { $ref: "#/components/schemas/SymbolKind" }
+        name: { type: string, minLength: 1, maxLength: 200, description: "Bytes, on one line, with no outer spaces." }
+        normalized: { type: string, description: "Ignored on input; the coordinator recomputes it." }
+        path: { type: string, description: "Canonical repository path." }
+        lang: { type: string }
+        signature: { type: string, description: "One line, at most 200 characters." }
+        doc: { type: string, description: "One line, at most 300 characters." }
+    SymbolRef:
+      type: object
+      required: [kind, name, path]
+      properties:
+        kind: { $ref: "#/components/schemas/SymbolKind" }
+        name: { type: string }
+        path: { type: string, description: "Empty for a symbol from a plan." }
+    OverlapSource:
+      type: string
+      enum: [claim, plan, snapshot]
+    NumstatEntry:
+      type: object
+      additionalProperties: false
+      required: [path, added, deleted]
+      properties:
+        path: { type: string, description: "Canonical repository path, once per snapshot." }
+        added: { type: integer, minimum: 0 }
+        deleted: { type: integer, minimum: 0 }
+        binary: { type: boolean, description: "A binary file has added and deleted 0." }
+    PlanInput:
+      type: object
+      additionalProperties: false
+      required: [summary]
+      properties:
+        summary: { type: string, minLength: 1, description: "1 to 2048 bytes of UTF-8. It must not be blank." }
+        steps:
+          type: array
+          maxItems: 30
+          items: { type: string, minLength: 1, description: "1 to 500 bytes. It must not be blank." }
+        files:
+          type: array
+          maxItems: 200
+          items: { type: string, minLength: 1, description: "A canonical repository path, or a directory ending in /." }
+        symbols:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [kind, name]
+            properties:
+              kind: { $ref: "#/components/schemas/SymbolKind" }
+              name: { type: string, minLength: 1, maxLength: 200 }
+    PlanOverlap:
+      type: object
+      required: [reason, session_id, user_handle, source]
+      properties:
+        reason:
+          type: string
+          enum: [file, symbol, similar_symbol, summary]
+          description: |
+            `file` is a planned path that another session claims or plans
+            (source `claim` or `plan`). `symbol` is an exact symbol match and
+            `similar_symbol` a trigram one (source `plan` or `snapshot`).
+            `summary` is a summary cosine at or above the project's
+            `partial_cosine` (source `plan`).
+        session_id: { type: string, format: uuid }
+        user_handle: { type: string }
+        source: { $ref: "#/components/schemas/OverlapSource" }
+        path: { type: string, description: "For `file`, the other session's path or directory." }
+        symbol: { $ref: "#/components/schemas/SymbolRef" }
+        other: { $ref: "#/components/schemas/SymbolRef" }
+        similarity: { type: number, description: "For `similar_symbol` and `summary`." }
+    PlanSubmitted:
+      type: object
+      required: [plan_id, created_at, redacted, summary_check, overlaps]
+      properties:
+        plan_id: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+        redacted: { type: boolean }
+        summary_check:
+          type: string
+          enum: [done, skipped]
+          description: "`skipped` when the embedder failed or timed out. The plan then has no summary overlaps."
+        overlaps:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/PlanOverlap" }
+        digest: { $ref: "#/components/schemas/Digest" }
+    SnapshotInput:
+      type: object
+      additionalProperties: false
+      required: [base_commit]
+      properties:
+        base_commit: { type: string, pattern: "^([0-9a-f]{40}|[0-9a-f]{64})$" }
+        numstat:
+          type: array
+          maxItems: 5000
+          items: { $ref: "#/components/schemas/NumstatEntry" }
+        symbols:
+          type: array
+          maxItems: 1000
+          items: { $ref: "#/components/schemas/Symbol" }
+        patch: { type: string, description: "A unified diff, at most 524288 bytes." }
+        patch_truncated: { type: boolean, description: "The sender cut the patch to fit." }
+    SymbolOverlap:
+      type: object
+      required: [kind, session_id, user_handle, symbol, other, similarity]
+      properties:
+        kind: { type: string, enum: [overlap_symbol, symbol_near_duplicate] }
+        session_id: { type: string, format: uuid }
+        user_handle: { type: string }
+        symbol: { $ref: "#/components/schemas/SymbolRef" }
+        other:
+          allOf:
+            - $ref: "#/components/schemas/SymbolRef"
+            - type: object
+              required: [source]
+              properties:
+                source: { type: string, enum: [plan, snapshot] }
+        similarity: { type: number, maximum: 1 }
+    SnapshotCreated:
+      type: object
+      required: [snapshot_id, created_at, redacted, overlaps]
+      properties:
+        snapshot_id: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+        redacted: { type: boolean }
+        overlaps:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/SymbolOverlap" }
+        digest: { $ref: "#/components/schemas/Digest" }
+    SessionDiff:
+      type: object
+      required: [session_id, snapshot_id, base_commit, created_at, numstat, symbols, patch, offset, next_offset,
+                 patch_bytes, patch_truncated]
+      properties:
+        session_id: { type: string, format: uuid }
+        snapshot_id: { type: [string, "null"], format: uuid }
+        base_commit: { type: [string, "null"] }
+        created_at: { type: [string, "null"], format: date-time }
+        numstat:
+          type: array
+          items: { $ref: "#/components/schemas/NumstatEntry" }
+        symbols:
+          type: array
+          items: { $ref: "#/components/schemas/Symbol" }
+        patch: { type: string, description: "At most 24576 bytes, from offset." }
+        offset: { type: integer, minimum: 0 }
+        next_offset: { type: [integer, "null"], description: "Null on the last slice." }
+        patch_bytes: { type: integer, description: "Bytes in the whole patch, or in the path's section." }
+        patch_truncated: { type: boolean }
     IntentThresholds:
       type: object
       required: [duplicate_cosine, partial_cosine, area_jaccard, dedup_window_ms, dedup_cosine, judge_cosine, ticket_patterns]

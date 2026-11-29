@@ -14,6 +14,7 @@ import (
 	"zentri.dev/zentri/server/internal/claims"
 	"zentri.dev/zentri/server/internal/intents"
 	"zentri.dev/zentri/server/internal/notices"
+	"zentri.dev/zentri/server/internal/plans"
 	"zentri.dev/zentri/server/internal/sessions"
 )
 
@@ -31,6 +32,7 @@ type Deps struct {
 	Claims   *claims.Service
 	Notices  *notices.Service
 	Intents  *intents.Service
+	Plans    *plans.Service
 	Log      *slog.Logger
 	// MaxBodyBytes bounds a request body. Zero keeps the SDK's default.
 	MaxBodyBytes int64

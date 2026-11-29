@@ -9,14 +9,18 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"zentri.dev/zentri/pkg/symbols"
 	"zentri.dev/zentri/server/internal/auth"
 	"zentri.dev/zentri/server/internal/claims"
 	"zentri.dev/zentri/server/internal/domain"
+	"zentri.dev/zentri/server/internal/oneline"
+	"zentri.dev/zentri/server/internal/plans"
 	"zentri.dev/zentri/server/internal/sessions"
 )
 
@@ -102,8 +106,9 @@ func TestToolsList(t *testing.T) {
 		}
 	}
 	slices.Sort(names)
-	want := []string{"zentri_check_inbox", "zentri_claim_file", "zentri_context", "zentri_heartbeat",
-		"zentri_list_active_sessions", "zentri_post_note", "zentri_release_file"}
+	want := []string{"zentri_check_inbox", "zentri_claim_file", "zentri_context", "zentri_get_session_diff",
+		"zentri_heartbeat", "zentri_list_active_sessions", "zentri_post_note", "zentri_release_file",
+		"zentri_submit_plan"}
 	if !slices.Equal(names, want) {
 		t.Errorf("tools = %v, want %v", names, want)
 	}
@@ -189,26 +194,36 @@ func TestContextFitsAndCounts(t *testing.T) {
 		others = append(others, sessions.Summary{ID: uuid.New(), UserHandle: "bob", Status: domain.SessionRunning, Activity: &activity})
 	}
 	intent := strings.Repeat("ü", claims.MaxIntentSummary)
+	var files []string
+	for i := range 200 {
+		files = append(files, fmt.Sprintf("%s/%03d.go", strings.Repeat("pkg/", 100), i))
+	}
+	plan := &plans.Plan{Summary: strings.Repeat("€", plans.MaxSummaryBytes/3), Steps: []string{"one", "two"}, Files: files}
 
-	got := renderContext(s, intent, held, others)
+	got := renderContext(s, intent, plan, held, others)
 	if len(got) > MaxContextBytes {
 		t.Errorf("context is %d bytes, over %d", len(got), MaxContextBytes)
 	}
-	for _, want := range []string{s.ID.String(), "Intent: " + intent, "You hold 500 claim(s)",
-		"Other active sessions: 30.", "And 20 more.", contextRules} {
+	for _, want := range []string{s.ID.String(), "Intent: " + intent, "(2 steps).", "Plan files: 200.",
+		"You hold 500 claim(s)", "Other active sessions: 30.", "And 20 more.", contextRules} {
 		if !strings.Contains(got, want) {
 			t.Errorf("context does not contain %q:\n%s", want, got)
 		}
 	}
 
-	small := renderContext(s, "", []claims.Claim{{Path: "a.go"}, {Path: "b.go"}}, nil)
-	for _, want := range []string{"You hold 2 claim(s): a.go, b.go.", "Other active sessions: 0."} {
+	small := renderContext(s, "", &plans.Plan{Summary: "Add a route", Files: []string{"api/", "x.go"}},
+		[]claims.Claim{{Path: "a.go"}, {Path: "b.go"}}, nil)
+	for _, want := range []string{"Plan: Add a route (0 steps).", "Plan files: 2: api/, x.go.",
+		"You hold 2 claim(s): a.go, b.go.", "Other active sessions: 0."} {
 		if !strings.Contains(small, want) {
 			t.Errorf("context does not contain %q:\n%s", want, small)
 		}
 	}
 	if strings.Contains(small, "Intent:") {
 		t.Errorf("context shows an intent the session does not have:\n%s", small)
+	}
+	if bare := renderContext(s, "", nil, nil, nil); strings.Contains(bare, "Plan") {
+		t.Errorf("context shows a plan the session does not have:\n%s", bare)
 	}
 }
 
@@ -221,5 +236,45 @@ func TestTruncateCutsOnARuneBoundary(t *testing.T) {
 	}
 	if got := truncate("short", 10); got != "short" {
 		t.Errorf("truncate kept %q, want the text unchanged", got)
+	}
+}
+
+func TestDiffFitsAndSaysWhatWasCut(t *testing.T) {
+	id, base, at := uuid.New(), strings.Repeat("a", 40), time.Now()
+	var numstat []plans.NumstatEntry
+	for i := range plans.MaxNumstat {
+		numstat = append(numstat, plans.NumstatEntry{Path: fmt.Sprintf("dir/%04d.go", i), Added: 3, Deleted: 1})
+	}
+	var syms []symbols.Symbol
+	for i := range 1000 {
+		syms = append(syms, symbols.Symbol{Kind: symbols.Func, Name: fmt.Sprintf("F%d", i), Path: "a.go",
+			Signature: strings.Repeat("s", 200)})
+	}
+	next := plans.MaxDiffSlice
+	d := plans.Diff{SessionID: uuid.New(), SnapshotID: &id, BaseCommit: &base, CreatedAt: &at, Numstat: numstat,
+		Symbols: syms, Patch: strings.Repeat("+x\n", plans.MaxDiffSlice/3), NextOffset: &next, PatchBytes: 3 * plans.MaxDiffSlice}
+
+	got := renderDiff(d, MaxResultBytes-digestReserve)
+	if len(got) > MaxResultBytes-digestReserve {
+		t.Errorf("diff is %d bytes, over %d", len(got), MaxResultBytes-digestReserve)
+	}
+	for _, want := range []string{base, "of 5000 (more: true):", "of 1000 (more: true):",
+		fmt.Sprintf("Patch bytes 0 to %d of %d. Next offset %d.", len(d.Patch), d.PatchBytes, next), d.Patch} {
+		if !strings.Contains(got, want) {
+			t.Errorf("diff does not contain %q", oneline.Truncate(want, 80))
+		}
+	}
+
+	d.Numstat, d.Symbols = []plans.NumstatEntry{{Path: "img.png", Binary: true}, {Path: "a.go", Added: 2}}, syms[:1]
+	d.Patch, d.NextOffset, d.PatchBytes, d.PatchTruncated = "diff --git a/a.go b/a.go\n", nil, 25, true
+	small := renderDiff(d, MaxResultBytes-digestReserve)
+	for _, want := range []string{"Files 2 of 2 (more: false):\nbin img.png\n+2 -0 a.go", "Symbols 1 of 1 (more: false):\nfunc F0 a.go: sss",
+		"This is the last slice. The sender cut the patch to fit."} {
+		if !strings.Contains(small, want) {
+			t.Errorf("diff does not contain %q:\n%s", want, small)
+		}
+	}
+	if none := renderDiff(plans.Diff{SessionID: d.SessionID}, 100); !strings.Contains(none, "no snapshot") {
+		t.Errorf("diff of a session with no snapshot = %q", none)
 	}
 }

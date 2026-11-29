@@ -26,6 +26,7 @@ import (
 	"zentri.dev/zentri/server/internal/clock"
 	"zentri.dev/zentri/server/internal/intents"
 	"zentri.dev/zentri/server/internal/notices"
+	"zentri.dev/zentri/server/internal/plans"
 	"zentri.dev/zentri/server/internal/projects"
 	"zentri.dev/zentri/server/internal/sessions"
 	"zentri.dev/zentri/server/internal/store"
@@ -200,6 +201,7 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 			Claims:   claimSvc,
 			Notices:  notices.NewService(pool, clk),
 			Intents:  intentSvc,
+			Plans:    plans.NewService(pool, clk, intentSvc, log),
 			Metrics:  metrics,
 			Tracing:  tracing,
 			Log:      log,

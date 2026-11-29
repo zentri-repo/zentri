@@ -23,6 +23,7 @@ import (
 	"zentri.dev/zentri/server/internal/claims"
 	"zentri.dev/zentri/server/internal/clock"
 	"zentri.dev/zentri/server/internal/domain"
+	"zentri.dev/zentri/server/internal/notices"
 	"zentri.dev/zentri/server/internal/oneline"
 	"zentri.dev/zentri/server/internal/store"
 	"zentri.dev/zentri/server/internal/telemetry"
@@ -258,8 +259,9 @@ func transitionTx(ctx context.Context, tx pgx.Tx, l *audit.Log, actor audit.Acto
 
 // settleIntent ends the active intent a session ran for when the session
 // ends: done becomes done, and failed or abandoned becomes abandoned, so a
-// dead session stops blocking duplicates of its task (ADR-0006). An intent
-// already ended some other way is left alone.
+// dead session stops blocking duplicates of its task (ADR-0006), and the
+// intents queued behind it learn they may start. An intent already ended
+// some other way is left alone.
 func settleIntent(ctx context.Context, tx pgx.Tx, l *audit.Log, actor audit.Actor, now time.Time, sess Session, to domain.SessionStatus) error {
 	if sess.IntentID == nil {
 		return nil
@@ -277,6 +279,7 @@ func settleIntent(ctx context.Context, tx pgx.Tx, l *audit.Log, actor audit.Acto
 		l.Add(audit.Entry{At: now, Actor: actor, Action: "intent.transition", ProjectID: &sess.ProjectID,
 			TargetKind: "intent", TargetID: sess.IntentID.String(),
 			Detail: map[string]any{"from": string(domain.IntentActive), "to": string(status), "session_id": sess.ID.String()}})
+		return notices.UnblockQueued(ctx, tx, now, *sess.IntentID, status)
 	}
 	return nil
 }

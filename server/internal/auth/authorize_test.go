@@ -83,11 +83,15 @@ var expected = map[Action]string{
 	NoticesList:             "FF.F...F....",
 	NoticesAck:              "...F...F....",
 	NotesPost:               ".......F....",
+	PlansSubmit:             ".......F....",
+	SnapshotsCreate:         ".......F....",
+	SessionDiffRead:         "FFFFFFFFF...",
 	IntentsCheck:            "FFFFFF......",
 	IntentsCreate:           "FFFFFF......",
 	IntentsList:             "FFFFFFFSS...",
 	IntentsRead:             "FFSFSSSSS...",
 	IntentsTransition:       "FFFF........",
+	IntentsStart:            "FFFF........",
 	IntentThresholdsRead:    "FFFFFFF.....",
 	IntentThresholdsUpdate:  "FFF.........",
 	UserNoticesList:         "FFFFFFF.....",
@@ -162,17 +166,31 @@ func TestSessionScopeIsRequired(t *testing.T) {
 }
 
 // Threat T1 at the decision layer: a session token never gets Full on
-// another session's resources.
+// another session's resources, except the reads that exist for peers. A
+// session reads a peer's diff in full (ADR-0007, section 10).
 func TestSessionTokenCannotTouchOtherSession(t *testing.T) {
 	f := newFixture()
 	ps := f.principals()
 	other := Resource{OrgID: f.org, ProjectID: f.project, SessionID: f.peerSession, OwnerUserID: uuid.New()}
+	peerReads := []Action{MeRead, ProjectsRead, SessionDiffRead}
 	for _, name := range []string{"session-own", "session-other-project"} {
 		for _, a := range Actions() {
-			if g := Authorize(ps[name], a, other); g == Full && a != MeRead && a != ProjectsRead {
+			if g := Authorize(ps[name], a, other); g == Full && !slices.Contains(peerReads, a) {
 				t.Errorf("%s got Full for %s on another session", name, a)
 			}
 		}
+	}
+}
+
+// A requester's intent is queued, and the requester may not start it: that
+// would create a session, which needs engineer.
+func TestRequesterCannotStartOwnIntent(t *testing.T) {
+	f := newFixture()
+	p := f.principals()["owner"]
+	p.Role = domain.RoleRequester
+	res := Resource{OrgID: f.org, ProjectID: f.project, OwnerUserID: f.owner}
+	if g := Authorize(p, IntentsStart, res); g != Deny {
+		t.Fatalf("requester started its own intent: %v", g)
 	}
 }
 
