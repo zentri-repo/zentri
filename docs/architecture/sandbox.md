@@ -6,7 +6,7 @@ How an `openshell` session runs, as of M4. The design is in [ADR-0008](../adr/00
 
 ## What the user runs
 
-- An OpenShell v0.1.10 gateway, and the `openshell` CLI pointed at it. `ZENTRI_OPENSHELL` names another CLI binary.
+- An OpenShell v0.1.10 gateway, and the `openshell` CLI pointed at it. `ZENTRI_OPENSHELL` names another CLI binary. On native Linux, keep the Docker driver's default `supervisor_network_mode = "host"`, so the sandbox reaches a gateway and a coordinator on loopback. On Docker Desktop, `bridge` is the mode that ran.
 - The image for the agent, built once with `make sandbox-image AGENT=claude-code` (or `codex`, `opencode`, `stub`). Nothing pulls or pushes it.
 - Optional. OpenShell providers for the agent's credential, named in `ZENTRI_OPENSHELL_PROVIDERS`. The launcher passes `--no-auto-providers`, so no other provider is attached.
 
@@ -33,7 +33,7 @@ zt start                                 host
                               ready   -> /tmp/zentri/ready       last
 ```
 
-1. The coordinator URL is rewritten when it is loopback. `http://127.0.0.1:8080` becomes `http://host.openshell.internal:8080`, which reaches the gateway host's loopback. The policy allows that host and port for `/usr/local/bin/zentri` only.
+1. The coordinator URL is rewritten when it is loopback. `http://127.0.0.1:8080` becomes `http://host.openshell.internal:8080`, which reaches the gateway host's loopback when the supervisor runs on the host network or on Docker Desktop's bridge. A native Linux gateway in bridge mode maps the name to the Docker bridge gateway instead, where a coordinator on loopback does not listen. The policy allows that host and port for `/usr/local/bin/zentri` only.
 2. No `--env` value may look like a token. The launcher refuses one with `ErrTokenInSpec`, so the token reaches the sandbox only as an uploaded `0600` file.
 3. The git identity comes from the host repository's `user.name` and `user.email`, as `GIT_AUTHOR_*` and `GIT_COMMITTER_*`. The sandbox has no git config of its own.
 4. When `origin` is an HTTPS URL, the policy gets a rule that lets `/usr/bin/git` fetch and push that one repository. The clone in the sandbox has no remote, so a push needs the agent to add one and a provider that holds a credential.
@@ -82,5 +82,5 @@ When the bundle cannot come home, Stop keeps the sandbox and `zt done` keeps the
 ## Tests
 
 - `pkg/launcher` runs the launcher against a fake `openshell`, built from the test binary, that records argv, env, and uploaded files.
-- `scripts/e2e-openshell.sh` (`make e2e-openshell`) runs a real gateway, a coordinator, and one stub session in a real sandbox. It passed on macOS 15.7.9 arm64 with Docker Desktop 29.3.0 on 2026-11-29. `.github/workflows/openshell.yml` runs it on `ubuntu-latest`, and has not run yet.
+- `scripts/e2e-openshell.sh` (`make e2e-openshell`) runs a real gateway, a coordinator, and one stub session in a real sandbox. It passed on macOS 15.7.9 arm64 with Docker Desktop 29.3.0 on 2026-11-29. `.github/workflows/openshell.yml` runs it on `ubuntu-latest`, where it passed in run [46319718637](https://github.com/zentri-repo/zentri/actions/runs/46319718637) with the supervisor on the host network.
 - No real Claude Code, Codex, or OpenCode has run in a sandbox.

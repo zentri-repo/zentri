@@ -119,7 +119,7 @@ Demo: `make build e2e`. `scripts/e2e-m3.sh` runs two sessions through the real s
 
 Designed in [ADR-0008](../adr/0008-sandbox-launcher-and-merge-check.md). Slice order: ADR, `/metrics` token, `zt doctor`, merge check endpoint, Action and the collision scenario, App adapter, `openshell` launcher, docs.
 
-- [~] `openshell` launcher through the CLI, per-agent policies, session tokens, heartbeat. A stub agent ran in a real OpenShell v0.1.10 sandbox on macOS with Docker Desktop (`make e2e-openshell`). It has not run on Linux. The Go SDK prototype is not built, since the SDK is below v1 and breaks its API on purpose (ADR-0008, 3.12).
+- [~] `openshell` launcher through the CLI, per-agent policies, session tokens, heartbeat. A stub agent ran in a real OpenShell v0.1.10 sandbox on macOS with Docker Desktop and on GitHub's `ubuntu-latest` (`make e2e-openshell`). The Go SDK prototype is not built, since the SDK is below v1 and breaks its API on purpose (ADR-0008, 3.12).
 - [x] `/metrics` requires a token when the coordinator listens beyond localhost (owner approved 2026-11-24)
 - [~] GitHub check. The coordinator endpoint, the Action, and an App adapter are built. The Action's script ran against a fake GitHub API and the App against fakes. Neither has run on GitHub, and no App exists.
 - [x] `zt doctor`

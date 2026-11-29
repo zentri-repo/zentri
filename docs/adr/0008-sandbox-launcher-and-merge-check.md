@@ -1,6 +1,6 @@
 # 0008. Sandbox launcher, merge check, and M4 enforcement
 
-- Status: Accepted. M4 built it in the slice order under [Slices](#slices), as amended in [As built](#as-built). The Go SDK prototype (3.12) is not built. No vendor agent has run in a sandbox, and nothing has run on Linux or on GitHub.
+- Status: Accepted. M4 built it in the slice order under [Slices](#slices), as amended in [As built](#as-built). The Go SDK prototype (3.12) is not built. No vendor agent has run in a sandbox. The stub agent ran in a real sandbox on macOS and on GitHub's `ubuntu-latest`.
 - Date: 2026-11-29
 - Deciders: owner (approved M4 work on 2026-11-29; `/metrics` token approved 2026-11-24)
 
@@ -76,13 +76,13 @@ The launcher implements `pkg/launcher.Launcher` and drives the CLI with an argv.
 4. **Managed kits.** Each image renders its kit at build time from the kits embedded in `zentri` (`zentri kit render --target sandbox`) into root-owned paths under `/etc`. These are `/etc/claude-code/managed-settings.json` with the hooks and `allowManagedHooksOnly`, `/etc/claude-code/managed-mcp.json`, `/etc/codex/requirements.toml`, and `/etc/opencode`. The policy lists `/etc` as `read_only`. Nothing from the kit goes into `/sandbox`.
 5. **`edits_fail_open`.** The launcher passes `ZENTRI_EDITS_FAIL_OPEN` with `--env` at create time. The supervisor sets it on the main process, and the agent's harness and its hooks inherit it. In sandbox mode the hook reads only this variable and ignores any state file. Per-project values cannot be baked into an image, and an upload cannot reach a `read_only` path. The agent can set the variable for a new child process, but not for the harness that runs its hooks. That gains nothing a shell write does not already give, and the merge check catches both.
 6. **Policies.** `sandbox/openshell/policies/<agent>.yaml` holds one template per agent. The launcher fills in the coordinator host and port and the git remote host, and writes the result to a private temp file. Egress is denied by default. The coordinator endpoint is allowed for `/usr/local/bin/zentri` only, and the vendor endpoints for the agent binary only. The git remote host is allowed for git only, when a remote is configured. `filesystem_policy` makes `/usr`, `/lib`, `/etc`, and `/opt` read-only, and `/sandbox`, `/tmp`, and `/var/lib/zentri` read-write. `scripts/check-openshell-policies.sh` runs in `make lint`. It fails on a network rule without `enforcement: enforce`, and it runs `openshell policy lint` on each rendered template when the CLI is present.
-7. **Coordinator URL.** When the host's coordinator URL is loopback, the launcher rewrites the host to `host.openshell.internal` and keeps the port. `client.CheckServer` accepts plain `http` for `host.openshell.internal`, because that traffic stays on the gateway host like loopback. On native Linux the coordinator must listen on an address the Docker bridge reaches.
+7. **Coordinator URL.** When the host's coordinator URL is loopback, the launcher rewrites the host to `host.openshell.internal` and keeps the port. `client.CheckServer` accepts plain `http` for `host.openshell.internal`, because that traffic stays on the gateway host like loopback. The name is the host's loopback when the gateway's supervisor runs on the host network, OpenShell's default, and when it runs on Docker Desktop's bridge. Deviation 25 has the Linux case.
 8. **Lifecycle.** `Alive` reads `openshell sandbox get --output json`. `Attach` runs `openshell sandbox exec` with a TTY into the agent's tmux session. `Stop` first brings the work home. It bundles the branch inside the sandbox, downloads the bundle, and fetches it into the host branch. Then it deletes the sandbox. Pushing from inside the sandbox needs a git credential, through an OpenShell provider the owner creates, so the download path is the default.
 9. **`zt upload`.** For an `openshell` session it runs `openshell sandbox upload <name> <file> /sandbox/<repo>/.zentri/uploads/<name>` and prints that path. The limits from ADR-0007 13.1 stay.
 10. **Heartbeat.** `zentri sandbox run` runs the existing heartbeat loop inside the sandbox, against the rewritten coordinator URL, through the coordinator policy rule. The host sidecar does not run for sandbox sessions.
 11. **Images.** `sandbox/openshell/images/` holds `Dockerfile.<agent>`, built on `nvcr.io/nvidia/base/ubuntu:24.04` with git, tmux, and a Linux `zentri` at `/usr/local/bin/zentri`. A `stub` image with a scripted agent exists for tests. Images are built locally and never published (ADR-0004, 8).
 12. **The Go SDK stays a prototype.** It is below v1 and changes its API on purpose. The CLI is the launcher's only path in M4. The switch waits for an SDK v1.
-13. **Testing.** Unit tests run the launcher against a fake `openshell` that records argv, env, and uploaded files. `scripts/e2e-openshell.sh` runs a real gateway and real sandboxes, and `make e2e-openshell` runs it. It is not part of `make e2e`, because it needs OpenShell and a working Docker engine. A CI workflow runs it on `ubuntu-latest` with the pinned Linux assets. It cannot run before the owner pushes.
+13. **Testing.** Unit tests run the launcher against a fake `openshell` that records argv, env, and uploaded files. `scripts/e2e-openshell.sh` runs a real gateway and real sandboxes, and `make e2e-openshell` runs it. It is not part of `make e2e`, because it needs OpenShell and a working Docker engine. A CI workflow runs it on `ubuntu-latest` with the pinned Linux assets.
 
 ### 4. The merge check
 
@@ -122,7 +122,7 @@ Each slice ends green on `make build test lint`, and on `test-integration` and `
 
 ## As built
 
-Built on 2026-11-29 in the slice order above. Nothing was pushed, so CI on GitHub has not run any of it.
+Built on 2026-11-29 in the slice order above, and pushed to `main` at `e4e0be8`. The `ci` and `e2e` workflows passed there. The first run of `openshell.yml` failed, and deviation 25 has the fix.
 
 ### What M4 built
 
@@ -137,7 +137,7 @@ Built on 2026-11-29 in the slice order above. Nothing was pushed, so CI on GitHu
 - **Managed kits and the sandbox marker** (`08fbdff`). `zentri kit render --target sandbox` and `/etc/zentri/sandbox`.
 - **The `openshell` launcher** (`77b53d7`, `47decb2`). `pkg/launcher.OpenShell`, the `--launcher` flag, and `zt upload` into a sandbox. Its unit tests drive a fake `openshell` that records argv, env, and uploads.
 - **`zentri sandbox run` and the images** (`619563b`). `sandbox/openshell/images/` and `make sandbox-image`.
-- **The real sandbox test** (`ede9624`, `7cf5aa7`). `scripts/e2e-openshell.sh`, `make e2e-openshell`, and `.github/workflows/openshell.yml`. It passed on macOS, as [Verified](#verified) says.
+- **The real sandbox test** (`ede9624`, `7cf5aa7`, `d41d394`). `scripts/e2e-openshell.sh`, `make e2e-openshell`, and `.github/workflows/openshell.yml`. It passed on macOS and on Linux, as [Verified](#verified) says.
 - **Docs** (`6f4d1ea`, `fb595bc`, `a1d2d29`, `69e9153`, `147b10d`, and the commit that adds this entry). The threat model, the changelog, the README, NEEDS, [docs/architecture/sandbox.md](../architecture/sandbox.md), and the `zt done` text.
 
 ### Deviations
@@ -166,6 +166,7 @@ Built on 2026-11-29 in the slice order above. Nothing was pushed, so CI on GitHu
 22. **Doctor follows the launcher.** It reads `launcher.OpenShellMinVersion` and checks `$ZENTRI_OPENSHELL` first. `scripts/check-openshell-policies.sh` and `scripts/e2e-openshell.sh` read `OPENSHELL_BIN` instead. The e2e script exports it to the launcher as `ZENTRI_OPENSHELL`.
 23. **The e2e runs its own gateway.** It starts the gateway with `env`, so the cleanup kills the gateway and not a subshell, and it refuses to start when something already listens on the gateway port. An earlier run leaked a gateway that the next run then used, and `7cf5aa7` fixed that. It removes the images it built unless `E2E_OPENSHELL_KEEP_IMAGES=1` is set.
 24. **No automated push or pull request.** The M1 roadmap said M4 would add them to `zt done`. M4 does not, because pushing needs a git credential per user (see Alternatives). `zt done` now says Zentri does not push (`147b10d`).
+25. **The supervisor's network follows the Docker engine.** Section 3.7 said a native Linux coordinator must listen where the Docker bridge reaches it, and the e2e published it on the bridge gateway there. It also ran the supervisor in bridge mode everywhere. The first Linux run, [46318557741](https://github.com/zentri-repo/zentri/actions/runs/46318557741) at `e4e0be8`, failed before the sandbox started, with `ControlSupervisorStartFailed`. A bridge supervisor cannot reach a native Linux gateway bound only to loopback. OpenShell v0.1.10's Docker driver documents this. Its default `supervisor_network_mode` is `host`, where the supervisor dials the gateway on 127.0.0.1 and `host.openshell.internal` is the host's loopback. In bridge mode on native Linux the name is the Docker bridge gateway, the gateway needs a non-loopback listener, and host services bound only to loopback are out of reach. A gateway with `allow_unauthenticated_users` must not listen there, because every container on the bridge could drive it. Since `d41d394` the e2e keeps the gateway and the coordinator on 127.0.0.1. It runs the supervisor on the host network when `docker info` does not name Docker Desktop, and on the bridge when it does, as the driver tells the two apart. The launcher and doctor did not change. The rewrite of 3.7 is right in both setups, and neither `openshell status` nor `openshell gateway info` reports the gateway's network mode, so doctor cannot check it.
 
 ### Known limits
 
@@ -178,13 +179,13 @@ Built on 2026-11-29 in the slice order above. Nothing was pushed, so CI on GitHu
 - Stop bundles the branch only in the Provisioning, Starting, and Ready phases. A sandbox in another phase, such as Error, comes home only when `zentri sandbox run` left a bundle. Otherwise Stop keeps it.
 - The agent can send data to its vendor's hosts. A policy cannot read the meaning of an API request, so that channel stays open (T3).
 - A `rest` endpoint refuses a WebSocket upgrade, so an agent has to use its HTTP transport.
-- On native Linux the coordinator must listen where the Docker bridge reaches it. This is untested.
+- On native Linux, a coordinator on loopback needs the gateway's supervisor on the host network, OpenShell's default. A gateway in bridge mode there needs the coordinator on the Docker bridge as well, and that setup is untested. Zentri cannot see the gateway's mode, so it cannot warn about it.
 - Whether Codex's own `bwrap` sandbox starts inside OpenShell is a guess.
 
 ### Not yet verified
 
 - The Action and the App have not run on GitHub. The Action's script ran against a fake GitHub API in `scripts/e2e-m4.sh`, and the App ran against fakes in its tests. No App exists.
-- CI has not run any M4 commit. `.github/workflows/openshell.yml` has never run, so the sandbox has not run on Linux.
+- On Linux the sandbox ran only on GitHub's amd64 `ubuntu-latest` runner, with the supervisor on the host network. Linux arm64, rootless Docker, and a Linux gateway in bridge mode have not run.
 - No vendor agent has run in a sandbox. The three vendor images built on arm64 and print their pinned versions, and nothing more. The amd64 sums have not been used.
 
 ### Verified
@@ -198,6 +199,8 @@ Measured on 2026-11-29, on macOS 15.7.9 arm64 with Docker Desktop 29.3.0, with O
 - `zt upload` lands in `/sandbox/<repo>/.zentri/uploads`.
 - `zt done` brings both commits home, deletes the sandbox, and revokes the token.
 
+Measured on 2026-11-29 on GitHub's `ubuntu-latest`, the Ubuntu 26.04 image 20261122.9.1 on x86_64. Run [46319718637](https://github.com/zentri-repo/zentri/actions/runs/46319718637) at `d41d394` passed `make e2e-openshell` with the supervisor on the host network. It checked the same list, with the pinned x86_64 Linux CLI and gateway. The heartbeat reached a coordinator published only on 127.0.0.1 through `host.openshell.internal`. `curl` to `example.com` and to the coordinator exited 7. `zentri login` to `example.com` failed with `connect: permission denied`.
+
 ## Consequences
 
 - A sandboxed agent cannot remove its hooks or switch fail-open. It cannot reach hosts outside the policy, and it cannot push except to the configured remote.
@@ -207,7 +210,7 @@ Measured on 2026-11-29, on macOS 15.7.9 arm64 with Docker Desktop 29.3.0, with O
 - The Action trusts the workflow file of the base branch. A user who can push to the base branch can weaken it. The App runs outside the repository and is the stronger gate (T11).
 - Compose deployments need a metrics token.
 - The coordinator still does not record the launcher kind on the session row, which ADR-0004 (1) planned. Neither the check nor `zt ls` needs it yet, so it is deferred.
-- The real sandbox path is tested on macOS with Docker Desktop and a stub agent. Linux CI runs it only once the owner pushes, and a real agent needs an OpenShell provider the owner creates.
+- The real sandbox path is tested with a stub agent on macOS with Docker Desktop and on Linux in CI. A real agent needs an OpenShell provider the owner creates.
 
 ## Alternatives considered
 
