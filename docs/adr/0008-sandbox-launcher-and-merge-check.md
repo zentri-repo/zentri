@@ -120,6 +120,47 @@ Each slice ends green on `make build test lint`, and on `test-integration` and `
 7. The `openshell` launcher, with policies, images, managed kits, upload, heartbeat, the fake-binary tests, the real e2e script, and its CI workflow.
 8. Docs: THREAT_MODEL, CHANGELOG, README, NEEDS, architecture, and the as-built record here.
 
+## As built
+
+Built on 2026-11-29 in the slice order above. Nothing was pushed, so CI on GitHub has not run any of it.
+
+### What M4 built
+
+- **`/metrics` token** (`32ba192`). As decided in section 1, with loopback read as `127.0.0.0/8`, `::1`, or `localhost`. `scripts/e2e-m1.sh` checks 401 without a token, 403 for a session token, and 200 for an admin and for a `metrics:read` integration token.
+- **`zt doctor`** (`c6e4b79`, `5d3fc23`, `f49a699`, `9816a90`, `48a017b`). The checks of section 2. `pkg/launcher.RedactTokens` is the one token redactor, and every printed string passes it, then the control-character filter, then a length cap.
+- **`GET /v1/server`** (`9816a90`). It reports `{"version","embedder"}` to a user or admin token, for doctor.
+- **The merge check** (`b334df9`, `6ae1731`). `server/internal/mergecheck` holds the pure `Decide` and a service that loads its facts in one `REPEATABLE READ`, `READ ONLY` transaction. The route is `POST /v1/projects/{project_id}/merge-check`, action `merge_check.run`. [docs/architecture/merge-check.md](../architecture/merge-check.md) has the flow.
+- **The Action** (`84cb87b`). `integrations/github-check/action.yml` and `check.sh`, linted by shellcheck in `make lint`.
+- **The collision scenario** (`5fcd80d`). `scripts/e2e-m4.sh`, in `make e2e` and `make demo`.
+- **The App adapter** (`2ad8c06`, `83ea166`, `90ec8ac`). `integrations/github-check/app` and the command `zentri-github-check`.
+
+### Deviations
+
+1. **Doctor reads the version in the token check.** Section 2 put the version under the coordinator check. The version needs the user token, and an anonymous `/healthz` that names the build helps an attacker fingerprint it. So the coordinator gained `GET /v1/server`, for human tokens only, and doctor reads it after `/v1/me` works. A coordinator without the route is reported as one that does not report its version.
+2. **Doctor statuses.** A token or state file others can read, or a directory others can write, is a failure. A directory others can only list is a warning. A check that could not run because an earlier one failed, such as the token check when the config is missing, counts as a failure. tmux missing or older than 3.2 is a failure, since `local-dev` needs it.
+3. **A fifth rule, `session`.** Section 4.3 said a branch that names no session, or two, fails. The verdict names that failure `session`, so the summary says why.
+4. **Fork branches fail before the coordinator is asked.** A PR from a fork whose branch is under `zentri/` could otherwise borrow a session's claims. The Action and the App both fail it on the spot.
+5. **The file list fails closed.** More than 3000 files, or a listing shorter than the PR's `changed_files`, fails the check instead of sending a partial list. A rename sends both its old and new path.
+6. **Input limits beyond section 4.2.** Refs are at most 255 bytes, and `refs/heads/` is stripped. The head SHA is 40 or 64 hex characters. The body is at most 1 MiB, the coordinator's cap for every route.
+7. **Output caps.** At most 100 findings, with the rest counted in `findings_omitted`. The summary is at most 60000 bytes, under GitHub's 65535-character cap, and every path in it is a code span.
+8. **`held` reads only live claims.** A claim of another session that is released or past its expiry does not hold a file. The session's own released and expired claims still cover it, as section 4.4 said.
+9. **Who may call the check.** Section 4.1 said any project viewer. Zentri has no per-project membership, so any user of the org with the viewer role or above may call it, along with `checks:read` integration tokens.
+10. **The App runs checks in the background.** It answers a delivery at once and runs at most 4 checks at a time. The next delivery gets 503, so GitHub records it as failed. It refuses a second signature header, ignores proxy variables, and follows no redirects. It is not part of `make build` or the release yet.
+11. **The collision scenario records the judge's class in SQL.** Section 5 has ben run anyway over a near-duplicate of ana's work. Offline, without the LLM judge, another user's duplicate offers only `join_as_watcher` or `escalate`, and `run_anyway` only when the judge made the match (`intents.Choices`). So ben's prompt names a different ticket, registers as `partial_overlap`, runs anyway, and the script then sets that one row's class to `active_duplicate`, as a judged registration stores it. The script prints this as a deviation. `TestDuplicateRuleFollowsTheMatchedIntent` covers the `duplicate` rule through a real registration of the same user. A fake judge in the e2e would need the coordinator container to reach a host process, which the CI runner was not checked for.
+12. **No fixture test for T11.** Which workflow GitHub runs on `pull_request_target` cannot be shown by a local test. The Action never checks out the PR, and the evidence is by construction.
+
+### Known limits
+
+- A verdict is a snapshot. A PR that passed stays green after another session claims one of its files, until the next push or a re-run.
+- The `checks:read` token belongs to the org and lives 365 days. Per-project tokens are deferred (T38).
+- The App does not deduplicate deliveries by ID and does not handle `check_run.rerequested`. A replay only runs the check again.
+- The merge check is a gate only when branch protection requires it.
+
+### Not yet verified
+
+- The Action and the App have not run on GitHub. The Action's script ran against a fake GitHub API in `scripts/e2e-m4.sh`, and the App ran against fakes in its tests. No App exists.
+- CI has not run any M4 commit.
+
 ## Consequences
 
 - A sandboxed agent cannot remove its hooks or switch fail-open. It cannot reach hosts outside the policy, and it cannot push except to the configured remote.
