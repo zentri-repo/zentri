@@ -5,8 +5,9 @@ info:
   version: 0.2.0-m2
   summary: Intents, sessions, file claims, and tokens for coordinating coding agents.
   description: |
-    Every route except the probes, `/metrics`, and invite redemption takes a
-    bearer token (ADR-0003). Errors share one shape: `{"error": {"code", "message"}}`.
+    Every route except the probes and invite redemption takes a bearer
+    token (ADR-0003). `/metrics` takes one only when the coordinator
+    listens beyond loopback (ADR-0008). Errors share one shape: `{"error": {"code", "message"}}`.
     Requests are limited per token and request bodies to 1 MiB.
   license:
     name: Apache-2.0
@@ -64,13 +65,19 @@ paths:
       operationId: getMetrics
       tags: [probes]
       summary: Prometheus metrics in the text exposition format
-      security: []
+      description: |
+        Public when the coordinator listens on loopback. Beyond loopback it
+        needs an admin token or an integration token with scope
+        metrics:read (ADR-0008).
+      security: [{}, { bearerAuth: [] }]
       responses:
         "200":
           description: Metrics.
           content:
             text/plain:
               schema: { type: string }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /v1/auth/redeem:
     post:
       operationId: redeemInvite
@@ -210,7 +217,7 @@ paths:
     post:
       operationId: createIntegrationToken
       tags: [tokens]
-      summary: Issue a token for the Slack bot or the GitHub App service (admin)
+      summary: Issue a token for the Slack bot, the GitHub check, or a metrics scraper (admin)
       requestBody:
         required: true
         content:
@@ -221,7 +228,7 @@ paths:
               required: [label, scope]
               properties:
                 label: { type: string, minLength: 1, maxLength: 100 }
-                scope: { type: string, enum: ["slack:act-as-verified-user", "checks:read"] }
+                scope: { type: string, enum: ["slack:act-as-verified-user", "checks:read", "metrics:read"] }
       responses:
         "201":
           description: The token. It is shown only in this response.

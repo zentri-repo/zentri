@@ -97,6 +97,7 @@ var expected = map[Action]string{
 	UserNoticesList:         "FFFFFFF.....",
 	UserNoticesAck:          "FFFFFFF.....",
 	MCPConnect:              ".......F....",
+	MetricsRead:             "FF..........",
 }
 
 func grantLetter(g Grant) byte {
@@ -145,6 +146,25 @@ func TestAuthorizeTableCoversEveryAction(t *testing.T) {
 		if !slices.Contains(Actions(), a) {
 			t.Errorf("expectations name unknown action %s", a)
 		}
+	}
+}
+
+// An integration token reads metrics only with scope metrics:read, and a
+// user token that somehow carries the scope does not pass as one.
+func TestMetricsReadNeedsTheIntegrationScope(t *testing.T) {
+	f := newFixture()
+	res := Resource{OrgID: f.org}
+	scraper := Principal{Kind: domain.TokenIntegration, OrgID: f.org, Scopes: []string{ScopeMetricsRead}}
+	if g := Authorize(scraper, MetricsRead, res); g != Full {
+		t.Fatalf("metrics:read integration got %v", g)
+	}
+	scraper.OrgID = f.otherOrg
+	if g := Authorize(scraper, MetricsRead, res); g != Deny {
+		t.Fatalf("integration of another org got %v", g)
+	}
+	user := Principal{Kind: domain.TokenUser, OrgID: f.org, Role: domain.RoleLead, Scopes: []string{ScopeMetricsRead}}
+	if g := Authorize(user, MetricsRead, res); g != Deny {
+		t.Fatalf("lead with a stray metrics:read scope got %v", g)
 	}
 }
 

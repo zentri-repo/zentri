@@ -88,7 +88,7 @@ These record choices made while building M1 that the decision above leaves open.
 7. **Integration tokens.** ADR-0003 gives no lifetime. They expire after 365 days and carry exactly one of their fixed scopes.
 8. **Authorization errors.** A denied request for a resource in another org returns 404, so IDs cannot be probed across orgs. A denied request in the caller's own org returns 403. A handler that returns without calling `authorize()` answers 500, never success.
 9. **Rate limits.** Per-token buckets apply after the token authenticates. Failed authentication counts against the client IP's anonymous bucket. The IP is the TCP peer. Forwarded headers are not trusted, because v0.1 expects no proxy in front of the coordinator.
-10. **Metrics.** `/metrics` needs no token, like `/healthz` and `/readyz`. Compose publishes the port on `127.0.0.1` only. Labels use the route pattern, never the raw path.
+10. **Metrics.** `/metrics` needs no token, like `/healthz` and `/readyz`. Compose publishes the port on `127.0.0.1` only. Labels use the route pattern, never the raw path. (Amended by ADR-0008: beyond loopback `/metrics` needs an admin or `metrics:read` token.)
 
 ## Pinned dependencies
 

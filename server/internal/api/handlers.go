@@ -36,7 +36,24 @@ func (s *Server) readyz() http.Handler {
 	})
 }
 
-func (s *Server) metrics() http.Handler { return s.d.Metrics.Handler() }
+func (s *Server) metrics() http.Handler {
+	h := s.d.Metrics.Handler()
+	if s.d.MetricsPublic {
+		return h
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p, err := s.authenticate(r)
+		if err != nil {
+			s.writeError(w, requestInfo(r), err)
+			return
+		}
+		if auth.Authorize(p, auth.MetricsRead, auth.Resource{OrgID: p.OrgID}) == auth.Deny {
+			s.writeError(w, requestInfo(r), apperr.Forbidden())
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
+}
 
 // pathID parses a UUID path parameter.
 func (c *call) pathID(name string) (uuid.UUID, error) {

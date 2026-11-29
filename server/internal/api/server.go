@@ -62,9 +62,12 @@ type Deps struct {
 	Intents  *intents.Service
 	Plans    *plans.Service
 	Metrics  *telemetry.Metrics
-	Tracing  *telemetry.Tracing
-	Log      *slog.Logger
-	Clock    clock.Clock
+	// MetricsPublic serves /metrics without a token. Set it only when the
+	// coordinator listens on loopback (see LoopbackAddr).
+	MetricsPublic bool
+	Tracing       *telemetry.Tracing
+	Log           *slog.Logger
+	Clock         clock.Clock
 }
 
 // Server is the HTTP handler.
@@ -393,4 +396,19 @@ func (c *call) decode(v any) error {
 		return apperr.Invalid("request body: one JSON object expected")
 	}
 	return nil
+}
+
+// LoopbackAddr reports whether a listen address binds loopback only:
+// localhost, 127.0.0.0/8 or ::1. An empty host binds every interface, and
+// an address that does not parse counts as beyond loopback.
+func LoopbackAddr(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil || host == "" {
+		return false
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }

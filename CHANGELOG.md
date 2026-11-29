@@ -79,6 +79,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- `/metrics` needs a bearer token when the coordinator listens beyond loopback, which includes Compose, where it listens on `:8080` in its container. An admin token passes, and so does an integration token with the new scope `metrics:read` (`POST /v1/integration-tokens`). On `127.0.0.1`, `::1`, or `localhost` it stays public (ADR-0008).
 - A session's `edits_fail_open` moved from `.zentri/session.json`, which the agent can write, into the launcher's `0600` state file next to the session token. While the coordinator is unreachable, the edit hook denies the edit when that file is missing, open to the group or others, or names another session.
 - A ticket named in passing no longer makes two tasks the same work. Only a ticket that is each task's subject decides, as M2's rule let "see LED-88" match a task for LED-88. Intents registered before this change keep the ticket they were stored with.
 - With an LLM configured, only the judge runs by default. The LLM extractor no longer runs unless `ZENTRI_LLM_STEPS` includes `extract`, so set `ZENTRI_LLM_STEPS=extract,judge` to keep the M2 behavior. On the 63 training pairs that name a ticket, it took `same_ticket` from 27 of 27 right to 17, because a ticket the model leaves out is demoted, and 48 of its 126 calls timed out at 25 s. It also adds a model call before the judge.

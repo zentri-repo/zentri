@@ -35,10 +35,13 @@ var SessionScopes = []string{
 const (
 	ScopeSlackActAsVerifiedUser = "slack:act-as-verified-user"
 	ScopeChecksRead             = "checks:read"
+	// ScopeMetricsRead lets a scraper read /metrics when the coordinator
+	// listens beyond loopback (ADR-0008).
+	ScopeMetricsRead = "metrics:read"
 )
 
 // IntegrationScopes lists the scopes an integration token may carry.
-var IntegrationScopes = []string{ScopeSlackActAsVerifiedUser, ScopeChecksRead}
+var IntegrationScopes = []string{ScopeSlackActAsVerifiedUser, ScopeChecksRead, ScopeMetricsRead}
 
 // ScopeAll is the scope of admin tokens.
 const ScopeAll = "*"

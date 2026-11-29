@@ -133,7 +133,7 @@ curl -s -H @<(printf 'Authorization: Bearer %s\n' "$(cat "$F")") -d '{"paths":["
 docker compose -f deploy/docker-compose.yml run --rm --no-deps server audit verify
 ```
 
-The API is described in [`server/internal/api/openapi.yaml`](server/internal/api/openapi.yaml), the schema in [`docs/architecture/schema.md`](docs/architecture/schema.md). Prometheus metrics are at `/metrics`. Set `OTEL_EXPORTER_OTLP_ENDPOINT` to export traces.
+The API is described in [`server/internal/api/openapi.yaml`](server/internal/api/openapi.yaml), the schema in [`docs/architecture/schema.md`](docs/architecture/schema.md). Prometheus metrics are at `/metrics`. Beyond loopback they need an admin token or an integration token with scope `metrics:read`. Set `OTEL_EXPORTER_OTLP_ENDPOINT` to export traces.
 
 A data volume created before M1 lacks the coordinator's database role. Reset it once with `docker compose -f deploy/docker-compose.yml down -v`.
 

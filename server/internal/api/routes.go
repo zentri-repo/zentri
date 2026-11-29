@@ -26,7 +26,9 @@ type Route struct {
 var routes = []Route{
 	{Method: "GET", Pattern: "/healthz", OperationID: "getHealth", raw: (*Server).healthz},
 	{Method: "GET", Pattern: "/readyz", OperationID: "getReady", raw: (*Server).readyz},
-	{Method: "GET", Pattern: "/metrics", OperationID: "getMetrics", raw: (*Server).metrics},
+	// /metrics is public on loopback. Beyond it, metrics() runs the token
+	// checks itself (ADR-0008).
+	{Method: "GET", Pattern: "/metrics", OperationID: "getMetrics", Action: auth.MetricsRead, raw: (*Server).metrics},
 
 	{Method: "POST", Pattern: "/v1/auth/redeem", OperationID: "redeemInvite", h: redeemInvite},
 	{Method: "GET", Pattern: "/v1/me", OperationID: "getMe", Action: auth.MeRead, h: getMe},

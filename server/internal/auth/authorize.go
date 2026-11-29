@@ -59,6 +59,8 @@ const (
 	UserNoticesAck         Action = "user_notices.ack"
 
 	MCPConnect Action = "mcp.connect"
+
+	MetricsRead Action = "metrics.read"
 )
 
 // Resource is what an action touches. Zero IDs mean "not applicable".
@@ -149,6 +151,10 @@ var rules = map[Action][]rule{
 	// the caller's own session, and each tool then authorizes its own
 	// actions (ADR-0007).
 	MCPConnect: {ownSession("")},
+
+	// /metrics asks for a token only when the coordinator listens beyond
+	// loopback (ADR-0008). Its resource is the caller's own org.
+	MetricsRead: {role(domain.RoleAdmin), integration(ScopeMetricsRead)},
 }
 
 // Actions lists every action in the table, for tests and route checks.
@@ -236,6 +242,16 @@ func ownSession(scope string) rule {
 			return Deny
 		}
 		return Full
+	}
+}
+
+// integration allows an integration token that carries scope.
+func integration(scope string) rule {
+	return func(p Principal, _ Resource) Grant {
+		if p.Kind == domain.TokenIntegration && p.HasScope(scope) {
+			return Full
+		}
+		return Deny
 	}
 }
 

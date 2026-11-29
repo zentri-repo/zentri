@@ -149,6 +149,7 @@ func TestAuthorizationEveryRoute(t *testing.T) {
 		"listUserNotices":        "1 1 1 1 1 1 0 0 0 0 1",
 		"ackUserNotices":         "1 1 1 1 1 1 0 0 0 0 1",
 		"mcpConnect":             "0 0 0 0 0 0 1 1 1 0 0",
+		"getMetrics":             "1 0 0 0 0 0 0 0 0 0 1",
 	}
 
 	seen := map[string]bool{}

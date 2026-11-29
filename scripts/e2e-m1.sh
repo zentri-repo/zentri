@@ -154,12 +154,18 @@ out=$(expect 200 POST "/v1/sessions/$sess_b/claims" "$tok_b" '{"paths":["README.
 echo "ending ana's session revoked its token and released README.md to ben"
 
 echo "--- metrics"
-metrics=$(curl -fsS "$base/metrics")
+# The server listens on :8080 inside its container, beyond loopback, so
+# /metrics wants an admin or a metrics:read integration token (ADR-0008).
+expect 401 GET /metrics "" >/dev/null
+expect 403 GET /metrics "$tok_b" >/dev/null
+scraper=$(expect 201 POST /v1/integration-tokens "$admin" '{"label":"prometheus","scope":"metrics:read"}' | jq -r .token)
+expect 200 GET /metrics "$admin" >/dev/null
+metrics=$(expect 200 GET /metrics "$scraper")
 for m in zentri_http_requests_total zentri_claims_total; do
   grep -q "^$m" <<<"$metrics" || fail "/metrics has no $m"
 done
 if grep -qE '/v1/sessions/[0-9a-f]{8}-' <<<"$metrics"; then fail "/metrics labels hold raw IDs"; fi
-echo "/metrics counts requests by route pattern"
+echo "/metrics wants a token beyond loopback and counts requests by route pattern"
 
 echo "--- database grants"
 psql_as() {

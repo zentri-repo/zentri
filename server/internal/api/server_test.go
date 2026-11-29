@@ -98,7 +98,7 @@ func TestProbes(t *testing.T) {
 
 func TestMetricsCountRequestsByRoutePattern(t *testing.T) {
 	m := telemetry.NewMetrics()
-	s := New(Deps{DB: fakeDB{}, Metrics: m, Authn: fakeAuthn{token: testToken, p: leadPrincipal()}})
+	s := New(Deps{DB: fakeDB{}, Metrics: m, MetricsPublic: true, Authn: fakeAuthn{token: testToken, p: leadPrincipal()}})
 	do(t, s, http.MethodGet, "/v1/projects/"+uuid.NewString(), "", nil)
 	rec := do(t, s, http.MethodGet, "/metrics", "", nil)
 	if rec.Code != http.StatusOK {
@@ -108,6 +108,54 @@ func TestMetricsCountRequestsByRoutePattern(t *testing.T) {
 	want := `zentri_http_requests_total{code="401",method="GET",route="/v1/projects/{project_id}"} 1`
 	if !strings.Contains(body, want) {
 		t.Fatalf("/metrics lacks %s", want)
+	}
+}
+
+// Beyond loopback, /metrics answers an admin or a metrics:read integration
+// token and refuses everyone else (ADR-0008).
+func TestMetricsNeedTokenBeyondLoopback(t *testing.T) {
+	admin := leadPrincipal()
+	admin.Role = domain.RoleAdmin
+	scraper := auth.Principal{TokenID: uuid.New(), Kind: domain.TokenIntegration, OrgID: uuid.New(),
+		Scopes: []string{auth.ScopeMetricsRead}, TokenHash: []byte("scraper-token-hash")}
+	checks := scraper
+	checks.Scopes, checks.TokenHash = []string{auth.ScopeChecksRead}, []byte("checks-token-hash")
+	cases := []struct {
+		name  string
+		p     auth.Principal
+		token string
+		want  int
+	}{
+		{"no token", admin, "", http.StatusUnauthorized},
+		{"wrong token", admin, "zt_u_wrong", http.StatusUnauthorized},
+		{"admin", admin, testToken, http.StatusOK},
+		{"metrics:read integration", scraper, testToken, http.StatusOK},
+		{"checks:read integration", checks, testToken, http.StatusForbidden},
+		{"lead", leadPrincipal(), testToken, http.StatusForbidden},
+		{"session", sessionPrincipal(), testToken, http.StatusForbidden},
+	}
+	for _, c := range cases {
+		s := New(Deps{DB: fakeDB{}, Metrics: telemetry.NewMetrics(), Authn: fakeAuthn{token: testToken, p: c.p}})
+		rec := do(t, s, http.MethodGet, "/metrics", c.token, nil)
+		if rec.Code != c.want {
+			t.Errorf("%s: got %d, want %d", c.name, rec.Code, c.want)
+		}
+		if c.want == http.StatusOK && !strings.Contains(rec.Body.String(), "zentri_sessions_abandoned_total") {
+			t.Errorf("%s: body is not the metrics", c.name)
+		}
+	}
+}
+
+func TestLoopbackAddr(t *testing.T) {
+	cases := map[string]bool{
+		"127.0.0.1:8080": true, "127.0.0.2:8080": true, "[::1]:8080": true, "localhost:8080": true, "LOCALHOST:1": true,
+		":8080": false, "0.0.0.0:8080": false, "[::]:8080": false, "10.0.0.5:8080": false,
+		"example.com:8080": false, "127.0.0.1": false, "": false,
+	}
+	for addr, want := range cases {
+		if got := LoopbackAddr(addr); got != want {
+			t.Errorf("LoopbackAddr(%q) = %v, want %v", addr, got, want)
+		}
 	}
 }
 
