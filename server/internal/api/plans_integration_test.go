@@ -324,6 +324,29 @@ func TestPlansSnapshotsAndDiffsOverHTTP(t *testing.T) {
 		}
 	})
 
+	t.Run("thirty plans and thirty snapshots a minute", func(t *testing.T) {
+		// A session of its own for each route, so the token's REST bucket
+		// (60) is not what runs out.
+		for route, tc := range map[string]struct {
+			body any
+			code string
+		}{
+			"plans":     {map[string]any{"summary": "again"}, "plan_rate_limited"},
+			"snapshots": {snapshotWith0(), "snapshot_rate_limited"},
+		} {
+			d, dTok := w.Session(t, bob, project)
+			for i := range 30 {
+				if res := w.Do(t, "POST", sessionPath(d, route), dTok.Token, tc.body); res.Status != http.StatusCreated {
+					t.Fatalf("%s %d: %d %s", route, i+1, res.Status, res.Body)
+				}
+			}
+			if res := w.Do(t, "POST", sessionPath(d, route), dTok.Token, tc.body); res.Status != http.StatusTooManyRequests ||
+				res.ErrorCode() != tc.code {
+				t.Errorf("%s 31: %d %s, want 429 %s", route, res.Status, res.Body, tc.code)
+			}
+		}
+	})
+
 	t.Run("an ended session sends nothing", func(t *testing.T) {
 		for _, to := range []domain.SessionStatus{domain.SessionRunning, domain.SessionDone} {
 			if _, err := w.Sessions.Transition(ctx, bTok.P.Actor(), b.ID, to); err != nil {

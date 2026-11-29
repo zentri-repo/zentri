@@ -266,6 +266,7 @@ func TestOtherOrgsSeeNothing(t *testing.T) {
 		"/v1/sessions/" + c.session.String(),
 		"/v1/sessions/" + c.session.String() + "/claims",
 		"/v1/sessions/" + c.session.String() + "/notices",
+		"/v1/sessions/" + c.session.String() + "/diff",
 		"/v1/projects/" + c.project.String() + "/intents",
 		"/v1/projects/" + c.project.String() + "/intent-thresholds",
 		"/v1/intents/" + c.intent.String(),
