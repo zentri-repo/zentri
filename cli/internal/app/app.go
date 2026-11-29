@@ -51,6 +51,9 @@ type Deps struct {
 	HookTimings hook.Timings
 	// AgentVersion returns what `program --version` prints.
 	AgentVersion func(ctx context.Context, program string) (string, error)
+	// Command runs a program without a shell and returns its standard
+	// output. A missing program's error wraps exec.ErrNotFound.
+	Command func(ctx context.Context, program string, args ...string) (string, error)
 }
 
 // SystemDeps returns the real outside world.
@@ -69,17 +72,34 @@ func SystemDeps() Deps {
 		Hostname:          os.Hostname,
 		HeartbeatInterval: time.Minute,
 		AgentVersion:      agentVersion,
+		Command:           runCommand,
 	}
 }
 
 // agentVersion runs `program --version` without a shell and returns its
 // standard output.
 func agentVersion(ctx context.Context, program string) (string, error) {
+	return runCommand(ctx, program, "--version")
+}
+
+// runCommand runs program without a shell, for at most 10 seconds, and
+// returns its standard output. A failed run's error carries the first line
+// of its standard error.
+func runCommand(ctx context.Context, program string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, program, "--version").Output() //nolint:gosec // G204: the agent the person chose to run, and no shell.
+	cmd := exec.CommandContext(ctx, program, args...) //nolint:gosec // G204: a program the person chose to run, and no shell.
+	// A child that keeps the output open cannot hold zt past the timeout.
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
 	if err != nil {
-		return "", fmt.Errorf("run %s --version: %w", program, err)
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			if line, _, _ := strings.Cut(strings.TrimSpace(string(exit.Stderr)), "\n"); line != "" {
+				err = fmt.Errorf("%w: %s", err, line)
+			}
+		}
+		return "", fmt.Errorf("run %s: %w", strings.Join(append([]string{program}, args...), " "), err)
 	}
 	return string(out), nil
 }
@@ -117,6 +137,7 @@ func NewRoot(name string, d Deps) *cobra.Command {
 		newUploadCmd(d),
 		newMCPCmd(d),
 		newHookCmd(d),
+		newDoctorCmd(d),
 	)
 	return root
 }

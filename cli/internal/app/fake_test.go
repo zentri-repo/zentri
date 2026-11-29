@@ -6,11 +6,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -293,6 +295,15 @@ type harness struct {
 	version    string
 	versionErr error
 	versions   []string
+	// tools is what Command gives for each program. A program missing
+	// here is not on PATH.
+	tools map[string]fakeTool
+}
+
+// fakeTool is what one program prints, or how it fails.
+type fakeTool struct {
+	out string
+	err error
 }
 
 func newHarness(t *testing.T) *harness {
@@ -362,6 +373,16 @@ func (h *harness) run(args ...string) (stdout, stderr string, err error) {
 		AgentVersion: func(_ context.Context, program string) (string, error) {
 			h.versions = append(h.versions, program)
 			return h.version, h.versionErr
+		},
+		Command: func(ctx context.Context, program string, _ ...string) (string, error) {
+			if _, ok := ctx.Deadline(); !ok {
+				h.t.Errorf("zt ran %s with no deadline", program)
+			}
+			t, ok := h.tools[program]
+			if !ok {
+				return "", fmt.Errorf("run %s: %w", program, exec.ErrNotFound)
+			}
+			return t.out, t.err
 		},
 	}
 	root := NewRoot("zt", d)
