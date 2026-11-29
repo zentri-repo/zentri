@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package app
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"time"
+)
+
+const (
+	coordinatorTimeout   = 30 * time.Second
+	maxCoordinatorReply  = 8 << 20
+	maxCoordinatorErrors = 64 << 10
+)
+
+// Errors the coordinator client returns. Branch on them with errors.Is.
+var (
+	// ErrCoordinatorUnavailable means the coordinator did not answer, or
+	// answered 429 or 5xx. A retry may succeed.
+	ErrCoordinatorUnavailable = errors.New("coordinator is unavailable")
+	// ErrCoordinatorRefused means the coordinator answered 4xx. The error
+	// carries its code and message.
+	ErrCoordinatorRefused = errors.New("coordinator refused the merge check")
+	// ErrCoordinatorBadResponse means a 200 reply was not a merge check
+	// result.
+	ErrCoordinatorBadResponse = errors.New("coordinator reply is not a merge check result")
+)
+
+// MergeCheckRequest is the merge check's body (ADR-0008, 4.2).
+type MergeCheckRequest struct {
+	HeadRef     string   `json:"head_ref"`
+	HeadSHA     string   `json:"head_sha"`
+	BaseRef     string   `json:"base_ref"`
+	PullRequest int      `json:"pull_request"`
+	Files       []string `json:"files"`
+}
+
+// MergeCheckResult is the merge check's verdict (ADR-0008, 4.5).
+type MergeCheckResult struct {
+	Conclusion Conclusion `json:"conclusion"`
+	Summary    string     `json:"summary"`
+	SessionID  string     `json:"session_id"`
+	Findings   []Finding  `json:"findings"`
+}
+
+// Finding is one broken rule on one path.
+type Finding struct {
+	Rule      string `json:"rule"`
+	Path      string `json:"path"`
+	SessionID string `json:"session_id"`
+	IntentID  string `json:"intent_id"`
+}
+
+// Coordinator runs the merge check.
+type Coordinator interface {
+	MergeCheck(ctx context.Context, projectID string, req MergeCheckRequest) (MergeCheckResult, error)
+}
+
+// CoordinatorClient is the coordinator over HTTP. It authenticates with an
+// integration token that has checks:read.
+type CoordinatorClient struct {
+	base  *url.URL
+	token Secret
+	http  *http.Client
+	// RetryDelays are the waits before each retry of an unavailable
+	// coordinator. Set it before the first call.
+	RetryDelays []time.Duration
+}
+
+// NewCoordinatorClient returns a client for the coordinator at base.
+func NewCoordinatorClient(base *url.URL, token Secret) *CoordinatorClient {
+	return &CoordinatorClient{
+		base:        base,
+		token:       token,
+		http:        newHTTPClient(coordinatorTimeout),
+		RetryDelays: []time.Duration{time.Second, 3 * time.Second},
+	}
+}
+
+// MergeCheck implements Coordinator. It retries only when the coordinator
+// is unavailable.
+func (c *CoordinatorClient) MergeCheck(ctx context.Context, projectID string, req MergeCheckRequest) (MergeCheckResult, error) {
+	if req.Files == nil {
+		req.Files = []string{}
+	}
+	body, err := json.Marshal(req)
+	if err != nil {
+		return MergeCheckResult{}, err
+	}
+	u := c.base.JoinPath("v1", "projects", projectID, "merge-check")
+	for attempt := 0; ; attempt++ {
+		res, err := c.mergeCheckOnce(ctx, u, body)
+		if !errors.Is(err, ErrCoordinatorUnavailable) || attempt >= len(c.RetryDelays) {
+			return res, err
+		}
+		select {
+		case <-ctx.Done():
+			return MergeCheckResult{}, fmt.Errorf("%w: %w", ErrCoordinatorUnavailable, ctx.Err())
+		case <-time.After(c.RetryDelays[attempt]):
+		}
+	}
+}
+
+func (c *CoordinatorClient) mergeCheckOnce(ctx context.Context, u *url.URL, body []byte) (MergeCheckResult, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(body))
+	if err != nil {
+		return MergeCheckResult{}, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token.Reveal())
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", userAgent)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		// The error names the URL, which holds no secret.
+		return MergeCheckResult{}, fmt.Errorf("%w: %w", ErrCoordinatorUnavailable, err)
+	}
+	defer resp.Body.Close()
+	switch {
+	case resp.StatusCode == http.StatusOK:
+	case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxCoordinatorErrors))
+		return MergeCheckResult{}, fmt.Errorf("%w: status %d", ErrCoordinatorUnavailable, resp.StatusCode)
+	default:
+		var e struct {
+			Error struct {
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		_ = json.NewDecoder(io.LimitReader(resp.Body, maxCoordinatorErrors)).Decode(&e)
+		return MergeCheckResult{}, fmt.Errorf("%w: status %d: %s: %s", ErrCoordinatorRefused, resp.StatusCode,
+			cleanLine(e.Error.Code, 64), cleanLine(e.Error.Message, 512))
+	}
+	var res MergeCheckResult
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxCoordinatorReply)).Decode(&res); err != nil {
+		return MergeCheckResult{}, fmt.Errorf("%w: %w", ErrCoordinatorBadResponse, err)
+	}
+	if res.Conclusion != Success && res.Conclusion != Failure {
+		return MergeCheckResult{}, fmt.Errorf("%w: conclusion is not success or failure", ErrCoordinatorBadResponse)
+	}
+	return res, nil
+}
