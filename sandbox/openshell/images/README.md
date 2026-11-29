@@ -27,6 +27,20 @@ against the value pinned in the Dockerfile, so `curl` does not reach the
 final image. The stub image keeps `curl`, because the e2e test uses it to
 show that egress to an unlisted host is denied.
 
+## Test
+
+```sh
+make e2e-openshell
+```
+
+`scripts/e2e-openshell.sh` builds the stub image, runs a private OpenShell
+gateway and a coordinator, and runs one stub session in a real sandbox
+through `zt start --launcher openshell`. It downloads the OpenShell v0.1.10
+CLI and gateway into `~/.cache/zentri/openshell/v0.1.10` and checks their
+sha256 on every run. `OPENSHELL_BIN` and `OPENSHELL_GATEWAY_BIN` name other
+binaries. The test removes the images it built when it ends, unless
+`E2E_OPENSHELL_KEEP_IMAGES=1` is set. It is not part of `make e2e`.
+
 ## What every image holds
 
 - The base `nvcr.io/nvidia/base/ubuntu:24.04`, pinned by digest. It is the

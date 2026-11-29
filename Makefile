@@ -27,7 +27,7 @@ COMPOSE := docker compose -f deploy/docker-compose.yml
 AGENT ?= stub
 
 .DEFAULT_GOAL := help
-.PHONY: help build test test-integration lint dev e2e sandbox-image release-dry-run demo clean
+.PHONY: help build test test-integration lint dev e2e e2e-openshell sandbox-image release-dry-run demo clean
 
 help: ## List targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -62,6 +62,9 @@ e2e: ## Run the end-to-end tests (needs make build, Docker, git, curl, jq, opens
 	scripts/e2e-m2.sh
 	scripts/e2e-m3.sh
 	scripts/e2e-m4.sh
+
+e2e-openshell: build ## Run the stub agent in a real OpenShell sandbox (needs Docker, Go, git, curl, jq and openssl; not part of e2e)
+	LDFLAGS='$(LDFLAGS)' scripts/e2e-openshell.sh
 
 sandbox-image: build ## Build the local OpenShell image for AGENT (claude-code, codex, opencode or stub; default stub)
 	LDFLAGS='$(LDFLAGS)' scripts/build-sandbox-image.sh $(AGENT)
