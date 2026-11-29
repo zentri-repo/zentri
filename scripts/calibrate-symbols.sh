@@ -21,7 +21,7 @@ bin=$(mktemp -d)
 name=""
 cleanup() {
   rm -rf "$bin"
-  [[ -z $name ]] || docker rm -f "$name" >/dev/null 2>&1 || true
+  [[ -z $name ]] || docker rm -f -v "$name" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 

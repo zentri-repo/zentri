@@ -27,7 +27,7 @@ name="zentri-itest-$$"
 password=$(openssl rand -hex 24)
 
 cleanup() {
-  docker rm -f "$name" >/dev/null 2>&1 || true
+  docker rm -f -v "$name" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
