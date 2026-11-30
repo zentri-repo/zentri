@@ -51,8 +51,10 @@ func (g *GitHub) Open(ctx context.Context, pr PR) (string, error) {
 	return "", errors.New("zt has no GitHub login to open the pull request with: run gh auth login, or set GH_TOKEN or GITHUB_TOKEN")
 }
 
+// ghLoggedIn reports whether gh's active account on github.com works.
+// --active leaves out the other accounts, whose problems would fail it too.
 func (g *GitHub) ghLoggedIn(ctx context.Context) bool {
-	_, err := g.runGh(ctx, "auth", "status", "--hostname", "github.com")
+	_, err := g.runGh(ctx, "auth", "status", "--active", "--hostname", "github.com")
 	return err == nil
 }
 

@@ -282,7 +282,7 @@ func TestOpenWithGh(t *testing.T) {
 		t.Fatalf("Open = %q", got)
 	}
 	want := [][]string{
-		{"auth", "status", "--hostname", "github.com"},
+		{"auth", "status", "--active", "--hostname", "github.com"},
 		{"pr", "create", "--repo=acme/app", "--head=zentri/task", "--title=-n starts with a dash", "--body=Session 1.", "--base=main"},
 	}
 	if calls := ghCalls(t, dir); !slices.EqualFunc(calls, want, slices.Equal) {
