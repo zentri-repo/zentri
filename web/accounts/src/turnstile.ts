@@ -44,7 +44,7 @@ export function turnstileVerifier(options: {
       body.set('idempotency_key', options.idempotencyKey());
       const response = await options.fetch(SITEVERIFY_URL, { method: 'POST', body });
       if (!response.ok) return false;
-      const result = SiteverifyResponse.safeParse(await response.json());
+      const result = SiteverifyResponse.safeParse(await response.json().catch(() => null));
       if (!result.success || !result.data.success) return false;
       // Test secrets answer without an action and with a fixed hostname, so only real
       // secrets can be held to both.

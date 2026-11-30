@@ -46,7 +46,7 @@ export function githubClient(options: {
         'x-github-api-version': API_VERSION,
       },
     });
-    return response.ok ? response.json() : null;
+    return response.ok ? response.json().catch(() => null) : null;
   }
 
   return {
@@ -74,7 +74,7 @@ export function githubClient(options: {
         }),
       });
       if (!tokenResponse.ok) return null;
-      const token = TokenResponse.safeParse(await tokenResponse.json());
+      const token = TokenResponse.safeParse(await tokenResponse.json().catch(() => null));
       if (!token.success) return null;
       const user = UserResponse.safeParse(await api(token.data.access_token, '/user'));
       const emails = EmailsResponse.safeParse(await api(token.data.access_token, '/user/emails'));
