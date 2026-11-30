@@ -557,8 +557,11 @@ reply=$(reply_to "$res")
 jq -e '.text | contains("already reviewed")' <<<"$reply" >/dev/null || fail "a second review: $reply"
 trail=$(sql "SELECT string_agg(action || ' by ' || actor_kind, ', ' ORDER BY seq) FROM audit_log WHERE target_kind = 'decision' AND target_id = '$decision_id'")
 [[ $trail == "decision.propose by session, decision.review by user" ]] || fail "the decision's audit trail: $trail"
-"${compose[@]}" logs --no-color server | grep -F '"via":"slack"' | grep -qF '"route":"/v1/decisions/{decision_id}/review"' ||
-  fail "the server log does not say the review came through Slack"
+bot_token_id=$(sql "SELECT id FROM tokens WHERE kind = 'integration' AND label = 'slack-bot' AND scopes = ARRAY['slack:act-as-verified-user']")
+[[ $bot_token_id =~ $uuid_re ]] || fail "the bot's integration token is not on record with its one scope: $bot_token_id"
+"${compose[@]}" logs --no-color server | grep -F '"via":"slack"' | grep -F "\"token_id\":\"$bot_token_id\"" |
+  grep -qF '"route":"/v1/decisions/{decision_id}/review"' ||
+  fail "the server log does not say the review came through Slack on the bot's token"
 echo "the stranger, ben (engineer) and pam (requester) were refused; lea approved; the replay got 401; a second review is refused"
 
 # --- 5. the model router ------------------------------------------------------
