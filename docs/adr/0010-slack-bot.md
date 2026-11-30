@@ -1,6 +1,6 @@
 # 0010. The Slack bot: identity links, acting as a linked user, and a delivery outbox
 
-- Status: Accepted. M5 slice B builds it against a fake Slack. No real Slack workspace has run it.
+- Status: Accepted. M5 slice B built it against a fake Slack ([As built](#as-built)). No real Slack workspace has run it.
 - Date: 2026-11-29
 - Deciders: owner (approved M5 slice B on 2026-11-29)
 
@@ -126,7 +126,7 @@ Migration `00010` adds `slack_links`, `slack_link_codes`, and `slack_deliveries`
 
 ## As built
 
-This entry covers the coordinator side, built on 2026-11-29 on the branch `m5b/slack-server` from `c33f1a5`, then rebased onto `af9cbfd` after the bot and the model router merged, up to the commit that adds it. The hashes below are the rebased ones. The bot in `integrations/slack-bot` is built on its own branch and records itself. Nothing is pushed, so CI has not run it.
+This entry covers the coordinator side, built on 2026-11-29 on the branch `m5b/slack-server` from `c33f1a5`, then rebased onto `af9cbfd` after the bot and the model router merged, up to the commit that adds it. The hashes below are the rebased ones. The bot in `integrations/slack-bot` was built on its own branch, from `531db39` to `ef2bade`, and its README records how to run it. The end-to-end run that joins the two, `scripts/e2e-m5b.sh`, came after both merged (`dcff78e`, `2046023`, and the commit that adds its results here). Nothing is pushed, so CI has not run it.
 
 ### What the coordinator side built
 
@@ -149,6 +149,7 @@ This entry covers the coordinator side, built on 2026-11-29 on the branch `m5b/s
 6. **The header's edges.** A malformed header, or more than one, is 400. The header on any token but the bot's is 401 `unauthenticated`. `POST /v1/integrations/slack/links` needs the header (400 without it) and acts as the bot, not as a linked user. A server built with no Slack service refuses the header.
 7. **What a delegated principal holds.** It carries the scope of a user token for the user's role, marked as via Slack. `GET /v1/me` adds `"via": "slack"`. `/mcp` refuses it with 403. Request logs add `via=slack` and the integration token's ID.
 8. **An ack of a delivery in another org is 404.** The coordinator reads the delivery's org before it authorizes, as for other org-owned rows.
+9. **Queued work starts with `zt start --queued`, and not every engineer may start it.** Section 3.5 names `zt start --intent`, which does not exist. The flag that starts a queued intent is `zt start --queued <intent> [prompt]`, from M2. Its action, `intents.start`, lets a `lead` start any queued intent and an `engineer` only one they own, so work a requester asks for from Slack waits for a lead. The session belongs to the person who starts it. `scripts/e2e-m5b.sh` shows an engineer refused with 403 and a lead starting it.
 
 ### Known limits
 
@@ -166,10 +167,22 @@ On 2026-11-29, on macOS against Docker Desktop, before the rebase, at `308d6ce` 
 - `make test-integration` passed against a fresh Postgres 16 with pgvector, including the 13 Slack integration tests named under T10, T48, T49, and T50 in the threat model. In the first run one test outside this work failed, `TestPreCommitClaimsTheStagedFilesAndWarnsAboutHeldOnes` in `cli/internal/hook`, which this branch does not change. It passed five runs on its own, and a second full run of `make test-integration` passed.
 - `scripts/e2e-m5.sh` passed after `make build`, in 15 seconds.
 
+On 2026-11-29, on macOS against Docker Desktop, on `main` after both branches merged, `scripts/e2e-m5b.sh` passed five runs in a row, in 17 s each where timed. The first run failed only because the script did not expect the bot to log its refusal of an unsigned probe. It runs the built bot in HTTP mode between the fake Slack in `integrations/slack-bot/src/fake` and the coordinator image in Compose, with the real `zt`, a fake `tmux`, and a fake `claude`. It shows:
+
+- `/zentri link` with a forged signature and with a timestamp 400 s old each get a bare 401 and reach nobody, and the code they carried still links its owner. A used code links nobody.
+- A requester asks from Slack for the work an engineer is doing. She is told it duplicates work in progress and offered watch or escalate, and nothing is registered until she picks watch. She then asks for new work, and it is stored `queued` with no session. A Slack user with no link is refused.
+- An engineer's `zt start --queued` of that intent gets 403. A lead starts it, and her agent gets the requester's task.
+- An agent's question reaches its engineer through the outbox. He answers in the modal, and the agent reads the answer over MCP. An unlinked user and a requester are refused.
+- The fake Slack fails the next post with a 503. The bot reports a retry, and the row is delivered on attempt 2, at least 1 s later with `ZENTRI_SLACK_RETRY_BASE=1s`.
+- An unlinked user, an engineer, and a requester cannot approve or reject a high-risk decision. A lead approves it, a replay of her click gets 401, and a second review is refused. The audit entries are `decision.propose by session, decision.review by user`, and the server's request log shows `via: slack` and the bot token's ID on the review.
+- After `zt slack unlink` the bot no longer acts for that person.
+- No bot token, signing secret, integration token, admin or user token, or link code is in the bot's log or the server's log, and no link code is in the CLI's output beyond `zt slack link`.
+
 ### Not yet verified
 
 - No real Slack workspace and no running bot has called these routes. The Go integration tests call them over HTTP with a generated integration token.
-- The end-to-end run through the bot and the fake Slack belongs to the bot's branch and has not run against this one.
+- Socket Mode, the default transport, has not run. Its client opens a WebSocket to Slack, which the fake does not serve, so `scripts/e2e-m5b.sh` runs the bot in HTTP mode.
+- The Slack app manifest in `integrations/slack-bot/manifest.yaml` has not been installed in a workspace.
 - CI has not run the branch.
 
 ## Consequences

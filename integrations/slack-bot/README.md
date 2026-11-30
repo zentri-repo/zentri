@@ -9,7 +9,7 @@ The bot decides nothing. It sends each request to the coordinator as the Slack u
 | In Slack | What happens |
 | --- | --- |
 | `/zentri link <code>` | Links your Slack account to your Zentri user. Get the code with `zt slack link`, or from an admin. |
-| `/zentri request <project> <what you need>` | Checks the request against work in progress. New work is registered at once. Matching work shows the matches and a button for each choice the coordinator allows, such as merge or queue. |
+| `/zentri request <project> <what you need>` | Checks the request against work in progress. New work is registered at once and waits in the queue until a lead, or its owner when an engineer, starts it with `zt start --queued <intent>`. Matching work shows the matches and a button for each choice the coordinator allows, such as merge or queue. |
 | **Answer** on a question | Opens a form. Your answer goes to the agent that asked, and the message shows it. |
 | **Approve** or **Reject** on a decision | Records your review. The message shows the outcome in place of the buttons. |
 | `/zentri unlink` | Removes the link. |
@@ -90,7 +90,7 @@ The bot logs JSON lines on stdout. They carry request IDs, action names, outcome
 | `POST /_reset` | Clears the calls and the failures. |
 | `POST /response/<id>` | A response URL. Each post is recorded as the method `response_url`. |
 
-`dist/fake/send.js` sends a signed request to a bot in HTTP mode, as Slack would. It reads the signing secret from a file. `--forge` signs with a wrong secret, `--skew N` moves the timestamp by N seconds, and `--replay` sends the same signed request twice. It prints one JSON line per response.
+`dist/fake/send.js` sends a signed request to a bot in HTTP mode, as Slack would. It reads the signing secret from a file. `--forge` signs with a wrong secret, `--skew=N` moves the timestamp by N seconds (the `=` form lets N be negative), and `--replay` sends the same signed request twice. It prints one JSON line per response.
 
 ```sh
 node integrations/slack-bot/dist/fake/serve.js --port 3999 &
@@ -104,6 +104,6 @@ Run the bot with `SLACK_MODE=http` and `SLACK_API_URL=http://127.0.0.1:3999/api/
 
 ## Develop
 
-`make build test lint` builds, tests, and lints the bot with the rest of the repository. Inside this folder, `pnpm test` runs the Vitest suite and `pnpm lint` runs ESLint, `tsc --noEmit`, and Prettier. The tests run the real Bolt app, the HTTP receiver, and the Web API client against the fake Slack and a fake coordinator. The handler, outbox, and receiver tests check that no log line holds a secret.
+`make build test lint` builds, tests, and lints the bot with the rest of the repository. Inside this folder, `pnpm test` runs the Vitest suite and `pnpm lint` runs ESLint, `tsc --noEmit`, and Prettier. The tests run the real Bolt app, the HTTP receiver, and the Web API client against the fake Slack and a fake coordinator. `scripts/e2e-m5b.sh`, in `make e2e`, runs the built bot between the fake Slack and the real coordinator. The handler, outbox, and receiver tests check that no log line holds a secret.
 
 Socket Mode is not covered by the tests, because its client cannot be pointed at the fake. Pending work requests live in the bot's memory for 15 minutes, so a restart drops them and the person asks again.

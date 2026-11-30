@@ -9,23 +9,24 @@ All participants follow the [Code of Conduct](CODE_OF_CONDUCT.md). Report securi
 You need:
 
 - Go, at the version in `go.mod` or newer
-- Docker with Compose v2, for `make dev` and `make e2e`
-- `shellcheck`, for `make lint` when the repository has shell scripts
-- `make`, `git`, and `curl`
+- Node 22.19 or later and pnpm, for the Slack bot in `integrations/slack-bot`. `corepack enable` provides the pnpm version that its `package.json` pins
+- Docker with Compose v2, for `make dev`, `make test-integration`, and `make e2e`
+- `shellcheck`, for `make lint`
+- `make`, `git`, `curl`, `jq`, `openssl`, and `python3`, the last three for `make e2e`
 
 `make lint` and `make release-dry-run` run golangci-lint and GoReleaser through `go run` at pinned versions, so you do not install them.
 
 | Target | What it does |
 | --- | --- |
 | `make help` | List the targets |
-| `make build` | Build `bin/zentri`, `bin/zentri-server`, and the `bin/zt` symlink (static, `CGO_ENABLED=0`) |
-| `make test` | Unit tests with the race detector |
-| `make test-integration` | Tests behind the `integration` build tag. They read `ZENTRI_TEST_DATABASE_URL`. |
-| `make lint` | golangci-lint, shellcheck, and the license-header check |
+| `make build` | Build `bin/zentri`, `bin/zentri-server`, and the `bin/zt` symlink (static, `CGO_ENABLED=0`), and the Slack bot into `integrations/slack-bot/dist` |
+| `make test` | Go unit tests with the race detector, the terminal kit's smoke test, and the Slack bot's Vitest suite |
+| `make test-integration` | Tests behind the `integration` build tag. They read `ZENTRI_TEST_DATABASE_URL`, or start a throwaway Postgres container. |
+| `make lint` | golangci-lint, shellcheck, the license-header check, the OpenShell policy check, and ESLint, `tsc`, and Prettier on the Slack bot |
 | `make dev` | Run Postgres (pgvector) and the coordinator with Docker Compose |
-| `make e2e` | Bring the stack up, check it, and tear it down (`scripts/e2e-m0.sh`) |
+| `make e2e` | One end-to-end script per milestone, `scripts/e2e-m0.sh` to `scripts/e2e-m5b.sh`. Each brings up its own Compose project and removes it. Run `make build` first. |
 | `make release-dry-run` | A GoReleaser snapshot build into `dist/`. Nothing is published. |
-| `make clean` | Remove `bin/` and `dist/` |
+| `make clean` | Remove `bin/`, `dist/`, and `integrations/slack-bot/dist/` |
 
 To run the stack locally:
 
@@ -39,7 +40,7 @@ curl -fsS localhost:8080/readyz
 Before you open a pull request, run:
 
 ```sh
-make lint test build e2e
+make build test test-integration lint e2e
 ```
 
 ## License headers

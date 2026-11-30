@@ -63,7 +63,7 @@ Checked on 2026-11-29.
 
 ## As built
 
-Built on 2026-11-29 on branch `m5b/router`, from `c33f1a5` to the commit that adds this entry. Nothing is pushed, so CI has not run it.
+Built on 2026-11-29 on branch `m5b/router`, from `c33f1a5` to `af9cbfd`, the commit that adds this entry. `scripts/e2e-m5b.sh` tests it from `main` since `dcff78e`. Nothing is pushed, so CI has not run it.
 
 ### What was built
 
@@ -113,6 +113,7 @@ Run locally on macOS with Docker Desktop on 2026-11-29, before CI.
 - `make build test lint` passed, and `make test-integration` passed against pgvector/pgvector:pg16 in 3 min 26 s. One earlier integration run failed `TestPreCommitClaimsTheStagedFilesAndWarnsAboutHeldOnes` in `cli/internal/hook`, which this slice does not change, while another worktree's gates ran on the same machine. Its 400 ms pre-commit deadline passed ten runs out of ten alone.
 - `scripts/e2e-m5.sh` passed in 16 s after `make build`.
 - A throwaway script outside the repository ran the real `zt` against the coordinator image in Compose, with a fake tmux and a fake `claude`. The router showed off. An engineer's `zt router set` got the lead-only message. A lead set it. An `api-key` typo task launched `claude` with `--model claude-haiku-4-5`, a billing task with `--model claude-opus-4-1`, and a subscription task with no `--model`. `zt stats` said 1 cheap, 1 frontier, 1 on the agent's own model, and `session_routes` held the three rows.
+- After the merge to `main`, `scripts/e2e-m5b.sh` (in `make e2e`) runs the same scenario in the repository. An engineer's `zt router set` is refused. With the router on, an `api-key` typo fix launches the fake `claude` with `--model claude-haiku-4-5` (cheap, by `cheap_term`), a redesign with `--model claude-opus-4-1` (frontier, by `frontier_term`), and a subscription task with no `--model`. `session_routes` holds the three rows, and `zt stats --json` gives `routing` as 1 cheap, 1 frontier, and 1 skipped. It passed five runs in a row on macOS against Docker Desktop on 2026-11-29.
 
 ### Not yet verified
 

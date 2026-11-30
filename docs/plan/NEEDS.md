@@ -42,7 +42,8 @@ Never paste these into chat or commit them. Each one goes into a CI secret or a 
 | A coordinator that GitHub's runners can reach over TLS, such as a public HTTPS URL or a self-hosted runner on the tailnet | The Action and the App call `POST /v1/projects/{id}/merge-check` from GitHub's side | M4 |
 | For the Action: an integration token with scope `checks:read` in the secret `ZENTRI_CHECK_TOKEN`, the variables `ZENTRI_URL` and `ZENTRI_PROJECT_ID`, and branch protection that requires `zentri merge check`. While `zentri-repo/zentri` is private, either allow other repositories to use its actions or copy the action into the test repository ([setup](../../integrations/github-check/README.md#setup)) | The Action as a gate | M4 |
 | For the App: a GitHub App the owner creates with Checks read and write, Pull requests read, Metadata read, and the `pull_request` event. Its App ID and private key, a webhook secret of at least 16 bytes, a webhook URL over TLS, a host to run `zentri-github-check`, the repository-to-project map, a `checks:read` integration token, and branch protection that requires `zentri/merge-check` ([setup](../../integrations/github-check/app/README.md#what-the-owner-creates)) | The App as a gate. It is tested only against fakes until then | M4 |
-| A Slack workspace, the Slack app, its tokens and IDs, and a Zentri integration token, as [Slack](#slack) lists | Running the Slack bot in a real workspace. It is tested only against a fake Slack and a fake coordinator | M5 slice B |
+| A Slack workspace, the Slack app, its tokens and IDs, and a Zentri integration token, as [Slack](#slack) lists | Running the Slack bot in a real workspace. Its tests use a fake Slack and a fake coordinator, and `scripts/e2e-m5b.sh` runs it between a fake Slack and the real coordinator in HTTP mode. Socket Mode, the default, has not run | M5 slice B |
+| Optional. For each project that turns on the model router, the `cheap` and `frontier` model names for each agent it uses, and an API key test account, never the owner's, for Claude Code, Codex, or OpenCode | A lead sets the names with `zt router set` ([ADR-0011](../adr/0011-model-router.md)). Zentri ships no default model names. A smoke test that a real agent starts on a routed model. `scripts/e2e-m5b.sh` checks the `--model` argv of a fake `claude` only | M5 slice B (optional) |
 | Optional. A GitHub test repository, never a production one, with a `gh` login or a token for it | A smoke test of `zt done --push --pr` against real GitHub. The tests push to a local bare repository and open pull requests against a fake GitHub API and a fake `gh` only | M5 (optional) |
 | Cloudflare account ID, API token, D1 database ID, Turnstile site key and secret | Accounts Worker, Pages | M6 |
 | Email provider API key (Resend or Postmark) | Magic-link email | M6 |
@@ -52,7 +53,7 @@ Never paste these into chat or commit them. Each one goes into a CI secret or a 
 
 ## Slack
 
-The Slack bot ([ADR-0010](../adr/0010-slack-bot.md)) needs these to run in a real workspace. Put each secret in its own file with mode `0600`, outside the repository, and name the file in the bot's `_FILE` variable. The IDs are not secret. [The bot's README](../../integrations/slack-bot/README.md#set-up-the-app) has the steps.
+The Slack bot ([ADR-0010](../adr/0010-slack-bot.md)) needs these to run in a real workspace. Until then it runs only against the fake Slack in `integrations/slack-bot/src/fake`. Put each secret in its own file with mode `0600`, outside the repository, and name the file in the bot's `_FILE` variable. The IDs are not secret. [The bot's README](../../integrations/slack-bot/README.md#set-up-the-app) has the steps.
 
 | Item | Where it goes |
 | --- | --- |

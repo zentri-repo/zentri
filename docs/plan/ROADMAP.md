@@ -131,7 +131,7 @@ Designed in [ADR-0008](../adr/0008-sandbox-launcher-and-merge-check.md). Slice o
 
 Demo: `make demo` plays the collision scenario. `make e2e-openshell` runs a stub agent in a real sandbox.
 
-## M5: Humans in the loop (slice A done locally)
+## M5: Humans in the loop (done locally)
 
 Owner decisions, 2026-11-29:
 - `zt done` refuses to finish a session with uncommitted work and lists the files. Nothing is lost silently.
@@ -144,28 +144,28 @@ Owner decisions, 2026-11-29 (after slice A):
 - [x] `zt done --discard` drops an exited sandbox's work after a TTY confirmation (or `--yes`).
 - [x] `--pr` targets github.com only; GitHub Enterprise waits for a user request.
 - [x] `zt users set-skill` sets a user's skill level (admin, or the user for themself).
-- Slice B (Slack bot, model router) is built against mocks until Slack credentials arrive.
+- [x] Slice B (Slack bot, model router) is built against a fake Slack until Slack credentials arrive.
 
 Slice order ([ADR-0009](../adr/0009-questions-decisions-approvals.md)):
 1. Slice A: questions, decisions, approvals, PRDs, the notification interface, the four MCP tools with REST parity, `zt questions` and `zt decisions`, the template skills, `zt done` with `--push` and `--pr`, and `zt stats`.
 2. Slice B ([ADR-0010](../adr/0010-slack-bot.md), [ADR-0011](../adr/0011-model-router.md)), in this order:
-   1. The owner decisions above.
-   2. Slack identity links, acting as a linked user, and the delivery outbox in the coordinator.
-   3. The bot in `integrations/slack-bot`: link, ask for work with the duplicate check, answer questions, and approve or reject decisions, against a fake Slack.
-   4. The optional model router, off by default.
-   5. `scripts/e2e-m5b.sh` in `make e2e`, and `pnpm` lint and tests in the gate and CI.
+   1. The owner decisions above. Done.
+   2. Slack identity links, acting as a linked user, and the delivery outbox in the coordinator. Done.
+   3. The bot in `integrations/slack-bot`: link, ask for work with the duplicate check, answer questions, and approve or reject decisions, against a fake Slack. Done.
+   4. The optional model router, off by default. Done.
+   5. `scripts/e2e-m5b.sh` in `make e2e`, and `pnpm` lint and tests in the gate and CI. Done locally. CI has not run.
 
 - [x] Questions, PRDs, ADRs, approvals, timeouts. `zentri_ask` returns a pending handle at once, a sweep reminds, escalates, and expires, and a high-risk decision fails its branch in the merge check until a lead other than its proposer approves it. `scripts/e2e-m5.sh` passes in `make e2e`.
 - [~] Rephrasing by skill level. The template phrases every question for a `plain` or `technical` reader. The optional `phrase` LLM step is tested against a fake model only.
 - [x] Answer reuse at the project's duplicate threshold, with vectors of the same model only. With the offline `hash` embedder it catches near-identical wording only. In `scripts/e2e-m5.sh` the same question with one word added scored 0.953 and was answered from reuse.
-- [ ] Slack bot (slice B)
-- [ ] Model router (optional, slice B)
+- [~] Slack bot (slice B). Link, ask for work with the duplicate check, answer questions, and approve or reject decisions, with identity links, delegated calls, and the delivery outbox in the coordinator. `scripts/e2e-m5b.sh` passes in `make e2e` with the real bot between a fake Slack and the coordinator. No real Slack workspace has run it, since no Slack app exists ([NEEDS.md](NEEDS.md#slack)). Socket Mode, the default transport, is untested, because its client cannot reach the fake.
+- [~] Model router (optional, slice B). Off by default. `scripts/e2e-m5b.sh` shows a typo fix routed to the cheap model, a redesign to the frontier one, and a subscription session to none, with a fake `claude` that records its argv. No real agent has started on a routed model, and the LLM tiebreak ran against a fake model only.
 - [x] `zt stats` value metrics, defined in [`docs/architecture/schema.md`](../architecture/schema.md#value-metrics)
 - [~] `zt done` refuses uncommitted work; opt-in `--push` and `--pr`. The refusal runs in `scripts/e2e-m5.sh` with `local-dev`. The sandbox status file is tested in Go and has not run in a real sandbox. `--push` is tested against a local bare repository, and `--pr` against a fake `gh` and a fake GitHub API, never real GitHub.
 - [x] The `zentri-prd` and `zentri-adr` template skills in every kit
-- [~] CI has not run the M5 slice A commits on GitHub yet. They are local until the owner pushes.
+- [~] CI has not run the M5 commits on GitHub yet, slice A or slice B. They are local until the owner pushes.
 
-Demo: `make build e2e`. `scripts/e2e-m5.sh` has an agent ask over MCP and a person answer with the CLI, then answers a second agent's similar question from reuse. A high-risk decision blocks its branch until another lead approves it, and its proposer cannot. `zt done` refuses uncommitted work.
+Demo: `make build e2e`. `scripts/e2e-m5.sh` has an agent ask over MCP and a person answer with the CLI, then answers a second agent's similar question from reuse. A high-risk decision blocks its branch until another lead approves it, and its proposer cannot. `zt done` refuses uncommitted work. `scripts/e2e-m5b.sh` has a requester ask for work from Slack and see that it duplicates work in progress, an engineer answer his agent from Slack, and only a lead approve from Slack, while forged and replayed requests get 401 and the outbox retries a failed post. The router gives a typo fix the cheap model and a redesign the frontier one.
 
 ## M6: Website, docs, registration
 
