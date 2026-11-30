@@ -16,7 +16,7 @@
 
 ARG RUNTIME_IMAGE=gcr.io/distroless/static-debian13:nonroot
 
-FROM --platform=$BUILDPLATFORM golang:1.26 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27 AS build
 ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=dev
