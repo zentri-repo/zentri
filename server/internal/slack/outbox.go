@@ -61,6 +61,20 @@ func EnqueueUser(ctx context.Context, tx pgx.Tx, now time.Time, userID uuid.UUID
 	return nil
 }
 
+// dropPending ends userID's pending deliveries when their link goes away.
+// Each row names the Slack user it was written for, so without this an
+// unlinked Slack user would still get the notices. A row the bot holds now
+// may still post once. Its ack then finds the row dead.
+func dropPending(ctx context.Context, tx pgx.Tx, orgID, userID uuid.UUID) (int64, error) {
+	tag, err := tx.Exec(ctx, `
+		UPDATE slack_deliveries SET status = 'dead', leased_until = NULL
+		WHERE org_id = $1 AND user_id = $2 AND status = 'pending'`, orgID, userID)
+	if err != nil {
+		return 0, fmt.Errorf("slack: drop pending deliveries: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}
+
 // Delivery is one leased row, as the bot sees it.
 type Delivery struct {
 	ID      uuid.UUID `json:"id"`
@@ -169,6 +183,20 @@ type AckResult struct {
 }
 
 var errLeaseLost = apperr.Conflict("lease_lost", "the lease on this delivery is no longer current")
+
+// DeliveryOrg is the org that owns delivery id. The API authorizes an ack
+// against it, so a delivery in another org reads as missing.
+func (s *Service) DeliveryOrg(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	var org uuid.UUID
+	err := s.db.QueryRow(ctx, `SELECT org_id FROM slack_deliveries WHERE id = $1`, id).Scan(&org)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, apperr.NotFound("delivery")
+	}
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("slack: read delivery: %w", err)
+	}
+	return org, nil
+}
 
 // Acknowledge records the outcome of one attempt. The lease ID must be the
 // row's current one, or the ack is refused with 409 lease_lost. An ack of a

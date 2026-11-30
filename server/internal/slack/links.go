@@ -220,6 +220,11 @@ func (s *Service) Link(ctx context.Context, p auth.Principal, who Identity, code
 		case err == nil:
 			out.Replaced = true
 			detail["replaced_slack_team_id"], detail["replaced_slack_user_id"] = oldTeam, oldUser
+			dropped, err := dropPending(ctx, tx, p.OrgID, out.User.ID)
+			if err != nil {
+				return err
+			}
+			detail["dropped_deliveries"] = dropped
 		case !errors.Is(err, pgx.ErrNoRows):
 			return fmt.Errorf("slack: drop old link: %w", err)
 		}
@@ -259,9 +264,14 @@ func (s *Service) Unlink(ctx context.Context, p auth.Principal, userID uuid.UUID
 			return fmt.Errorf("slack: unlink: %w", err)
 		}
 		removed = true
+		dropped, err := dropPending(ctx, tx, p.OrgID, userID)
+		if err != nil {
+			return err
+		}
 		var l audit.Log
 		l.Add(audit.Entry{At: s.clock.Now(), Actor: p.Actor(), Action: "slack.unlink", TargetKind: "user",
-			TargetID: userID.String(), Detail: map[string]any{"slack_team_id": team, "slack_user_id": user}})
+			TargetID: userID.String(), Detail: map[string]any{"slack_team_id": team, "slack_user_id": user,
+				"dropped_deliveries": dropped}})
 		return l.Flush(ctx, tx)
 	})
 	return removed, err
