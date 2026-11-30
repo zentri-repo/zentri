@@ -1,40 +1,78 @@
 // SPDX-License-Identifier: Apache-2.0
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import { existsSync, readdirSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
 
-// Key pages: the landing page, a page from each hand-written section that
-// readers start from, a generated reference page, the HTTP API overview, and
-// one HTTP API operation page. lighthouserc.json lists the same pages.
-const pages = [
-  '/',
-  '/getting-started/quickstart/',
-  '/concepts/three-catches/',
-  '/guides/engineers-day/',
-  '/compliance/',
-  '/reference/cli/',
-  '/reference/http-api/',
-  '/reference/http-api/operations/registerintent/',
-];
+// Every page in the built docs, read from dist/ so a new page, including
+// each HTTP API operation page the OpenAPI document adds, is checked
+// without anyone listing it.
+const dist = join(import.meta.dirname, '../../dist');
+
+function builtPages(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      return entry.name === '_astro' || entry.name === 'pagefind' ? [] : builtPages(full);
+    }
+    if (entry.name !== 'index.html') return [];
+    const rel = relative(dist, dir).split(sep).join('/');
+    return [rel ? `/${rel}/` : '/'];
+  });
+}
+
+if (!existsSync(join(dist, 'index.html'))) {
+  throw new Error('web/docs/dist has no index.html. Run `pnpm build` first.');
+}
+const pages = [...builtPages(dist).sort(), '/404.html'];
 
 // WCAG 2.2 AA, which includes 2.0 and 2.1 A and AA.
 const tags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
+// Expressive Code makes a code block that scrolls sideways focusable from an
+// idle callback after load, and astro.config.mjs does the same for tables.
+// Wait for both, so axe checks the page a reader gets and this also proves
+// the scripts ran.
+async function scrollersSettled(page: Page) {
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll('pre, .sl-markdown-content table')].every(
+      (box) => box.scrollWidth <= box.clientWidth || box.hasAttribute('tabindex'),
+    ),
+  );
+}
+
+test.describe.configure({ mode: 'parallel' });
+
+// Light and dark on a desktop screen, and light on a phone, where wide
+// tables and code blocks scroll.
+const runs = [
+  { scheme: 'light', width: 1280, height: 720 },
+  { scheme: 'dark', width: 1280, height: 720 },
+  { scheme: 'light', width: 390, height: 844 },
+] as const;
+
 for (const path of pages) {
-  for (const scheme of ['light', 'dark'] as const) {
-    test(`${path} has no WCAG 2.2 AA violations in ${scheme} mode`, async ({ page }) => {
+  for (const { scheme, width, height } of runs) {
+    test(`${path} has no WCAG 2.2 AA violations in ${scheme} mode at ${width}px`, async ({
+      page,
+      baseURL,
+    }) => {
+      // The docs load nothing from another host: no analytics, fonts, or CDN.
+      const elsewhere: string[] = [];
+      page.on('request', (req) => {
+        const url = new URL(req.url());
+        if (url.protocol !== 'data:' && url.host !== new URL(baseURL ?? '').host) {
+          elsewhere.push(req.url());
+        }
+      });
+      await page.setViewportSize({ width, height });
       await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
       const res = await page.goto(path);
       expect(res?.status()).toBe(200);
-      // Expressive Code makes a code block that scrolls sideways focusable
-      // from an idle callback after load. Wait for it, so axe checks the
-      // page a reader gets and this also proves the script ran.
-      await page.waitForFunction(() =>
-        [...document.querySelectorAll('pre')].every(
-          (pre) => pre.scrollWidth <= pre.clientWidth || pre.hasAttribute('tabindex'),
-        ),
-      );
+      await scrollersSettled(page);
       const results = await new AxeBuilder({ page }).withTags(tags).analyze();
       expect(results.violations).toEqual([]);
+      expect(elsewhere).toEqual([]);
     });
   }
 }

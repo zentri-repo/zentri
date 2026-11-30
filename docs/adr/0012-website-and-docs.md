@@ -53,8 +53,8 @@ The forces are these.
    | Gate | Tool | Rule |
    | --- | --- | --- |
    | Lint | ESLint 10 with `eslint-plugin-astro` and its strict jsx-a11y rules, `astro check`, Prettier | No errors |
-   | Unit | Vitest | The analytics flag, the docs frontmatter, and no em dashes in docs pages |
-   | Accessibility | Playwright with `@axe-core/playwright` on the built output | No WCAG 2.0, 2.1, or 2.2 A or AA violation on every site page and the key docs pages, in light and dark mode |
+   | Unit | Vitest | The docs frontmatter and no em dashes. On the site: no em dash or stray placeholder, the analytics flag, `security.txt`, the changelog loader, the terminal demo against the README, and that Lighthouse lists every page. |
+   | Accessibility | Playwright with `@axe-core/playwright` on the built output | No WCAG 2.0, 2.1, or 2.2 A or AA violation on every page of both sites, in light and dark mode, and no request to another host. The docs also run each page at 390 px wide, where tables and code blocks scroll. |
    | Lighthouse | Lighthouse CI on the built output, mobile profile | 95 or more in performance, accessibility, best practices, and SEO on every site page and the key docs pages. Reports go to `.lighthouseci/reports` only. `temporary-public-storage` is never used, because it uploads the report to a public bucket. |
    | Links | `starlight-links-validator` at docs build time, then `linkinator` over `dist/` | Every internal link and anchor resolves. External links are skipped. The validator cannot see the routes that `starlight-openapi` injects, so it skips links under `/reference/http-api/`, and linkinator checks those in the built site. |
 
@@ -76,8 +76,9 @@ The forces are these.
 
 ## Consequences
 
-- A reference page cannot drift without failing `go test`. After a change to a command, a tool, a setting, or a metric, the author runs `make docs-gen` and commits the result. After slices B and C merge, the lead runs `make docs-gen` once, because their commands and settings land after this slice.
-- `make test` and `make lint` now need Node 22.23.4 or later and pnpm. `make test` also needs Google Chrome for the browser tests.
+- A reference page cannot drift without failing `go test`. After a change to a command, a tool, a setting, or a metric, the author runs `make docs-gen` and commits the result. Slice C is merged into this slice and its pages are regenerated. After slice B merges, the lead runs `make docs-gen` once more.
+- `make test` and `make lint` now need Node 22.23.4 or later and pnpm. `make test` also needs Google Chrome for the browser tests. The docs' accessibility test loads every page three times, about 410 runs, which takes under three minutes with five workers.
+- A Starlight table that scrolls sideways is not focusable, so a keyboard cannot scroll it. The docs add a short inline script that makes such a table focusable while it scrolls, as Expressive Code does for code blocks, and let long identifiers in table cells wrap. `starlight-openapi` gets three CSS overrides for contrast and one to wrap long operation paths, all in `web/docs/src/styles/custom.css`.
 - Lighthouse performance scores vary on shared CI runners. If the gate flakes, we raise `numberOfRuns` to 3 and assert on the median run, rather than lowering the bar.
 - External links can break without CI noticing. Whoever touches the vendor terms page checks its links by hand and updates the date.
 - There are now three Node packages with their own lockfiles (the Slack bot, the site, and the docs). Dependabot watches the site and the docs. A root workspace would cut this to one lockfile. That is slice B's call.

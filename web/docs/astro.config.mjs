@@ -8,6 +8,20 @@ import starlightOpenAPI, { createOpenAPISidebarGroup } from 'starlight-openapi';
 // time, so it cannot drift from server/internal/api/openapi.yaml.
 const httpAPI = createOpenAPISidebarGroup();
 
+// Starlight lets a wide table scroll sideways, but a keyboard can only scroll
+// a box it can focus (WCAG 2.1.1, axe scrollable-region-focusable). Like
+// Expressive Code does for code blocks, make a table focusable while, and
+// only while, it scrolls.
+const focusScrollingTables = `addEventListener('DOMContentLoaded', () => {
+  const observer = new ResizeObserver((entries) => {
+    for (const { target } of entries) {
+      if (target.scrollWidth > target.clientWidth) target.tabIndex = 0;
+      else target.removeAttribute('tabindex');
+    }
+  });
+  for (const table of document.querySelectorAll('.sl-markdown-content table')) observer.observe(table);
+});`;
+
 export default defineConfig({
   site: 'https://docs.zentri.dev',
   integrations: [
@@ -16,6 +30,7 @@ export default defineConfig({
       description: 'Run AI coding agents in parallel without duplicate work or edit collisions.',
       lastUpdated: false,
       customCss: ['./src/styles/custom.css'],
+      head: [{ tag: 'script', content: focusScrollingTables }],
       plugins: [
         // The validator sees only content pages, not the routes
         // starlight-openapi injects, so it cannot check links to them.

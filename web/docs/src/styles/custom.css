@@ -29,3 +29,19 @@ site-search button[data-open-modal] > kbd {
 .sl-openapi-section-panel starlight-tabs [role='tab'][aria-selected='false'] {
   color: var(--sl-color-gray-2) !important;
 }
+
+/* The plugin scrolls a long operation path sideways in a box that cannot
+   take focus, so a keyboard cannot scroll it (axe
+   scrollable-region-focusable). Wrap the path instead. */
+.sl-openapi-operation-method-path {
+  overflow-x: visible !important;
+  overflow-wrap: anywhere;
+}
+
+/* Long identifiers in tables (environment variables, metric names, flags)
+   may break anywhere, so a reference table fits the column on a desktop
+   screen instead of scrolling. A table that still scrolls on a narrow
+   screen is made focusable by the script in astro.config.mjs. */
+.sl-markdown-content :is(td, th) code {
+  overflow-wrap: anywhere;
+}

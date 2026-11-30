@@ -81,7 +81,7 @@ The site in `web/site` and the docs in `web/docs` each run these checks. `make t
 | Check | Tool | Rule |
 | --- | --- | --- |
 | Unit | Vitest | Docs: every page has a `title` and a `description`, and no em dash. Site: no em dash or stray placeholder, the analytics setting, `security.txt`, the changelog loader, the terminal demo against the README, and that Lighthouse lists every page. |
-| Accessibility | Playwright with `@axe-core/playwright`, on the built output | No WCAG 2.2 AA violation, in light and dark mode. Docs also checks that search finds a page. |
+| Accessibility | Playwright with `@axe-core/playwright`, on the built output | No WCAG 2.2 AA violation on any page, in light and dark mode, and no request to another host. Docs also checks each page at phone width, and that search finds a page. |
 | Lighthouse | Lighthouse CI, on the built output | 95 or more in performance, accessibility, best practices and SEO |
 | Links | `starlight-links-validator` at build time, then `linkinator` over `dist/` | Every internal link and anchor resolves. External links are skipped. |
 | Lint | ESLint, `astro check`, Prettier | No errors |
@@ -94,7 +94,7 @@ pnpm build
 E2E_PORT=4490 pnpm test:e2e
 ```
 
-The accessibility test covers the docs' home page and the getting started page. Lighthouse covers the same two pages, and the site's home page.
+The accessibility tests cover every page each package builds. The site's list comes from its page registry and blog posts. The docs' list is every `index.html` in `dist/`, so each new page, including each HTTP API operation, is checked without anyone adding it. Lighthouse covers every site page, and eight key docs pages listed in `web/docs/lighthouserc.json`.
 
 ## Generated reference pages
 
@@ -133,7 +133,7 @@ ZENTRI_TEST_DATABASE_URL=postgres://zentri:<password>@127.0.0.1:5432/zentri?sslm
 ## Limitations
 
 - Coverage is not measured or enforced.
-- The accessibility and Lighthouse checks cover two docs pages, not every page.
+- Lighthouse covers eight key docs pages, not every page. Each run takes seconds, and the accessibility test already covers every page.
 - No vendor agent runs in any end-to-end test. They use fake agents or the stub agent.
 - The Slack bot has run only against a fake Slack.
 
