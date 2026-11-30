@@ -63,6 +63,18 @@ const (
 
 	MergeCheckRun Action = "merge_check.run"
 
+	QuestionsCreate  Action = "questions.create"
+	QuestionsRead    Action = "questions.read"
+	QuestionsList    Action = "questions.list"
+	QuestionsAnswer  Action = "questions.answer"
+	DecisionsPropose Action = "decisions.propose"
+	DecisionsList    Action = "decisions.list"
+	DecisionsRead    Action = "decisions.read"
+	DecisionsReview  Action = "decisions.review"
+	PRDUpdate        Action = "prd.update"
+	PRDRead          Action = "prd.read"
+	StatsRead        Action = "stats.read"
+
 	MetricsRead Action = "metrics.read"
 )
 
@@ -76,8 +88,13 @@ type Resource struct {
 	// SessionID is the session the resource belongs to.
 	SessionID uuid.UUID
 	// OwnerUserID is the user who owns the resource: a session's owner, or a
-	// token's owner.
+	// token's owner. For a decision it is the proposer, the owner of the
+	// session that proposed it.
 	OwnerUserID uuid.UUID
+	// Floor is the lowest role that may act on the resource, for resources
+	// that name one: a question's answer floor. Rules that read it deny
+	// when it is empty.
+	Floor domain.Role
 }
 
 // Grant is the outcome of a decision.
@@ -165,6 +182,23 @@ var rules = map[Action][]rule{
 	// /metrics asks for a token only when the coordinator listens beyond
 	// loopback (ADR-0008). Its resource is the caller's own org.
 	MetricsRead: {role(domain.RoleAdmin), integration(ScopeMetricsRead)},
+
+	// Agents ask and propose. Only people answer and review (ADR-0009, T2).
+	QuestionsCreate: {ownSession(ScopeQuestionsCreate)},
+	QuestionsRead:   {role(domain.RoleViewer), ownSession(ScopeQuestionsCreate)},
+	QuestionsList:   {role(domain.RoleViewer)},
+	// A product question needs a requester or above, a technical one an
+	// engineer or above. The question carries its floor.
+	QuestionsAnswer:  {resourceFloor},
+	DecisionsPropose: {ownSession(ScopeDecisionsPropose)},
+	DecisionsList:    {role(domain.RoleViewer), sessionInProject("", Full)},
+	DecisionsRead:    {role(domain.RoleViewer), sessionInProject("", Full)},
+	// A lead or admin reviews, and never the person whose session proposed
+	// the decision, so no one approves their own agent's proposal.
+	DecisionsReview: {all(role(domain.RoleLead), notOwner)},
+	PRDUpdate:       {ownSession(ScopePRDUpdate)},
+	PRDRead:         {role(domain.RoleViewer), sessionInProject("", Full)},
+	StatsRead:       {role(domain.RoleViewer)},
 }
 
 // Actions lists every action in the table, for tests and route checks.
@@ -239,6 +273,24 @@ func resourceOwner(p Principal, r Resource) Grant {
 		return Full
 	}
 	return Deny
+}
+
+// notOwner allows anyone but the resource's owner. It denies when the
+// resource names no owner, so a caller that forgot to load one fails closed.
+// Use it inside all().
+func notOwner(p Principal, r Resource) Grant {
+	if r.OwnerUserID == uuid.Nil || p.UserID == r.OwnerUserID {
+		return Deny
+	}
+	return Full
+}
+
+// resourceFloor allows a human whose role is at least the resource's floor.
+func resourceFloor(p Principal, r Resource) Grant {
+	if r.Floor == "" || !r.Floor.Valid() {
+		return Deny
+	}
+	return role(r.Floor)(p, r)
 }
 
 // ownSession allows a session token acting on its own session. A non-empty

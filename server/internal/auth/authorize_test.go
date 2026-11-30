@@ -57,7 +57,7 @@ func (f fixture) principals() map[string]Principal {
 
 // expected holds one row per action. Each column is a principal from
 // principalNames: F is Full, S is Summary, and . is Deny. The resource is
-// session "session-own" of project P, owned by "owner".
+// session "session-own" of project P, owned by "owner", with floor engineer.
 var expected = map[Action]string{
 	MeRead:                  "FFFFFFFFFFF.",
 	ServerRead:              "FFFFFFF.....",
@@ -100,6 +100,17 @@ var expected = map[Action]string{
 	MCPConnect:              ".......F....",
 	MergeCheckRun:           "FFFFFFF...F.",
 	MetricsRead:             "FF..........",
+	QuestionsCreate:         ".......F....",
+	QuestionsRead:           "FFFFFFFF....",
+	QuestionsList:           "FFFFFFF.....",
+	QuestionsAnswer:         "FFFFF.......",
+	DecisionsPropose:        ".......F....",
+	DecisionsList:           "FFFFFFFFF...",
+	DecisionsRead:           "FFFFFFFFF...",
+	DecisionsReview:         "FFF.........",
+	PRDUpdate:               ".......F....",
+	PRDRead:                 "FFFFFFFFF...",
+	StatsRead:               "FFFFFFF.....",
 }
 
 func grantLetter(g Grant) byte {
@@ -116,7 +127,7 @@ func grantLetter(g Grant) byte {
 func TestAuthorizeTable(t *testing.T) {
 	f := newFixture()
 	ps := f.principals()
-	res := Resource{OrgID: f.org, ProjectID: f.project, SessionID: f.session, OwnerUserID: f.owner}
+	res := Resource{OrgID: f.org, ProjectID: f.project, SessionID: f.session, OwnerUserID: f.owner, Floor: domain.RoleEngineer}
 	for action, want := range expected {
 		if len(want) != len(principalNames) {
 			t.Fatalf("%s: expectation has %d columns, want %d", action, len(want), len(principalNames))
@@ -218,7 +229,9 @@ func TestSessionTokenCannotTouchOtherSession(t *testing.T) {
 	f := newFixture()
 	ps := f.principals()
 	other := Resource{OrgID: f.org, ProjectID: f.project, SessionID: f.peerSession, OwnerUserID: uuid.New()}
-	peerReads := []Action{MeRead, ProjectsRead, SessionDiffRead}
+	// Decisions and PRDs are the project's shared record, so every session
+	// of the project reads them whole (ADR-0009 §8).
+	peerReads := []Action{MeRead, ProjectsRead, SessionDiffRead, DecisionsList, DecisionsRead, PRDRead}
 	for _, name := range []string{"session-own", "session-other-project"} {
 		for _, a := range Actions() {
 			if g := Authorize(ps[name], a, other); g == Full && !slices.Contains(peerReads, a) {
@@ -246,5 +259,67 @@ func TestDemotedUserLosesRights(t *testing.T) {
 	p.Role = domain.RoleViewer // Authenticate reads the current role.
 	if g := Authorize(p, ProjectsCreate, Resource{OrgID: f.org}); g != Deny {
 		t.Fatalf("viewer created a project: %v", g)
+	}
+}
+
+// T2: a session token cannot answer or approve anything, even when its
+// owner could, and even carrying every scope.
+func TestSessionTokenCannotApprove(t *testing.T) {
+	f := newFixture()
+	lead := uuid.New()
+	tok := Principal{Kind: domain.TokenSession, OrgID: f.org, UserID: lead, Role: domain.RoleLead,
+		SessionID: f.session, ProjectID: f.project, Scopes: []string{ScopeAll}}
+	other := uuid.New()
+	for _, c := range []struct {
+		a Action
+		r Resource
+	}{
+		{DecisionsReview, Resource{OrgID: f.org, ProjectID: f.project, SessionID: f.session, OwnerUserID: other}},
+		{QuestionsAnswer, Resource{OrgID: f.org, ProjectID: f.project, SessionID: f.session, Floor: domain.RoleViewer}},
+	} {
+		if g := Authorize(tok, c.a, c.r); g != Deny {
+			t.Errorf("session token got %v on %s, want Deny", g, c.a)
+		}
+	}
+}
+
+// T2: whoever owns the session that proposed a decision cannot review it,
+// whatever their role, and a review with no proposer loaded is refused.
+func TestOwnerCannotSelfApproveHighRisk(t *testing.T) {
+	f := newFixture()
+	for _, r := range []domain.Role{domain.RoleLead, domain.RoleAdmin} {
+		owner := Principal{Kind: domain.TokenUser, OrgID: f.org, UserID: f.owner, Role: r, Scopes: []string{userScope(r)}}
+		res := Resource{OrgID: f.org, ProjectID: f.project, OwnerUserID: f.owner}
+		if g := Authorize(owner, DecisionsReview, res); g != Deny {
+			t.Errorf("%s owner got %v reviewing their own decision, want Deny", r, g)
+		}
+		admin := Principal{Kind: domain.TokenAdmin, OrgID: f.org, UserID: f.owner, Role: domain.RoleAdmin, Scopes: []string{ScopeAll}}
+		if g := Authorize(admin, DecisionsReview, res); g != Deny {
+			t.Errorf("owner's admin token got %v, want Deny", g)
+		}
+		peer := Principal{Kind: domain.TokenUser, OrgID: f.org, UserID: uuid.New(), Role: r, Scopes: []string{userScope(r)}}
+		if g := Authorize(peer, DecisionsReview, res); g != Full {
+			t.Errorf("another %s got %v, want Full", r, g)
+		}
+		if g := Authorize(peer, DecisionsReview, Resource{OrgID: f.org, ProjectID: f.project}); g != Deny {
+			t.Errorf("review with no proposer got %v, want Deny", g)
+		}
+	}
+}
+
+// A question's floor decides who answers it. A missing floor answers no one.
+func TestAnswerFloor(t *testing.T) {
+	f := newFixture()
+	requester := Principal{Kind: domain.TokenUser, OrgID: f.org, UserID: uuid.New(), Role: domain.RoleRequester}
+	product := Resource{OrgID: f.org, ProjectID: f.project, Floor: domain.QuestionProduct.Floor()}
+	technical := Resource{OrgID: f.org, ProjectID: f.project, Floor: domain.QuestionTechnical.Floor()}
+	if g := Authorize(requester, QuestionsAnswer, product); g != Full {
+		t.Errorf("requester on a product question got %v, want Full", g)
+	}
+	if g := Authorize(requester, QuestionsAnswer, technical); g != Deny {
+		t.Errorf("requester on a technical question got %v, want Deny", g)
+	}
+	if g := Authorize(requester, QuestionsAnswer, Resource{OrgID: f.org, Floor: "root"}); g != Deny {
+		t.Errorf("unknown floor got %v, want Deny", g)
 	}
 }
