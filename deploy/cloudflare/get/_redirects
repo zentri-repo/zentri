@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# `curl -fsSL https://get.zentri.dev | sh` fetches /, so / serves install.sh.
+# A 200 rewrites in place; there is no redirect for curl to follow.
+/ /install.sh 200
+/install /install.sh 200

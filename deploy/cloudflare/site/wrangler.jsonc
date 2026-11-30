@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+// The Cloudflare Pages project behind zentri.dev. .github/workflows/deploy-web.yml
+// builds web/site into ./dist and runs `wrangler pages deploy` here. Nothing
+// deploys until the owner follows docs/plan/DEPLOY.md.
+{
+  "name": "zentri-site",
+  "pages_build_output_dir": "./dist",
+  "compatibility_date": "2026-11-27",
+}

@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+# Plain text, so a browser shows the script and `irm ... | iex` gets a string.
+# Short caching, so a fixed installer reaches users within minutes.
+/*
+  Content-Type: text/plain; charset=utf-8
+  X-Content-Type-Options: nosniff
+  Cache-Control: public, max-age=300
+  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
+  Content-Security-Policy: default-src 'none'; sandbox
+  Referrer-Policy: no-referrer
