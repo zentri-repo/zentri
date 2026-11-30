@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: Apache-2.0
+import { describe, expect, it } from 'vitest';
+import { RESOLUTIONS, type IntentCheck } from '../src/coordinator.js';
+import {
+  ACTION,
+  answerModal,
+  choicesMessage,
+  decisionMessage,
+  LIMITS,
+  noticeMessage,
+  questionMessage,
+  questionTextOf,
+  truncate,
+} from '../src/render.js';
+import type { Message } from '../src/slack.js';
+
+const HOSTILE = 'Hi <@U0ADMIN> and <!channel>, see <https://evil.example|docs> & <#C1>';
+
+function texts(message: Message): string[] {
+  const out: string[] = [message.text];
+  for (const block of message.blocks) {
+    if (block.type === 'section' && block.text !== undefined) {
+      out.push(block.text.text);
+    }
+    if (block.type === 'context') {
+      for (const element of block.elements) {
+        if ('text' in element) {
+          out.push(element.text);
+        }
+      }
+    }
+    if (block.type === 'actions') {
+      for (const element of block.elements) {
+        if (element.type === 'button') {
+          out.push(element.text.text);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function buttons(message: Message) {
+  return message.blocks.flatMap((block) =>
+    block.type === 'actions' ? block.elements.filter((element) => element.type === 'button') : [],
+  );
+}
+
+const check = (overrides: Partial<IntentCheck> = {}): IntentCheck => ({
+  classification: 'active_duplicate',
+  candidates: [],
+  choices: ['merge', 'queue', 'escalate'],
+  default_choice: 'queue',
+  ...overrides,
+});
+
+describe('render', () => {
+  it('disarms mentions and links in agent text', () => {
+    const message = questionMessage({
+      questionId: 'q1',
+      question: HOSTILE,
+      by: '<!here> agent',
+      kind: 'asked',
+    });
+    for (const text of texts(message)) {
+      expect(text).not.toMatch(/[<>]/);
+    }
+    expect(texts(message).join('\n')).toContain('&lt;@U0ADMIN&gt;');
+    const sections = message.blocks.filter((block) => block.type === 'section');
+    expect(sections[1]).toMatchObject({ text: { type: 'plain_text' } });
+  });
+
+  it('disarms mentions in candidate summaries, handles, and the prompt', () => {
+    const message = choicesMessage({
+      projectName: 'web<!here>',
+      prompt: HOSTILE,
+      pendingKey: 'k',
+      check: check({
+        candidates: [
+          { intent_id: 'i1', status: 'active', user_handle: '<@U0X>', summary: HOSTILE },
+        ],
+      }),
+    });
+    for (const text of texts(message)) {
+      expect(text).not.toMatch(/[<>]/);
+    }
+  });
+
+  it('cuts long agent text to the section limit without a broken entity', () => {
+    const message = questionMessage({
+      questionId: 'q1',
+      question: '&'.repeat(LIMITS.text),
+      by: undefined,
+      kind: 'asked',
+    });
+    for (const text of texts(message)) {
+      expect(text.length).toBeLessThanOrEqual(LIMITS.text);
+    }
+    const question = texts(message)[2] ?? '';
+    expect(question.endsWith('&amp;…')).toBe(true);
+    expect(truncate('ab😀', 3)).toBe('ab…');
+    expect(truncate('abc', 3)).toBe('abc');
+  });
+
+  it('keeps buttons inside Slack limits and makes the default choice primary', () => {
+    const pendingKey = 'x'.repeat(24);
+    const message = choicesMessage({
+      projectName: 'web',
+      prompt: 'p'.repeat(10_000),
+      pendingKey,
+      check: check({
+        choices: [...RESOLUTIONS],
+        candidates: Array.from({ length: 9 }, (_, index) => ({
+          intent_id: `i${String(index)}`,
+          status: 'active',
+          summary: 's'.repeat(5000),
+        })),
+      }),
+    });
+    expect(message.blocks.length).toBeLessThanOrEqual(50);
+    const sections = message.blocks.filter((block) => block.type === 'section');
+    expect(sections).toHaveLength(2 + LIMITS.candidates);
+    const shown = buttons(message);
+    expect(shown).toHaveLength(RESOLUTIONS.length);
+    for (const button of shown) {
+      expect(button.text.text.length).toBeLessThanOrEqual(LIMITS.buttonText);
+      expect(button.value?.length ?? 0).toBeLessThanOrEqual(LIMITS.buttonValue);
+      expect(button.action_id?.length ?? 0).toBeLessThanOrEqual(LIMITS.actionId);
+      expect(button.value).toBe(pendingKey);
+    }
+    expect(shown.filter((button) => button.style === 'primary')).toHaveLength(1);
+    expect(shown.find((button) => button.style === 'primary')?.action_id).toBe(
+      'zentri_resolve:queue',
+    );
+  });
+
+  it('shows no buttons when the coordinator allows no choice', () => {
+    const message = choicesMessage({
+      projectName: 'web',
+      prompt: 'p',
+      pendingKey: 'k',
+      check: check({ choices: [], default_choice: null }),
+    });
+    expect(buttons(message)).toHaveLength(0);
+    expect(texts(message).join('\n')).toContain('Ask a project lead');
+  });
+
+  it('gives a decision Approve and Reject buttons that carry the decision ID', () => {
+    const shown = buttons(
+      decisionMessage({ decisionId: 'd1', title: 'Use Postgres', by: undefined, reminder: false }),
+    );
+    expect(shown.map((button) => [button.action_id, button.value, button.style])).toEqual([
+      [ACTION.approve, 'd1', 'primary'],
+      [ACTION.reject, 'd1', 'danger'],
+    ]);
+  });
+
+  it('round-trips the question text into the answer modal without double escaping', () => {
+    const message = questionMessage({
+      questionId: 'q1',
+      question: 'a < b & c',
+      by: undefined,
+      kind: 'asked',
+    });
+    const text = questionTextOf(message.blocks);
+    expect(text).toBe('a < b & c');
+    const modal = answerModal({ question: text, metadata: '{}' });
+    expect(modal.blocks[0]).toMatchObject({
+      text: { type: 'plain_text', text: 'a &lt; b &amp; c' },
+    });
+    expect(modal.title.text.length).toBeLessThanOrEqual(LIMITS.modalTitle);
+  });
+
+  it('escapes notices built from coordinator messages', () => {
+    expect(noticeMessage('<!channel> hi').text).toBe('&lt;!channel&gt; hi');
+  });
+});
