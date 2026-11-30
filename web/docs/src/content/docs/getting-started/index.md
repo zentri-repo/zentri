@@ -38,21 +38,21 @@ See [roles and skill levels](/concepts/roles-and-skill-levels/) for what each ro
 ## How the parts fit together
 
 ```text
- engineers: zt CLI          requesters: Slack bot          GitHub: merge check
-        |                           |                               |
-        +---------------------------+-------------------------------+
-                                    |  HTTP and MCP
-                                    v
-                    coordinator (zentri-server, Go)
-                                    |
-                           Postgres 16 + pgvector
-                                    ^
-                                    |  MCP tools, hooks, heartbeat (session token)
-        +---------------------------+-------------------------------+
-        |                                                           |
- local-dev launcher                                        openshell launcher
- agent in tmux on your machine                             agent in an OpenShell sandbox
- (not sandboxed)                                           (deny-by-default egress)
+ engineers          requesters         GitHub
+ zt CLI             Slack bot          merge check
+    |                   |                  |
+    +-------------------+------------------+
+                        | HTTP and MCP
+                        v
+        coordinator (zentri-server) ---- Postgres 16 + pgvector
+                        ^
+                        | MCP tools, hooks, heartbeat
+                        | (session token)
+    +-------------------+------------------+
+    |                                      |
+ local-dev launcher                 openshell launcher
+ agent in tmux on your machine      agent in an OpenShell sandbox
+ (not sandboxed)                    (deny-by-default egress)
 ```
 
 | Part | What it is |

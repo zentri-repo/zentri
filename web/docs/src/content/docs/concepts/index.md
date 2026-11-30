@@ -10,13 +10,13 @@ These pages explain how Zentri works and why. Each one covers one idea, how the 
 ## How the ideas connect
 
 ```text
- task -> intent ---------> session ----------> claims -----------> branch -> pull request
-         (dedup)           (one agent run)     (one per file)                 (merge check)
-                              |
-                              +-- plan and symbols ---> live overlap notices
-                              +-- questions --------> people answer
-                              +-- decisions --------> leads approve the risky ones
-                              +-- PRD and ADRs
+ task --> intent --> session --> claims --> branch --> pull request
+          (dedup)    (one run)   (per file)            (merge check)
+                       |
+                       +-- plan and symbols --> live overlap notices
+                       +-- questions ---------> people answer
+                       +-- decisions ---------> leads approve risky ones
+                       +-- PRD and ADRs
 ```
 
 A task becomes an **intent**. An intent that passes dedup starts a **session**, one agent run on its own branch. The session **claims** each file before it edits it. Along the way it submits a plan, asks questions, and records decisions. Its branch ends in a pull request, which the **merge check** tests against all of that.

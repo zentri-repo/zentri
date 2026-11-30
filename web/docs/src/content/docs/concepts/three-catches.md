@@ -10,15 +10,17 @@ Zentri stops duplicate and conflicting work at three points in a task's life. Th
 ## How it works
 
 ```text
- zt start "task"           agent edits a file          pull request
-        |                          |                          |
-        v                          v                          v
- 1. intent gateway          2. file claims             3. merge check
- before any agent runs      before each edit           before the merge
- compares the task with     compares the path with     compares the changed files
- active, queued, and        the live claims of         with the session's claims,
- done intents               other sessions             other sessions' claims, the
-                                                       intent's match, and decisions
+ zt start "task"
+   |
+   v
+ 1. intent gateway   compares the task with existing intents
+   |
+   v  the agent runs and edits files
+ 2. file claims      compares each path with other sessions' claims
+   |
+   v  the session opens a pull request
+ 3. merge check      compares the changed files with every claim,
+                     the intent's match, and the session's decisions
 ```
 
 | Catch | Runs | Stops | Can be skipped by |
