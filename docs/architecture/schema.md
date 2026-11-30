@@ -439,6 +439,8 @@ The coordinator deletes Slack links, and an unlink is in the audit chain. It del
 
 [`00013_license.sql`](../../server/migrations/00013_license.sql) adds `license`, which holds the installed license file of [ADR-0013](../adr/0013-accounts-and-license-keys.md). Its key `id` is always true (`license_singleton`), so it has at most one row, and its `file` is 1 to 16384 bytes (`license_file_size`). Installing a license replaces the row in the transaction that appends its `license.installed` audit entry. The coordinator verifies the stored file again each time it loads it, so a row edited by hand unlocks nothing. Migration 00013 gives `zentri_app` `SELECT, INSERT` on `license` and `UPDATE` only for `file` and `installed_at`, and no `DELETE`.
 
+The accounts Worker that signs these files keeps its own tables in D1, not in this database. [ADR-0013](../adr/0013-accounts-and-license-keys.md#2-data) section 2 lists them, and [`web/accounts/migrations`](../../web/accounts/migrations) creates them. The coordinator never reads them.
+
 ## Locks
 
 Writers take locks in one order, so no two transactions wait on each other in a cycle:

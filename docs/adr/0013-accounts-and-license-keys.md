@@ -1,8 +1,8 @@
 # 0013. Accounts Worker and offline license keys
 
-- Status: Proposed. M6 slice B builds it. Nothing is deployed, and no real email, OAuth app, or signing key exists yet.
+- Status: Accepted. M6 slice B builds it. Nothing is deployed, and no real email, OAuth app, or signing key exists yet.
 - Date: 2026-11-30
-- Deciders: owner (pending), M6 lead
+- Deciders: owner (approved M6 on 2026-11-30), M6 lead
 
 ## Context
 
@@ -22,7 +22,7 @@ The forces are these.
 ### 1. Shape
 
 1. One Worker serves `accounts.zentri.dev`. It renders plain HTML pages on the server and needs no client JavaScript except the Turnstile widget. Hono routes the requests. zod parses every form and webhook body at the boundary.
-2. Configuration lives in `web/accounts/wrangler.jsonc`, because Cloudflare now recommends JSON config for new projects. The spec named `wrangler.toml`. The `database_id` there is a placeholder until the owner creates the database. Secrets are listed under `secrets.required`, so Wrangler refuses to deploy without them.
+2. Configuration lives in `web/accounts/wrangler.jsonc`, because Cloudflare now recommends JSON config for new projects. The spec named `wrangler.toml`. The `database_id` there is a placeholder until the owner creates the database. Secrets are listed under `secrets.required`, so Wrangler refuses to deploy without them. The Turnstile site key and the GitHub client ID are secrets too, though neither is secret, so `wrangler.jsonc` holds no per-deploy value and the same file serves every environment.
 3. `createApp(deps)` builds the app. `deps` holds the clock, the random source, the email sender, the Turnstile verifier, the GitHub client, the merchant of record, and the logger. The Worker's `fetch` builds real ones from `env`. Tests pass fakes and the real D1.
 4. The package stands alone like `integrations/slack-bot`. It has its own `pnpm-lock.yaml` and a `pnpm-workspace.yaml` with `engineStrict: true`.
 
@@ -48,7 +48,7 @@ A daily cron trigger deletes expired rows. No table stores an IP address, a user
 1. **The form has exactly the spec's fields.** These are name, work email, company, team size (`1`, `2-10`, `11-50`, `51-200`, `201-1000`, `1000+`), agents used (multi-select, text names only), role, country (ISO 3166-1 alpha-2), and how they heard about us. Terms and privacy are separate required checkboxes. Marketing opt-in is a separate checkbox, unchecked by default. The Worker stores the time and the document version of each consent.
 2. **Email is passwordless.** Sign-up and sign-in send a magic link. The token is 32 random bytes, stored as SHA-256, valid for 15 minutes, used once. Opening the link shows a page with one button. The button's POST consumes the token, so a mail scanner that fetches the link does not use it up. The first use marks the email verified and starts a session. No session exists before that.
 3. **Responses never reveal an account.** Sign-up and sign-in answer the same page whether or not the email exists. A sign-up for a verified email sends a sign-in link instead. A sign-up for an unverified email replaces its fields and sends a new link.
-4. **GitHub OAuth is optional.** The button appears only when `GITHUB_CLIENT_ID` is set. The flow uses `state` and PKCE (`S256`), both in a short-lived `__Host-` cookie. It asks only for `read:user user:email`. The Worker takes the primary email that GitHub marks verified and counts it as verified. A known GitHub ID or verified email signs in. A new person finishes the same form, without the email field, before the account exists. The GitHub access token is used for two calls and dropped. It is never stored.
+4. **GitHub OAuth is optional.** The button appears only when `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` are both set. The flow uses `state` and PKCE (`S256`), both in a short-lived `__Host-` cookie. It asks only for `read:user user:email`. The Worker takes the primary email that GitHub marks verified and counts it as verified. A known GitHub ID or verified email signs in. A new person finishes the same form, without the email field, before the account exists. The GitHub access token is used for two calls and dropped. It is never stored.
 
 ### 4. Sessions, CSRF, and headers
 
@@ -130,7 +130,7 @@ The `LICENSE_SIGNING_KEY` secret holds the private key as an Ed25519 JWK. The Wo
 
 1. Run `pnpm license:keygen --out <path>` in `web/accounts`. It writes the private JWK to `<path>` with mode 0600. It prints only the `kid`, the public key, and the Go line for `pkg/license/keys.go`. It never prints the private key.
 2. Keep an offline copy of the file in a password manager or on an encrypted drive.
-3. Store it as the Worker secret with `wrangler secret put LICENSE_SIGNING_KEY`, reading the file on stdin. This is a deploy step, so it waits for `docs/plan/DEPLOY.md` and the owner.
+3. Store it as the Worker secret `LICENSE_SIGNING_KEY`, as [DEPLOY.md](../plan/DEPLOY.md) step 7 says. This is a deploy step, so it waits for the owner.
 4. Commit the public line in a pull request. Delete the working copy of the private file.
 
 **Rotating.** Rotate yearly or at once on any suspicion.
@@ -145,7 +145,7 @@ The `LICENSE_SIGNING_KEY` secret holds the private key as an Ed25519 JWK. The Wo
 
 ### 13. Merchant of record
 
-A `MerchantOfRecord` interface turns a verified webhook into a `BillingEvent`. The first adapter is a stub for Paddle Billing at `POST /webhooks/paddle`. It reads `Paddle-Signature: ts=<unix>;h1=<hex>`, computes HMAC-SHA256 of `<ts>:<raw body>` with `PADDLE_WEBHOOK_SECRET`, and accepts any `h1` that matches in constant time, because Paddle sends two during a secret rotation. It refuses a timestamp more than 5 minutes off. It records the `event_id`, so a retry changes nothing, and answers 200 at once. It takes no business action yet. Without the secret the route answers 404.
+A `MerchantOfRecord` interface turns a verified webhook into a `BillingEvent`. The first adapter is a stub for Paddle Billing at `POST /webhooks/paddle`. It reads `Paddle-Signature: ts=<unix>;h1=<hex>`, computes HMAC-SHA256 of `<ts>:<raw body>` with `PADDLE_WEBHOOK_SECRET`, and accepts any `h1` that matches in constant time, because Paddle sends two during a secret rotation. It refuses a timestamp more than 5 minutes off. It records the `event_id`, so a retry changes nothing, and answers 200 at once. It takes no business action yet. A bad or stale signature, or a body that is not a Paddle event, gets 400. Without the secret the route answers 404.
 
 ### 14. Tests
 
