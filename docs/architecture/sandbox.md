@@ -2,7 +2,7 @@
 
 # Sandbox sessions
 
-How an `openshell` session runs, as of M4. The design is in [ADR-0008](../adr/0008-sandbox-launcher-and-merge-check.md), section 3. The policies are in [`sandbox/openshell/policies`](../../sandbox/openshell/policies/README.md) and the images in [`sandbox/openshell/images`](../../sandbox/openshell/images/README.md).
+How an `openshell` session runs, as of M5 slice A. The design is in [ADR-0008](../adr/0008-sandbox-launcher-and-merge-check.md), section 3, and the `zt done` refusal in [ADR-0009](../adr/0009-questions-decisions-approvals.md), section 11. The policies are in [`sandbox/openshell/policies`](../../sandbox/openshell/policies/README.md) and the images in [`sandbox/openshell/images`](../../sandbox/openshell/images/README.md).
 
 ## What the user runs
 
@@ -48,7 +48,7 @@ zt start                                 host
 3. It reads the token file, clones the session branch from the bundle into `/sandbox/<repo>`, removes the clone's remote, and writes `.zentri/` with its `.gitignore`, the uploads directory, and the git hooks.
 4. It starts the heartbeat in its own goroutine, against `ZENTRI_SERVER`.
 5. It starts the agent in a tmux session, in the clone, with the prompt as its last argument. The agent inherits the environment, including `ZENTRI_EDITS_FAIL_OPEN`.
-6. When the agent exits, it bundles the branch to `/sandbox/.zentri-home.bundle` and exits.
+6. When the agent exits, it bundles the branch to `/sandbox/.zentri-home.bundle`, writes the clone's `git status` to `/sandbox/.zentri-home.status` through a temporary name and a rename, and exits.
 
 The kit is in the image, rendered as root under `/etc` by `zentri kit render --target sandbox`. The policy makes `/etc` read-only, so the agent cannot remove its hooks or its MCP server. In sandbox mode the hook takes `edits_fail_open` from `ZENTRI_EDITS_FAIL_OPEN` only, and never reads a state file the agent could write.
 
@@ -66,6 +66,9 @@ Hooks, the MCP server, and the heartbeat all run `/usr/local/bin/zentri`, the on
 
 ```text
 zt done
+  launcher.OpenShell.Uncommitted           refuse (exit 3), changing nothing, while it lists a file
+    agent still running?  openshell sandbox exec ... git status --porcelain=v1 -z --untracked-files=all
+    agent exited?         openshell sandbox download /sandbox/.zentri-home.status, which zentri sandbox run wrote at exit
   coordinator marks the session done       the token stops working
   launcher.OpenShell.Stop
     agent still running?  openshell sandbox exec ... git bundle create /sandbox/.zentri-home.bundle
@@ -77,7 +80,7 @@ zt done
   delete the host token and state files
 ```
 
-When the bundle cannot come home, Stop keeps the sandbox and `zt done` keeps the local session, so a rerun of `zt done` tries again. `openshell sandbox delete` drops the work. Only commits come home. Uncommitted files are lost with the sandbox.
+When the bundle cannot come home, Stop keeps the sandbox and `zt done` keeps the local session, so a rerun of `zt done` tries again. `openshell sandbox delete` drops the work. Only commits come home. Since M5 slice A, `zt done` refuses before it ends anything while the sandbox holds a modified, staged, or untracked file. Once the agent has exited, nothing can commit there, so the refusal shows how to copy a file out, or how to drop the sandbox with its uncommitted files and the commits that have not come home. A sandbox with no status file, such as one from an image built before M5, also stops `zt done`, which exits 1 rather than guess.
 
 ## Tests
 

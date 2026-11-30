@@ -1,6 +1,6 @@
 # 0009. Questions, decisions, approvals, and PRDs
 
-- Status: Accepted. M5 slice A builds it. Slice B (the Slack bot and the model router) is not part of it.
+- Status: Accepted. M5 slice A is built ([As built](#as-built)). Slice B (the Slack bot and the model router) is not part of it.
 - Date: 2026-11-29
 - Deciders: owner (approved M5 work and its decisions on 2026-11-29)
 
@@ -119,17 +119,81 @@ Migration `00006` adds `questions`, `answers`, `decisions`, `decision_reviews`, 
 
 ### 12. `zt stats`
 
-`zt stats` and `GET /v1/projects/{project_id}/stats?days=N` (default 30, at most 365) compute value metrics from rows that already exist. Each counts events whose time falls in the last N days.
+`zt stats` and `GET /v1/projects/{project_id}/stats?days=N` (default 30, 1 to 365) compute value metrics from rows that already exist, in one query. The window is `(now - N days, now]`. [docs/architecture/schema.md](../architecture/schema.md#value-metrics) defines each metric exactly.
 
-- **Duplicates prevented**: intents registered with class `active_duplicate` or `already_done` and a resolution of `merge`, `queue`, `join_as_watcher`, or `escalate`. A `run_anyway` or `fork` is not counted. A person who drops a duplicate at the prompt without registering it is not counted either, so the number is a floor.
-- **Conflicts avoided**: claim requests refused because another session held the file, as recorded by `claim_conflict` notices. A repeat that folded into one notice counts each time.
-- **Answers reused**: answers with `source` `reuse`.
-- **Time to answer**: for questions a person answered, the median and the 90th percentile of the time from asking to answering, in seconds, with the count.
-- **Questions** by status, and **decisions** pending review, approved, and rejected.
+- **Duplicates prevented**: intents registered in the window with class `active_duplicate` or `already_done` and a resolution of `merge`, `queue`, `join_as_watcher`, or `escalate`. A `run_anyway` or `fork` is not counted. A person who drops a duplicate at the prompt without registering it is not counted either, so the number is a floor.
+- **Conflicts avoided**: claim requests refused because another session held the file, as recorded by the requester's `claim_conflict` notices, once per holding session. A repeat that folded into one notice counts each time.
+- **Answers reused**: answers with `source` `reuse` given in the window.
+- **Time to answer**: for answers a person gave in the window, the median and the 90th percentile of the time from asking to answering, in seconds, with the count.
+- **Questions** asked in the window, by their status now.
+- **Decisions**: pending (proposed in the window and still waiting), approved and rejected (reviews given in the window), and auto-accepted (low-risk decisions proposed in the window).
 
 ### 13. Template skills
 
 The PRD and ADR templates live once in the kits package and reach each kit in the form that kit supports. Claude Code gets them as plugin skills next to `zentri`. The other kits get them in their native form where one exists, and otherwise through the MCP instructions and the generic docs. Section "Versions targeted" records what each agent supports.
+
+## As built
+
+Built on 2026-11-29 on `main`, from `cd1f1c9` to the commit that adds this entry. Nothing is pushed, so CI has not run it.
+
+### What M5 slice A built
+
+- **The ADR** (`cd1f1c9`, `179c0fa`). This record, and the `gh` and GitHub REST shapes `zt done --pr` targets.
+- **Schema, notice kinds, and notify** (`a68dbc9`). Migration `00006_questions_decisions.sql`, the enums, the six notice kinds in the registry, and `server/internal/notify` with `Batch`, `Notifier`, and `Channel`. `decision_reviews` carries the proposer in its foreign key, so the table itself refuses a review by the proposer.
+- **Authorization** (`f14aff8`). The actions of section 8 in `server/internal/auth`. `decisions.review` is `role(lead)` and not the proposer, for humans only.
+- **Template skills** (`5162ec1`). `zentri-prd` and `zentri-adr`, once in the kits package, in each kit's native form where it has one.
+- **Questions** (`2df4769`). Ask, routing, the template, the optional `phrase` step, reuse, answers, and the sweep, in `server/internal/questions`.
+- **Decisions** (`8916091`, `507bca0`). Propose with the risk floor, review, search, supersede, and the reminder, in `server/internal/decisions`.
+- **PRDs** (`5bc6432`). Revisions on a base, with `409 stale_revision`, in `server/internal/prd`.
+- **Stats** (`d6c01fb`, `8c7fe27`). One query in `server/internal/stats`, and the metrics table in [docs/architecture/schema.md](../architecture/schema.md#value-metrics).
+- **REST** (`6b6f170`) and **MCP** (`6209be2`). The routes and tools of section 8, each through the same `authorize()` action.
+- **The merge check** (`2c2b40f`). The rule `decision` of section 4.4.
+- **`zt done`** (`91c4d07`, `6dbda73`, `f8d5684`, `6e98a4e`, `4114ab6`). The refusal, the status file `zentri sandbox run` leaves at agent exit, and `--push` and `--pr` through `cli/internal/forge`.
+- **The CLI** (`14061b3`). `zt questions`, `zt decisions`, and `zt stats`.
+- **The end-to-end test** (`e15b416`). `scripts/e2e-m5.sh`, in `make e2e`.
+- **Docs** (the commit that adds this entry). The threat model (T2, T8, T16 to T18, T21, T26, T39, and the new T43 to T46), the changelog, the README, NEEDS, the roadmap, the schema doc, and `deploy/.env.example`.
+
+### Deviations
+
+1. **The `tools/list` budget rose from 6 KiB to 8 KiB.** The unit test's result grew from 4,900 bytes with nine tools to 7,774 bytes with thirteen. ADR-0007 set no number. The test held 6 KiB, which the four tools would pass. That is about 1.9k tokens a session pays at start (inferred, at 4 bytes a token).
+2. **The risk floor does more than section 4.2 says.** A `low` decision that supersedes a `high` one is raised to `high` too, so a session cannot clear the gate with a low successor. The reply carries `risk_reason`, which names the areas the floor found.
+3. **A session holds at most 10 high-risk decisions waiting for review.** Section 4 set no limit. Without one, an agent could flood the leads with `decision_pending` notices. Low decisions do not count.
+4. **Search ranks every row in one order.** Section 4.5 put rows of another model after the cosine-ranked ones. As built, a row of the current model scores its cosine, and any other row scores the greater of its title's trigram similarity and the query's word similarity to its title and decision. One `ORDER BY score` sorts both, so a strong trigram match can outrank a weak cosine. An embedding failure ranks every row by trigrams. A query passes the secret scan before it reaches the embedder (`507bca0`). REST takes a limit of 1 to 50. `zentri_search_decisions` returns at most 20 and cuts each decision's text at 600 runes, so the result fits under the 32 KiB cap.
+5. **The phrase step sees the task line too.** Section 2.3 named only `<question>`. The model also reads the task line (the intent's summary, else its description, cleaned, cut, and secret-scanned) in a `<background>` block, with the same tag defanging. Beyond the schema and the size, a rewrite is refused when it is not valid UTF-8, holds a NUL or a credential, or adds a link the agent did not write. The call times out after 5 s.
+6. **`zt stats` grew a fourth decision count and a precise window.** Section 12 now says what was built: the window `(now - N days, now]`, questions counted by when they were asked, and `auto_accepted`.
+7. **`zt done` details.** A rerun on a session that is already done only pushes and opens the pull request. `--remote` takes a remote name, never a URL, and the remote is looked up before the session ends. The push is `refs/heads/B:refs/heads/B` with `--set-upstream` and is never forced. `--pr` supports `github.com` only. The pull request's base is the branch the session started from, else the repository's default branch. On the `gh` path with no recorded base, `gh` picks it.
+8. **`scripts/e2e-m3.sh` now expects 13 tools** in `tools/list` (`e15b416`).
+
+### Known limits
+
+- In an org with one human, nobody can approve a high-risk decision, since the only lead is its proposer. Its branch fails the merge check until a second lead or admin exists. That is T2 working, and it is still a limit.
+- A rejected decision clears the gate only through an accepted successor from the same session.
+- Channel delivery is best effort. Slice A registers no channel. Slice B needs an outbox if Slack must retry.
+- The `question_asked` payload carries the agent's original text. A channel must render it as untrusted plain text (T43).
+- Questions are embedded on their text only, not their context or options. Reuse can match two questions whose context differs.
+- Only an answer a person gave is reused. A reuse points at that answer, never at another reuse.
+- A `technical` question goes to the session's owner even when the owner's role is below the floor. That owner cannot answer, and escalation to the leads is the way out.
+- The keyword risk floor catches a careless agent, never a hostile one (T45).
+- `duplicates_prevented` is a floor.
+- `users.skill_level` is set only when an admin creates the user through `POST /v1/users`. No CLI flag and no update route exist.
+- Nothing can commit in a sandbox whose agent has exited. `zt done` shows how to copy a file out with `openshell sandbox download`. The only other way on is `openshell sandbox delete`, which drops the branch's commits that have not come home too, and the refusal says so. An image built before M5 leaves no status file, and `zt done` then exits 1 and says how to drop the sandbox. Rebuilding the image fixes it. The status file is capped at 4 MiB.
+- `zt done --push` shows git's own output as it is. It is the user's git, with the user's credentials, on the user's terminal.
+- `scripts/e2e-m5.sh` runs no heartbeat, so it accepts a session that is `running` or `idle` before `zt done`.
+
+### Not yet verified
+
+- The `phrase` step ran against a fake model only. No real LLM has rewritten a question.
+- The sandbox status file is tested in Go only. `make e2e-openshell` has not run with an M5 image.
+- `--push` ran against a local bare repository only, and `--pr` against a fake `gh` and a fake GitHub API. Neither has touched GitHub.
+- No real agent has called the four tools. `scripts/e2e-m5.sh` drives the kit's MCP server with scripted JSON-RPC.
+- CI has not run the slice. It is local until the owner pushes.
+- Slack is slice B.
+
+### Verified
+
+- On 2026-11-29, on macOS 15.7.9 arm64 with Docker Desktop 29.3.0 and Go 1.26.4, `DOCKER_CONTEXT=desktop-linux make clean build test test-integration lint e2e` passed in 500 s, with golangci-lint at 0 issues. `openshell` was not on `PATH`, so its policy lint was skipped.
+- `scripts/e2e-m5.sh` in that run had `zentri_ask` return a pending handle in 51 ms. It answered the second agent's question from reuse at similarity 0.953 with the offline `hash` embedder, and raised a decision stated as `low` to `high` because it "names a schema migration, payments". The session token, the proposer, and an engineer got 403 when they tried to approve it, and a second lead's approval passed the branch. The audit chain verified at 32 rows. `zt done` exited 3 and listed `M billing/export.go` and `?? billing/NOTES.md`.
+- Through the kit's stdio shim, `tools/list` was 13 tools and 7,628 bytes of tool JSON (`scripts/e2e-m3.sh` and `scripts/e2e-m5.sh`). The server's unit test measures the whole result at 7,774 bytes. The MCP instructions are 489 bytes.
 
 ## Consequences
 

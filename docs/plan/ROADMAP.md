@@ -100,7 +100,7 @@ Follow-up:
 
 Goal: parallel sessions are told, while they work, when their edits, plans, or new public code overlap. [ADR-0007](../adr/0007-mcp-and-agent-adapters.md) records the design and both slices as built.
 
-- [x] MCP server (Streamable HTTP plus stdio shim) with every tool, and notices piggybacked on each response. `POST /mcp` and the `zentri mcp` shim serve all nine tools of ADR-0007 section 4, each through the same `authorize()` actions as REST, with the digest on every result. `tools/list` is 4,754 bytes of tool JSON. The M5 tools ship with M5, with no stubs.
+- [x] MCP server (Streamable HTTP plus stdio shim) with every tool, and notices piggybacked on each response. `POST /mcp` and the `zentri mcp` shim serve all nine tools of ADR-0007 section 4, each through the same `authorize()` actions as REST, with the digest on every result. `tools/list` is 4,754 bytes of tool JSON. M5 slice A added its four tools. The tool JSON is now 7,628 bytes through the shim, and the whole `tools/list` result grew from 4,900 to 7,774 bytes ([ADR-0009](../adr/0009-questions-decisions-approvals.md#as-built)).
 - [~] Claude Code, Codex, and OpenCode kits, verified against each tool's current docs. All three kits are built and re-checked against the docs and source. The Claude Code kit passes `claude plugin validate --strict` and `scripts/e2e-m3.sh`. Codex and OpenCode were not installed, so neither kit has run in its agent.
 - [x] Git pre-commit hook. It runs the repo's own hook first, claims the staged paths, warns about held ones, sends a cumulative snapshot (numstat, changed public symbols, and the patch), and fails open after 5 s. A held path warns and does not block, by owner decision. The M4 check is the gate.
 - [x] Plans and session diffs: `zentri_submit_plan` and `zentri_get_session_diff`, insert-only `plans` and `session_snapshots`, the secret scan on both, and `overlap_plan` on files, symbols, and summary embeddings
@@ -131,7 +131,7 @@ Designed in [ADR-0008](../adr/0008-sandbox-launcher-and-merge-check.md). Slice o
 
 Demo: `make demo` plays the collision scenario. `make e2e-openshell` runs a stub agent in a real sandbox.
 
-## M5: Humans in the loop
+## M5: Humans in the loop (slice A done locally)
 
 Owner decisions, 2026-11-29:
 - `zt done` refuses to finish a session with uncommitted work and lists the files. Nothing is lost silently.
@@ -143,11 +143,17 @@ Slice order ([ADR-0009](../adr/0009-questions-decisions-approvals.md)):
 1. Slice A: questions, decisions, approvals, PRDs, the notification interface, the four MCP tools with REST parity, `zt questions` and `zt decisions`, the template skills, `zt done` with `--push` and `--pr`, and `zt stats`.
 2. Slice B: the Slack bot as a notification channel with Slack approvals (T10), then the optional model router.
 
-- [ ] Questions, PRDs, ADRs, approvals, rephrasing by skill level, answer reuse, timeouts
-- [ ] Slack bot
-- [ ] Model router (optional)
-- [ ] `zt stats` value metrics
-- [ ] `zt done` refuses uncommitted work; opt-in `--push` and `--pr`
+- [x] Questions, PRDs, ADRs, approvals, timeouts. `zentri_ask` returns a pending handle at once, a sweep reminds, escalates, and expires, and a high-risk decision fails its branch in the merge check until a lead other than its proposer approves it. `scripts/e2e-m5.sh` passes in `make e2e`.
+- [~] Rephrasing by skill level. The template phrases every question for a `plain` or `technical` reader. The optional `phrase` LLM step is tested against a fake model only.
+- [x] Answer reuse at the project's duplicate threshold, with vectors of the same model only. With the offline `hash` embedder it catches near-identical wording only. In `scripts/e2e-m5.sh` the same question with one word added scored 0.953 and was answered from reuse.
+- [ ] Slack bot (slice B)
+- [ ] Model router (optional, slice B)
+- [x] `zt stats` value metrics, defined in [`docs/architecture/schema.md`](../architecture/schema.md#value-metrics)
+- [~] `zt done` refuses uncommitted work; opt-in `--push` and `--pr`. The refusal runs in `scripts/e2e-m5.sh` with `local-dev`. The sandbox status file is tested in Go and has not run in a real sandbox. `--push` is tested against a local bare repository, and `--pr` against a fake `gh` and a fake GitHub API, never real GitHub.
+- [x] The `zentri-prd` and `zentri-adr` template skills in every kit
+- [~] CI has not run the M5 slice A commits on GitHub yet. They are local until the owner pushes.
+
+Demo: `make build e2e`. `scripts/e2e-m5.sh` has an agent ask over MCP and a person answer with the CLI, then answers a second agent's similar question from reuse. A high-risk decision blocks its branch until another lead approves it, and its proposer cannot. `zt done` refuses uncommitted work.
 
 ## M6: Website, docs, registration
 

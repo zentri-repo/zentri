@@ -174,7 +174,7 @@ Built on 2026-11-29 in the slice order above, and pushed to `main` at `e4e0be8`.
 - The `checks:read` token belongs to the org and lives 365 days. Per-project tokens are deferred (T38).
 - The App does not deduplicate deliveries by ID and does not handle `check_run.rerequested`. A replay only runs the check again.
 - The merge check is a gate only when branch protection requires it.
-- Only commits come home. `zt done` deletes the sandbox, and uncommitted work in it is lost.
+- Only commits come home. `zt done` deletes the sandbox, and uncommitted work in it is lost. Since M5 slice A, `zt done` refuses while uncommitted work remains ([ADR-0009](0009-questions-decisions-approvals.md#11-zt-done)).
 - `zt done` marks the session done before Stop runs, so the token stops working while the agent may still run. The hook then refuses every edit, even in a project that fails open.
 - Stop bundles the branch only in the Provisioning, Starting, and Ready phases. A sandbox in another phase, such as Error, comes home only when `zentri sandbox run` left a bundle. Otherwise Stop keeps it.
 - The agent can send data to its vendor's hosts. A policy cannot read the meaning of an API request, so that channel stays open (T3).

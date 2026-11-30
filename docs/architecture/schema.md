@@ -2,7 +2,7 @@
 
 # Coordinator schema
 
-The coordinator's Postgres schema as of M3. The source of truth is the migrations: [`00001_coordinator_core.sql`](../../server/migrations/00001_coordinator_core.sql), [`00002_intents.sql`](../../server/migrations/00002_intents.sql), [`00003_judge_cosine.sql`](../../server/migrations/00003_judge_cosine.sql), [`00004_mcp_notices.sql`](../../server/migrations/00004_mcp_notices.sql), and [`00005_plans_snapshots.sql`](../../server/migrations/00005_plans_snapshots.sql). The design is in [ADR-0005](../adr/0005-coordinator-persistence-claims-audit.md), [ADR-0006](../adr/0006-intent-pipeline.md), and [ADR-0007](../adr/0007-mcp-and-agent-adapters.md).
+The coordinator's Postgres schema as of M5 slice A. The source of truth is the migrations: [`00001_coordinator_core.sql`](../../server/migrations/00001_coordinator_core.sql), [`00002_intents.sql`](../../server/migrations/00002_intents.sql), [`00003_judge_cosine.sql`](../../server/migrations/00003_judge_cosine.sql), [`00004_mcp_notices.sql`](../../server/migrations/00004_mcp_notices.sql), [`00005_plans_snapshots.sql`](../../server/migrations/00005_plans_snapshots.sql), and [`00006_questions_decisions.sql`](../../server/migrations/00006_questions_decisions.sql). The design is in [ADR-0005](../adr/0005-coordinator-persistence-claims-audit.md), [ADR-0006](../adr/0006-intent-pipeline.md), [ADR-0007](../adr/0007-mcp-and-agent-adapters.md), and [ADR-0009](../adr/0009-questions-decisions-approvals.md).
 
 ## Entity relationships
 
@@ -31,6 +31,19 @@ erDiagram
     sessions ||--o{ plans : submits
     sessions ||--o{ session_snapshots : sends
     session_snapshots ||--o{ session_symbols : lists
+    sessions ||--o{ questions : asks
+    users ||--o{ questions : "routed to"
+    intents ||--o{ questions : "asked for"
+    questions ||--o| answers : "answered by"
+    users ||--o{ answers : gives
+    answers ||--o{ answers : "reused as"
+    sessions ||--o{ decisions : proposes
+    intents ||--o{ decisions : "decided for"
+    decisions ||--o| decision_reviews : "reviewed by"
+    users ||--o{ decision_reviews : reviews
+    decisions ||--o{ decisions : supersedes
+    intents ||--o{ prd_revisions : "PRD of"
+    sessions ||--o{ prd_revisions : writes
 
     orgs {
         uuid id PK
@@ -50,6 +63,7 @@ erDiagram
         uuid org_id FK
         text handle "unique per org"
         text role "viewer, requester, engineer, lead, admin"
+        text skill_level "plain or technical, nullable: the role decides"
         timestamptz created_at
     }
     user_profiles {
@@ -188,6 +202,93 @@ erDiagram
         text doc
         timestamptz created_at
     }
+    questions {
+        uuid id PK
+        uuid org_id FK
+        uuid project_id FK
+        uuid session_id FK
+        uuid intent_id FK "nullable"
+        uuid asked_by FK "the session's owner"
+        uuid recipient_id FK
+        text kind "product or technical"
+        text answer_floor "lowest role that may answer"
+        text text "after the secret scan"
+        text context "nullable"
+        text_array options "at most 6"
+        boolean blocking
+        text phrased_text "what the recipient reads"
+        text phrased_for "plain or technical"
+        text phrased_by "template or llm"
+        boolean redacted
+        vector embedding "768 dims, nullable"
+        text embedding_model "nullable"
+        text status "open, answered, expired"
+        timestamptz created_at
+        timestamptz remind_at
+        timestamptz escalate_at
+        timestamptz expire_at
+        timestamptz reminded_at "nullable"
+        timestamptz escalated_at "nullable"
+        timestamptz closed_at "nullable"
+    }
+    answers {
+        uuid id PK
+        uuid question_id FK "unique"
+        text source "human or reuse"
+        uuid answered_by FK "human only"
+        uuid reused_from FK "reuse only, a human answer"
+        float8 similarity "reuse only"
+        integer option_index "1 to 6, nullable"
+        text text
+        boolean redacted
+        timestamptz created_at
+    }
+    decisions {
+        uuid id PK
+        uuid org_id FK
+        uuid project_id FK
+        uuid session_id FK
+        uuid intent_id FK "nullable"
+        uuid proposed_by FK "the session's owner"
+        text title
+        text context
+        text decision
+        text consequences
+        text alternatives "nullable"
+        text risk "low or high, never below risk_stated"
+        text risk_stated "what the agent said"
+        text risk_reason "nullable, why the floor raised it"
+        text status "proposed, accepted, rejected, superseded"
+        uuid supersedes FK "nullable"
+        boolean redacted
+        vector embedding "768 dims, nullable"
+        text embedding_model "nullable"
+        timestamptz created_at
+        timestamptz reminded_at "nullable"
+        timestamptz decided_at "nullable"
+    }
+    decision_reviews {
+        uuid id PK
+        uuid decision_id FK "unique"
+        uuid proposed_by FK "with decision_id, from decisions"
+        uuid reviewer_id FK
+        text verdict "approved or rejected"
+        text comment "nullable"
+        boolean redacted
+        timestamptz created_at
+    }
+    prd_revisions {
+        uuid id PK
+        uuid project_id FK
+        uuid intent_id FK
+        integer revision "unique per intent, from 1"
+        text title
+        text body
+        uuid session_id FK
+        uuid author_id FK
+        boolean redacted
+        timestamptz created_at
+    }
     audit_log {
         bigint seq PK
         timestamptz at
@@ -226,8 +327,23 @@ erDiagram
 | A session's activity is at most 120 characters | `sessions_activity_length` |
 | A plan's steps and symbols are arrays, and its embedding names its model | `plans_steps_array`, `plans_symbols_array`, `plans_embedding_has_model` |
 | A snapshot's base commit is a full SHA-1 or SHA-256 hex ID, and its numstat is an array | `session_snapshots_base_commit_hex`, `session_snapshots_numstat_array` |
+| A user's reading level is `plain`, `technical`, or unset | `users_skill_level_check` |
+| `closed_at` is set exactly when a question is `answered` or `expired` | `questions_closed_at_terminal` |
+| A question's deadlines come in order: created, remind, escalate, expire | `questions_deadlines_ordered` |
+| A question has at most 6 options, and an answer's option is 1 to 6 | `questions_options_max`, `answers_option_index_range` |
+| A question's or decision's vector names its model | `questions_embedding_has_model`, `decisions_embedding_has_model` |
+| A question has at most one answer | `answers_question_unique` |
+| A person's answer names who gave it and nothing else. A reused answer names the answer it copies and its cosine, and no person | `answers_source_shape` |
+| A decision's risk is never lower than the agent stated | `decisions_risk_never_lowered` |
+| `decided_at` is set exactly when a decision is no longer `proposed` | `decisions_decided_at_set` |
+| A decision does not supersede itself | `decisions_supersedes_other` |
+| A decision has at most one review | `decision_reviews_decision_unique` |
+| Nobody reviews a decision they proposed. The review carries the proposer through the composite foreign key `(decision_id, proposed_by)` to `decisions (id, proposed_by)`, so the check cannot be fed a wrong proposer | `decision_reviews_decision_fk`, `decision_reviews_not_proposer`, `decisions_id_proposer_unique` |
+| A PRD revision number is positive and unique per intent | `prd_revisions_revision_positive`, `prd_revisions_intent_revision_unique` |
 
 `plans`, `session_snapshots`, and `session_symbols` are insert-only. The newest row by `(created_at, id)` is a session's current plan or snapshot, and a symbol belongs to the snapshot that listed it.
+
+`answers`, `decision_reviews`, and `prd_revisions` are insert-only too. The newest revision of an intent is its PRD. `questions` and `decisions` change only in the columns their state changes write, and every such `UPDATE` names the state it leaves in its `WHERE`. An answer moves a question from `open` to `answered`, a review moves a decision from `proposed` to `accepted` or `rejected` with `proposed_by <> reviewer` in the same `WHERE`, and the sweep moves an open question to `expired`. A second answer or review finds no row in the state it leaves and is refused.
 
 No column defaults to `now()`. Every timestamp comes from the coordinator's injected clock, so tests can move time.
 
@@ -236,7 +352,7 @@ No column defaults to `now()`. Every timestamp comes from the coordinator's inje
 | Role | Login | Used by | Privileges |
 | --- | --- | --- | --- |
 | Database owner (`POSTGRES_USER` in Compose) | yes | `zentri-server migrate up` | Owns every table. Runs migrations. |
-| `zentri_app` | no | A group role, created by the migration | `SELECT, INSERT` on `orgs`, `projects`, `users`, `user_profiles`, `audit_log`, `plans`, `session_snapshots`, `session_symbols`. `UPDATE` on `projects` only for `edits_fail_open`. `SELECT, INSERT, UPDATE` on `invites`, `sessions`, `tokens`, `file_claims`, `notices`, `intents`, `intent_thresholds`. No `DELETE`, `TRUNCATE`, or DDL anywhere. |
+| `zentri_app` | no | A group role, created by the migration | `SELECT, INSERT` on `orgs`, `projects`, `users`, `user_profiles`, `audit_log`, `plans`, `session_snapshots`, `session_symbols`, `questions`, `answers`, `decisions`, `decision_reviews`, `prd_revisions`. `UPDATE` on `projects` only for `edits_fail_open`, on `questions` only for `status`, `reminded_at`, `escalated_at`, `closed_at`, and on `decisions` only for `status`, `reminded_at`, `decided_at`. `SELECT, INSERT, UPDATE` on `invites`, `sessions`, `tokens`, `file_claims`, `notices`, `intents`, `intent_thresholds`. No `DELETE`, `TRUNCATE`, or DDL anywhere. |
 | `zentri_coordinator` | yes | `zentri-server serve --no-migrate` in Compose | Member of `zentri_app`. Created by `deploy/postgres/init/002-coordinator-role.sh`. |
 
 The coordinator never deletes rows. Claims, sessions, and tokens end by setting `released_at`, `ended_at`, or `revoked_at`. A database superuser can still bypass the grants, which is why `zentri-server audit verify` exists.
@@ -245,7 +361,22 @@ The coordinator never deletes rows. Claims, sessions, and tokens end by setting 
 
 Writers take locks in one order, so no two transactions wait on each other in a cycle:
 
-1. The intent registration advisory lock, keyed by project (`pg_advisory_xact_lock(0x7a656e74, hash of the project ID)`). Only registration takes it, before any row lock, so registrations in one project run one at a time.
+1. The intent registration advisory lock, keyed by project (`pg_advisory_xact_lock(0x7a656e74, hash of the project ID)`). Only registration takes it, before any row lock, so registrations in one project run one at a time. The M5 writers take their own advisory lock first in the same place: an ask keyed by session (`0x7a717374`), a proposal keyed by session (`0x7a646563`), and a PRD write keyed by intent (`0x7a707264`). Each holds a per-session or per-intent limit across concurrent requests, and none takes another's lock.
 2. The session row. A claim request takes `FOR SHARE`. A status change takes `FOR NO KEY UPDATE`, so it waits for in-flight claim requests and they wait for it.
 3. Claim rows, in byte order of path.
 4. The audit advisory lock (`pg_advisory_xact_lock`), always last, so it is held only for the final statements of a transaction.
+
+## Value metrics
+
+`zt stats` and `GET /v1/projects/{id}/stats` read these from rows that already exist, in one snapshot ([`server/internal/stats/stats.go`](../../server/internal/stats/stats.go)). The window is `(since, until]`: `until` is now, `since` is `until` minus `days` days. `days` defaults to 30 and is 1 to 365. Every count is for one project.
+
+| Metric | Counts |
+| --- | --- |
+| `duplicates_prevented` | Intents created in the window with class `active_duplicate` or `already_done` and resolution `merge`, `queue`, `join_as_watcher`, or `escalate`. A requester who went ahead anyway (`run_anyway` or `fork`) is not counted. This is a floor: a duplicate the pipeline missed is not counted either. |
+| `conflicts_avoided` | The sum of `count` over `claim_conflict` notices created in the window with payload `role` = `requester`. A refused claim request makes one such notice for each session that holds one of its paths, so it counts once per holder. The holder's own notice (`role` = `holder`) is not counted. A repeat folded into an unacked notice adds to its `count` and counts in the window of that notice's `created_at`. An edit made without a claim (`unclaimed_edit`) is not counted, since the conflict already happened. |
+| `answers_reused` | Answers with source `reuse` created in the window. |
+| `time_to_answer` | Over answers with source `human` created in the window: `count`, and the median and 90th percentile (`percentile_cont`) of answer `created_at` minus question `created_at`, in seconds. The median and p90 are absent when `count` is 0. |
+| `questions.open`, `questions.answered`, `questions.expired` | Questions created in the window, by their status now. |
+| `decisions.pending` | Decisions created in the window and still `proposed`. |
+| `decisions.approved`, `decisions.rejected` | Reviews created in the window, by verdict. |
+| `decisions.auto_accepted` | Decisions created in the window with risk `low`. They were accepted when proposed. |
