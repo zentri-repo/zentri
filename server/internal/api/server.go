@@ -25,15 +25,19 @@ import (
 	"zentri.dev/zentri/server/internal/auth"
 	"zentri.dev/zentri/server/internal/claims"
 	"zentri.dev/zentri/server/internal/clock"
+	"zentri.dev/zentri/server/internal/decisions"
 	"zentri.dev/zentri/server/internal/domain"
 	"zentri.dev/zentri/server/internal/intents"
 	"zentri.dev/zentri/server/internal/mcp"
 	"zentri.dev/zentri/server/internal/mergecheck"
 	"zentri.dev/zentri/server/internal/notices"
 	"zentri.dev/zentri/server/internal/plans"
+	"zentri.dev/zentri/server/internal/prd"
 	"zentri.dev/zentri/server/internal/projects"
+	"zentri.dev/zentri/server/internal/questions"
 	"zentri.dev/zentri/server/internal/ratelimit"
 	"zentri.dev/zentri/server/internal/sessions"
+	"zentri.dev/zentri/server/internal/stats"
 	"zentri.dev/zentri/server/internal/telemetry"
 )
 
@@ -64,7 +68,12 @@ type Deps struct {
 	Plans    *plans.Service
 	// MergeCheck decides pull requests (ADR-0008).
 	MergeCheck *mergecheck.Service
-	Metrics    *telemetry.Metrics
+	// Questions, Decisions, PRD, and Stats serve ADR-0009.
+	Questions *questions.Service
+	Decisions *decisions.Service
+	PRD       *prd.Service
+	Stats     *stats.Service
+	Metrics   *telemetry.Metrics
 	// EmbedderModel names the intent embedder, for GET /v1/server.
 	EmbedderModel string
 	// MetricsPublic serves /metrics without a token. Set it only when the

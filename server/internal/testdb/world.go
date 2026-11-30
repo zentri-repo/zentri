@@ -24,13 +24,18 @@ import (
 	"zentri.dev/zentri/server/internal/auth"
 	"zentri.dev/zentri/server/internal/claims"
 	"zentri.dev/zentri/server/internal/clock"
+	"zentri.dev/zentri/server/internal/decisions"
 	"zentri.dev/zentri/server/internal/domain"
 	"zentri.dev/zentri/server/internal/intents"
 	"zentri.dev/zentri/server/internal/mergecheck"
 	"zentri.dev/zentri/server/internal/notices"
+	"zentri.dev/zentri/server/internal/notify"
 	"zentri.dev/zentri/server/internal/plans"
+	"zentri.dev/zentri/server/internal/prd"
 	"zentri.dev/zentri/server/internal/projects"
+	"zentri.dev/zentri/server/internal/questions"
 	"zentri.dev/zentri/server/internal/sessions"
+	"zentri.dev/zentri/server/internal/stats"
 	"zentri.dev/zentri/server/internal/store"
 	"zentri.dev/zentri/server/internal/telemetry"
 )
@@ -56,6 +61,16 @@ type World struct {
 	Intents    *intents.Service
 	Plans      *plans.Service
 	MergeCheck *mergecheck.Service
+	// Questions and Decisions use Intents and hand their notices to
+	// Channel. Questions has no phraser, so every question uses the
+	// template. PRD and Stats read and write the World's database.
+	Questions *questions.Service
+	Decisions *decisions.Service
+	PRD       *prd.Service
+	Stats     *stats.Service
+	// Notifier hands committed notices to Channel, which records them.
+	Notifier *notify.Notifier
+	Channel  *Recorder
 
 	// Admin is the bootstrap admin of the default org.
 	Admin Caller
@@ -85,17 +100,46 @@ func (w *World) IntentsWith(t testing.TB, cfg intents.Config) *intents.Service {
 	return intents.NewService(w.App, w.Clock, cfg, w.Metrics, w.log)
 }
 
-// UseModels rebuilds the World's intents and plans services, and the API
-// that serves them, with cfg's models. Rate limits start over.
+// UseModels rebuilds the World's intents, plans, questions, and decisions
+// services, and the API that serves them, with cfg's models. Rate limits
+// start over.
 func (w *World) UseModels(t testing.TB, cfg intents.Config) {
 	t.Helper()
 	w.Intents = w.IntentsWith(t, cfg)
 	w.Plans = plans.NewService(w.App, w.Clock, w.Intents, w.log)
+	w.Questions = questions.NewService(w.App, w.Clock, questions.Config{Intents: w.Intents, Notifier: w.Notifier}, w.log)
+	w.Decisions = decisions.NewService(w.App, w.Clock, decisions.Config{Intents: w.Intents, Notifier: w.Notifier}, w.log)
 	w.api = api.New(api.Deps{
 		DB: w.App, Auth: w.Auth, Projects: w.Projects, Sessions: w.Sessions, Claims: w.Claims,
 		Notices: w.Notices, Intents: w.Intents, Plans: w.Plans, MergeCheck: w.MergeCheck,
+		Questions: w.Questions, Decisions: w.Decisions, PRD: w.PRD, Stats: w.Stats,
 		Metrics: w.Metrics, Log: w.log, Clock: w.Clock,
 	})
+}
+
+// Recorder is a notify.Channel that keeps every message it is sent.
+type Recorder struct {
+	mu  sync.Mutex
+	got []notify.Message
+}
+
+// Name implements notify.Channel.
+func (r *Recorder) Name() string { return "recorder" }
+
+// Send implements notify.Channel.
+func (r *Recorder) Send(_ context.Context, m notify.Message) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.got = append(r.got, m)
+	return nil
+}
+
+// Messages returns what the channel got so far. Call World.Notifier.Wait
+// first.
+func (r *Recorder) Messages() []notify.Message {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]notify.Message(nil), r.got...)
 }
 
 // Caller is a token and the principal it authenticates as.
@@ -125,6 +169,10 @@ func NewWorld(t testing.TB) *World {
 	w.Sessions = sessions.NewService(db.App, w.Clock, w.Claims, w.Metrics, log)
 	w.Notices = notices.NewService(db.App, w.Clock)
 	w.MergeCheck = mergecheck.NewService(db.App, w.Clock)
+	w.PRD = prd.NewService(db.App, w.Clock)
+	w.Stats = stats.NewService(db.App, w.Clock)
+	w.Channel = &Recorder{}
+	w.Notifier = notify.New(log, w.Channel)
 	w.log = log
 	w.UseModels(t, intents.Config{})
 

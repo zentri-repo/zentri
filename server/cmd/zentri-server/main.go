@@ -24,12 +24,17 @@ import (
 	"zentri.dev/zentri/server/internal/auth"
 	"zentri.dev/zentri/server/internal/claims"
 	"zentri.dev/zentri/server/internal/clock"
+	"zentri.dev/zentri/server/internal/decisions"
 	"zentri.dev/zentri/server/internal/intents"
 	"zentri.dev/zentri/server/internal/mergecheck"
 	"zentri.dev/zentri/server/internal/notices"
+	"zentri.dev/zentri/server/internal/notify"
 	"zentri.dev/zentri/server/internal/plans"
+	"zentri.dev/zentri/server/internal/prd"
 	"zentri.dev/zentri/server/internal/projects"
+	"zentri.dev/zentri/server/internal/questions"
 	"zentri.dev/zentri/server/internal/sessions"
+	"zentri.dev/zentri/server/internal/stats"
 	"zentri.dev/zentri/server/internal/store"
 	"zentri.dev/zentri/server/internal/telemetry"
 )
@@ -187,6 +192,12 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 		}
 	}
 	intentSvc := intents.NewService(pool, clk, models.Config, metrics, log)
+	// Slice A registers no external channel: the in-app notices are the
+	// record (ADR-0009, section 7). A Slack channel plugs in here.
+	notifier := notify.New(log)
+	questionSvc := questions.NewService(pool, clk, questions.Config{Intents: intentSvc, Phraser: models.Phraser,
+		Notifier: notifier}, log)
+	decisionSvc := decisions.NewService(pool, clk, decisions.Config{Intents: intentSvc, Notifier: notifier}, log)
 
 	if _, err := authSvc.Bootstrap(ctx, os.Getenv(envAdminToken), stdout); err != nil {
 		return err
@@ -205,6 +216,10 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 			Plans:    plans.NewService(pool, clk, intentSvc, log),
 			// The merge check reads and writes nothing (ADR-0008).
 			MergeCheck: mergecheck.NewService(pool, clk),
+			Questions:  questionSvc,
+			Decisions:  decisionSvc,
+			PRD:        prd.NewService(pool, clk),
+			Stats:      stats.NewService(pool, clk),
 			Metrics:    metrics,
 			// Beyond loopback, /metrics needs a token (ADR-0008).
 			MetricsPublic: api.LoopbackAddr(cfg.addr),
@@ -224,6 +239,8 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 	defer stopSweep()
 	go sessionSvc.Run(sweepCtx, cfg.sweepInterval)
 	go intentSvc.Run(sweepCtx, cfg.reembedInterval)
+	go questionSvc.Run(sweepCtx, cfg.sweepInterval)
+	go decisionSvc.Run(sweepCtx, cfg.sweepInterval)
 
 	go func() {
 		<-ctx.Done()
@@ -237,6 +254,8 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
+	// Let sends already handed to channels finish.
+	notifier.Wait()
 	log.Info("stopped")
 	return nil
 }

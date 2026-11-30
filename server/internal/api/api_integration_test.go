@@ -15,8 +15,11 @@ import (
 
 	"zentri.dev/zentri/server/internal/api"
 	"zentri.dev/zentri/server/internal/auth"
+	"zentri.dev/zentri/server/internal/decisions"
 	"zentri.dev/zentri/server/internal/domain"
 	"zentri.dev/zentri/server/internal/intents"
+	"zentri.dev/zentri/server/internal/prd"
+	"zentri.dev/zentri/server/internal/questions"
 	"zentri.dev/zentri/server/internal/testdb"
 )
 
@@ -30,8 +33,12 @@ type cast struct {
 	project, project2  uuid.UUID
 	session, peerSess  uuid.UUID
 	ownerTokenToRevoke uuid.UUID
-	// intent is the owner's, in project.
+	// intent is the owner's, in project, with one PRD revision.
 	intent uuid.UUID
+	// question and decision come from session S. The question is
+	// technical, so its floor is engineer. The decision is high risk and
+	// waits for a review.
+	question, decision uuid.UUID
 }
 
 func newCast(t *testing.T) *cast {
@@ -78,6 +85,23 @@ func newCast(t *testing.T) *cast {
 		t.Fatalf("register: %+v %v", reg, err)
 	}
 	c.intent = reg.Intent.ID
+	if _, err := w.PRD.Update(testdb.Ctx(t), w.Caller(t, reg.Token).P, reg.Session.ID,
+		prd.Input{Title: "Walk", Body: "# Goal\nWalk the table."}); err != nil {
+		t.Fatalf("prd: %v", err)
+	}
+	q, err := w.Questions.Ask(testdb.Ctx(t), own.P, s.ID, questions.Input{
+		Text: "Should the walk cover every route?", Kind: domain.QuestionTechnical})
+	if err != nil {
+		t.Fatalf("ask: %v", err)
+	}
+	c.question = q.Question.ID
+	d, err := w.Decisions.Propose(testdb.Ctx(t), own.P, s.ID, decisions.Input{
+		Title: "Walk the table", Context: "Routes grow.", Decision: "Walk every route.",
+		Consequences: "Slower tests.", Risk: domain.RiskHigh})
+	if err != nil || d.Status != domain.DecisionProposed {
+		t.Fatalf("propose: %+v %v", d, err)
+	}
+	c.decision = d.ID
 	return c
 }
 
@@ -88,6 +112,8 @@ func (c *cast) path(rt api.Route) string {
 		"{project_id}", c.project.String(),
 		"{session_id}", c.session.String(),
 		"{intent_id}", c.intent.String(),
+		"{question_id}", c.question.String(),
+		"{decision_id}", c.decision.String(),
 	).Replace(rt.Pattern)
 }
 
@@ -150,6 +176,17 @@ func TestAuthorizationEveryRoute(t *testing.T) {
 		"setIntentThresholds":    "1 1 0 0 0 0 0 0 0 0 0",
 		"listUserNotices":        "1 1 1 1 1 1 0 0 0 0 1",
 		"ackUserNotices":         "1 1 1 1 1 1 0 0 0 0 1",
+		"askQuestion":            "0 0 0 0 0 0 1 0 0 0 0",
+		"getQuestion":            "1 1 1 1 1 1 1 0 0 0 0",
+		"answerQuestion":         "1 1 1 1 0 0 0 0 0 0 0",
+		"listQuestions":          "1 1 1 1 1 1 0 0 0 0 0",
+		"proposeDecision":        "0 0 0 0 0 0 1 0 0 0 0",
+		"listDecisions":          "1 1 1 1 1 1 1 1 0 0 0",
+		"getDecision":            "1 1 1 1 1 1 1 1 0 0 0",
+		"reviewDecision":         "1 1 0 0 0 0 0 0 0 0 0",
+		"updatePRD":              "0 0 0 0 0 0 1 0 0 0 0",
+		"getPRD":                 "1 1 1 1 1 1 1 1 0 0 0",
+		"getProjectStats":        "1 1 1 1 1 1 0 0 0 0 0",
 		"mcpConnect":             "0 0 0 0 0 0 1 1 1 0 0",
 		"getMetrics":             "1 0 0 0 0 0 0 0 0 0 1",
 	}

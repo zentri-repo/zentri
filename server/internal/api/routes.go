@@ -76,6 +76,18 @@ var routes = []Route{
 	{Method: "GET", Pattern: "/v1/me/notices", OperationID: "listUserNotices", Action: auth.UserNoticesList, h: listUserNotices},
 	{Method: "POST", Pattern: "/v1/me/notices/ack", OperationID: "ackUserNotices", Action: auth.UserNoticesAck, h: ackUserNotices},
 
+	{Method: "POST", Pattern: "/v1/sessions/{session_id}/questions", OperationID: "askQuestion", Action: auth.QuestionsCreate, h: askQuestion},
+	{Method: "GET", Pattern: "/v1/questions/{question_id}", OperationID: "getQuestion", Action: auth.QuestionsRead, h: getQuestion},
+	{Method: "POST", Pattern: "/v1/questions/{question_id}/answer", OperationID: "answerQuestion", Action: auth.QuestionsAnswer, h: answerQuestion},
+	{Method: "GET", Pattern: "/v1/projects/{project_id}/questions", OperationID: "listQuestions", Action: auth.QuestionsList, h: listQuestions},
+	{Method: "POST", Pattern: "/v1/sessions/{session_id}/decisions", OperationID: "proposeDecision", Action: auth.DecisionsPropose, h: proposeDecision},
+	{Method: "GET", Pattern: "/v1/projects/{project_id}/decisions", OperationID: "listDecisions", Action: auth.DecisionsList, h: listDecisions},
+	{Method: "GET", Pattern: "/v1/decisions/{decision_id}", OperationID: "getDecision", Action: auth.DecisionsRead, h: getDecision},
+	{Method: "POST", Pattern: "/v1/decisions/{decision_id}/review", OperationID: "reviewDecision", Action: auth.DecisionsReview, h: reviewDecision},
+	{Method: "POST", Pattern: "/v1/sessions/{session_id}/prd", OperationID: "updatePRD", Action: auth.PRDUpdate, h: updatePRD},
+	{Method: "GET", Pattern: "/v1/intents/{intent_id}/prd", OperationID: "getPRD", Action: auth.PRDRead, h: getPRD},
+	{Method: "GET", Pattern: "/v1/projects/{project_id}/stats", OperationID: "getProjectStats", Action: auth.StatsRead, h: getProjectStats},
+
 	// The MCP SDK reads the body and writes the answer, so the route is raw
 	// and serveMCP runs the token checks itself.
 	{Method: "POST", Pattern: "/mcp", OperationID: "mcpConnect", Action: auth.MCPConnect, raw: (*Server).serveMCP},

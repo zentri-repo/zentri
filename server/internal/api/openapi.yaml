@@ -32,6 +32,14 @@ tags:
     description: The coordinator's tools over MCP (ADR-0007).
   - name: checks
     description: The merge check a pull request must pass (ADR-0008).
+  - name: questions
+    description: Questions agents ask people, and the answers (ADR-0009).
+  - name: decisions
+    description: Decision records agents propose, and their reviews (ADR-0009).
+  - name: prds
+    description: An intent's PRD and its revisions (ADR-0009).
+  - name: stats
+    description: Value metrics computed from the coordinator's rows (ADR-0009).
 paths:
   /healthz:
     get:
@@ -439,6 +447,9 @@ paths:
         - `duplicate`: the session's intent was registered as
           `active_duplicate` with `run_anyway`, and the intent it matched is
           still active.
+        - `decision`: the session has a high-risk decision that is
+          `proposed`, or `rejected` and not superseded by an accepted
+          decision of the same session (ADR-0009).
 
         Any other branch is checked for `held` only, and the summary says so.
         A path that cannot be normalized for claims, such as one over 1024
@@ -1176,6 +1187,338 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "429": { $ref: "#/components/responses/TooMany" }
+  /v1/sessions/{session_id}/questions:
+    post:
+      operationId: askQuestion
+      tags: [questions]
+      summary: Ask a person a question (own session token only)
+      description: |
+        The call never waits for a person (ADR-0009, section 1). It returns
+        `answered` when an earlier answer a person gave fits (section 3), and
+        `pending` otherwise. A pending question goes to its recipient as a
+        `question_asked` notice. A `product` question goes to the user who
+        registered the session's intent, or the session's owner. A
+        `technical` one goes to the session's owner. Text, context, and
+        options pass the secret scan. A session has at most 10 open
+        questions.
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/QuestionInput" }
+      responses:
+        "201":
+          description: Stored.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AskResult" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/questions/{question_id}:
+    get:
+      operationId: getQuestion
+      tags: [questions]
+      summary: Read a question and its answer (viewer or above, or the asking session's token)
+      parameters:
+        - $ref: "#/components/parameters/QuestionID"
+      responses:
+        "200":
+          description: The question.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Question" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/questions/{question_id}/answer:
+    post:
+      operationId: answerQuestion
+      tags: [questions]
+      summary: Answer an open question (a person at or above the question's floor)
+      description: |
+        A `product` question takes a `requester` or above, a `technical` one
+        an `engineer` or above. Give exactly one of `option` and `text`. The
+        answer passes the secret scan, is audited, and is never changed. The
+        asking session gets a `question_answered` notice. A question that
+        is no longer open gets 409.
+      parameters:
+        - $ref: "#/components/parameters/QuestionID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AnswerInput" }
+      responses:
+        "200":
+          description: The answered question.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Question" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/projects/{project_id}/questions:
+    get:
+      operationId: listQuestions
+      tags: [questions]
+      summary: List a project's questions, newest first (viewer or above)
+      parameters:
+        - $ref: "#/components/parameters/ProjectID"
+        - name: status
+          in: query
+          required: false
+          schema: { type: string, default: open }
+          description: Comma-separated statuses to keep.
+        - name: answerable
+          in: query
+          required: false
+          schema: { type: boolean, default: false }
+          description: Only questions the caller's role may answer.
+        - name: mine
+          in: query
+          required: false
+          schema: { type: boolean, default: false }
+          description: Only questions sent to the caller.
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        "200":
+          description: Questions.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [questions]
+                properties:
+                  questions:
+                    type: array
+                    items: { $ref: "#/components/schemas/Question" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/sessions/{session_id}/decisions:
+    post:
+      operationId: proposeDecision
+      tags: [decisions]
+      summary: Propose a decision record (own session token only)
+      description: |
+        The server never lowers the stated risk. It raises `low` to `high`
+        when the title or the decision names a risky area (ADR-0009,
+        section 4), and a decision that supersedes a `high` one is `high`
+        too. `risk_reason` says why. A `low` decision is `accepted` at once.
+        A `high` one stays `proposed` until a lead or admin other than the
+        proposer reviews it, and they get a `decision_pending` notice. Every
+        field passes the secret scan, and the proposal is audited.
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DecisionInput" }
+      responses:
+        "201":
+          description: Stored.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DecisionProposed" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/projects/{project_id}/decisions:
+    get:
+      operationId: listDecisions
+      tags: [decisions]
+      summary: Search or list a project's decisions (viewer or above, or a session of the project)
+      description: |
+        With `q`, decisions embedded with the current model rank first by
+        cosine similarity, and the rest follow by trigram similarity of the
+        title. Without `q`, the newest come first.
+      parameters:
+        - $ref: "#/components/parameters/ProjectID"
+        - name: q
+          in: query
+          required: false
+          schema: { type: string, maxLength: 1024 }
+        - name: status
+          in: query
+          required: false
+          schema: { type: string, default: "accepted,proposed" }
+          description: Comma-separated statuses to keep.
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 50, default: 10 }
+      responses:
+        "200":
+          description: Decisions.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [decisions]
+                properties:
+                  decisions:
+                    type: array
+                    items: { $ref: "#/components/schemas/Decision" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/decisions/{decision_id}:
+    get:
+      operationId: getDecision
+      tags: [decisions]
+      summary: Read a decision and its review (viewer or above, or a session of the project)
+      parameters:
+        - $ref: "#/components/parameters/DecisionID"
+      responses:
+        "200":
+          description: The decision.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Decision" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/decisions/{decision_id}/review:
+    post:
+      operationId: reviewDecision
+      tags: [decisions]
+      summary: Approve or reject a proposed decision (a lead or admin who is not the proposer)
+      description: |
+        The proposer is the user who owns the proposing session. No session
+        token may review, so an agent never approves a proposal (T2). One
+        decision takes one review, which is audited and never changed. An
+        approval of a decision that supersedes another marks the older one
+        `superseded`. The proposing session and the proposer get a
+        `decision_decided` notice. A decision that is no longer `proposed`
+        gets 409.
+      parameters:
+        - $ref: "#/components/parameters/DecisionID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReviewInput" }
+      responses:
+        "200":
+          description: The decided decision.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Decision" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/sessions/{session_id}/prd:
+    post:
+      operationId: updatePRD
+      tags: [prds]
+      summary: Store a new revision of the session's intent's PRD (own session token only)
+      description: |
+        `base_revision` is the revision the writer started from, 0 for the
+        first. A stale base gets 409, so two writers never overwrite each
+        other. A session without an intent gets 422. The body passes the
+        secret scan.
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PRDInput" }
+      responses:
+        "201":
+          description: Stored.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PRDStored" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/intents/{intent_id}/prd:
+    get:
+      operationId: getPRD
+      tags: [prds]
+      summary: Read an intent's PRD, the latest revision by default (viewer or above, or a session of the project)
+      parameters:
+        - $ref: "#/components/parameters/IntentID"
+        - name: revision
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: The PRD revision.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PRD" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/projects/{project_id}/stats:
+    get:
+      operationId: getProjectStats
+      tags: [stats]
+      summary: Value metrics over the last N days (viewer or above)
+      description: |
+        Each count covers events in the window `(since, until]`, which ends now. The
+        definitions are in docs/architecture/schema.md and ADR-0009, section 12.
+      parameters:
+        - $ref: "#/components/parameters/ProjectID"
+        - name: days
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 365, default: 30 }
+      responses:
+        "200":
+          description: The metrics.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectStats" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooMany" }
   /mcp:
     post:
       operationId: mcpConnect
@@ -1239,6 +1582,16 @@ components:
       schema: { type: string, format: uuid }
     IntentID:
       name: intent_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    QuestionID:
+      name: question_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    DecisionID:
+      name: decision_id
       in: path
       required: true
       schema: { type: string, format: uuid }
@@ -1316,6 +1669,7 @@ components:
         role: { $ref: "#/components/schemas/Role" }
         display_name: { type: string }
         email: { type: string }
+        skill_level: { $ref: "#/components/schemas/SkillLevel", description: "How questions read for this user. Absent means the role decides." }
     User:
       type: object
       required: [id, org_id, handle, role, display_name, created_at]
@@ -1326,6 +1680,7 @@ components:
         role: { $ref: "#/components/schemas/Role" }
         display_name: { type: string }
         email: { type: string }
+        skill_level: { $ref: "#/components/schemas/SkillLevel" }
         created_at: { type: string, format: date-time }
     Invite:
       type: object
@@ -1515,7 +1870,8 @@ components:
     NoticeKind:
       type: string
       enum: [claim_conflict, intent_escalated, intent_watcher, unclaimed_edit, note, overlap_symbol, overlap_plan,
-             symbol_near_duplicate, intent_unblocked]
+             symbol_near_duplicate, intent_unblocked, question_asked, question_escalated, question_answered,
+             question_expired, decision_pending, decision_decided]
     UserNotice:
       type: object
       required: [id, kind, payload, created_at]
@@ -1571,10 +1927,11 @@ components:
       type: object
       required: [rule, path, session_id, intent_id]
       properties:
-        rule: { type: string, enum: [session, unclaimed, held, duplicate] }
+        rule: { type: string, enum: [session, unclaimed, held, duplicate, decision] }
         path: { type: [string, "null"], description: "The changed file as sent. Null for session and duplicate." }
         session_id: { type: [string, "null"], format: uuid, description: "The branch's session for unclaimed, the holder for held, and the session running the matched intent for duplicate." }
         intent_id: { type: [string, "null"], format: uuid, description: "That session's intent, or the matched intent for duplicate." }
+        decision_id: { type: string, format: uuid, description: "decision only: the high-risk decision that blocks the merge." }
     IntentRegisterInput:
       type: object
       additionalProperties: false
@@ -1909,3 +2266,220 @@ components:
         override: { $ref: "#/components/schemas/IntentThresholdsOverride" }
         embedding_model: { type: string }
         updated_at: { type: [string, "null"], format: date-time }
+    UserRef:
+      type: object
+      required: [id, handle]
+      properties:
+        id: { type: string, format: uuid }
+        handle: { type: string }
+    SkillLevel:
+      type: string
+      enum: [plain, technical]
+    QuestionKind:
+      type: string
+      enum: [product, technical]
+      description: "product: a gap in what to build, answered by a requester or above. technical: how to build it, answered by an engineer or above."
+    QuestionInput:
+      type: object
+      additionalProperties: false
+      required: [text, kind]
+      properties:
+        text: { type: string, minLength: 1, maxLength: 1024 }
+        kind: { $ref: "#/components/schemas/QuestionKind" }
+        context: { type: string, maxLength: 2048 }
+        options:
+          type: array
+          maxItems: 6
+          items: { type: string, minLength: 1, maxLength: 200 }
+        blocking: { type: boolean, default: false, description: "The agent waits for the answer. Shortens the remind, escalate, and expire deadlines." }
+        fresh: { type: boolean, default: false, description: "Skip answer reuse, for when the reused answer does not fit." }
+    Answer:
+      type: object
+      required: [id, source, text, redacted, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        source: { type: string, enum: [human, reuse] }
+        answered_by: { $ref: "#/components/schemas/UserRef" }
+        option: { type: integer, minimum: 1, maximum: 6, description: "The chosen option, numbered from 1." }
+        text: { type: string, description: "The free text, or the chosen option's text." }
+        redacted: { type: boolean }
+        reused_from:
+          type: object
+          required: [answer_id, question_id, similarity]
+          description: "The person's answer a reused answer copies."
+          properties:
+            answer_id: { type: string, format: uuid }
+            question_id: { type: string, format: uuid }
+            similarity: { type: number }
+        created_at: { type: string, format: date-time }
+    Question:
+      type: object
+      required: [id, project_id, session_id, kind, status, blocking, text, options, phrased_text, phrased_for,
+                 phrased_by, redacted, asked_by, recipient, answer_floor, created_at, remind_at, escalate_at, expire_at]
+      properties:
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        session_id: { type: string, format: uuid }
+        intent_id: { type: [string, "null"], format: uuid }
+        kind: { $ref: "#/components/schemas/QuestionKind" }
+        status: { type: string, enum: [open, answered, expired] }
+        blocking: { type: boolean }
+        text: { type: string, description: "The agent's words after the secret scan. This is the record." }
+        context: { type: string }
+        options:
+          type: array
+          items: { type: string }
+        phrased_text: { type: string, description: "What the recipient reads first. Never the record." }
+        phrased_for: { $ref: "#/components/schemas/SkillLevel" }
+        phrased_by: { type: string, enum: [template, llm] }
+        redacted: { type: boolean }
+        asked_by: { $ref: "#/components/schemas/UserRef" }
+        recipient: { $ref: "#/components/schemas/UserRef" }
+        answer_floor: { $ref: "#/components/schemas/Role" }
+        created_at: { type: string, format: date-time }
+        remind_at: { type: string, format: date-time }
+        escalate_at: { type: string, format: date-time }
+        expire_at: { type: string, format: date-time }
+        closed_at: { type: string, format: date-time }
+        answer: { $ref: "#/components/schemas/Answer" }
+    AskResult:
+      type: object
+      required: [status, question]
+      properties:
+        status: { type: string, enum: [pending, answered], description: "answered only when an earlier answer was reused." }
+        question: { $ref: "#/components/schemas/Question" }
+        digest: { $ref: "#/components/schemas/Digest" }
+    AnswerInput:
+      type: object
+      additionalProperties: false
+      properties:
+        option: { type: integer, minimum: 1, maximum: 6 }
+        text: { type: string, minLength: 1, maxLength: 2048 }
+    Risk:
+      type: string
+      enum: [low, high]
+    DecisionStatus:
+      type: string
+      enum: [proposed, accepted, rejected, superseded]
+    DecisionInput:
+      type: object
+      additionalProperties: false
+      required: [title, context, decision, consequences]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        context: { type: string, minLength: 1, maxLength: 4096 }
+        decision: { type: string, minLength: 1, maxLength: 4096 }
+        consequences: { type: string, minLength: 1, maxLength: 4096 }
+        alternatives: { type: string, maxLength: 4096 }
+        risk: { $ref: "#/components/schemas/Risk" }
+        supersedes: { type: string, format: uuid, description: "A decision of the same project this one replaces." }
+    Review:
+      type: object
+      required: [id, reviewer, verdict, redacted, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        reviewer: { $ref: "#/components/schemas/UserRef" }
+        verdict: { type: string, enum: [approved, rejected] }
+        comment: { type: string }
+        redacted: { type: boolean }
+        created_at: { type: string, format: date-time }
+    Decision:
+      type: object
+      required: [id, project_id, session_id, proposed_by, title, context, decision, consequences, risk, risk_stated,
+                 status, redacted, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        session_id: { type: string, format: uuid }
+        intent_id: { type: [string, "null"], format: uuid }
+        proposed_by: { $ref: "#/components/schemas/UserRef" }
+        title: { type: string }
+        context: { type: string }
+        decision: { type: string }
+        consequences: { type: string }
+        alternatives: { type: string }
+        risk: { $ref: "#/components/schemas/Risk" }
+        risk_stated: { $ref: "#/components/schemas/Risk" }
+        risk_reason: { type: string, description: "Why the server raised the risk. Absent when it kept the stated one." }
+        status: { $ref: "#/components/schemas/DecisionStatus" }
+        supersedes: { type: [string, "null"], format: uuid }
+        redacted: { type: boolean }
+        created_at: { type: string, format: date-time }
+        decided_at: { type: string, format: date-time }
+        review: { $ref: "#/components/schemas/Review" }
+        score: { type: number, description: "Search only: the cosine or trigram similarity to q." }
+    DecisionProposed:
+      type: object
+      required: [decision]
+      properties:
+        decision: { $ref: "#/components/schemas/Decision" }
+        digest: { $ref: "#/components/schemas/Digest" }
+    ReviewInput:
+      type: object
+      additionalProperties: false
+      required: [verdict]
+      properties:
+        verdict: { type: string, enum: [approved, rejected] }
+        comment: { type: string, maxLength: 1024 }
+    PRDInput:
+      type: object
+      additionalProperties: false
+      required: [title, body, base_revision]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        body: { type: string, minLength: 1, maxLength: 32768, description: Markdown. }
+        base_revision: { type: integer, minimum: 0 }
+    PRD:
+      type: object
+      required: [id, project_id, intent_id, revision, title, body, session_id, author, redacted, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        intent_id: { type: string, format: uuid }
+        revision: { type: integer, minimum: 1 }
+        title: { type: string }
+        body: { type: string }
+        session_id: { type: string, format: uuid }
+        author: { $ref: "#/components/schemas/UserRef" }
+        redacted: { type: boolean }
+        created_at: { type: string, format: date-time }
+    PRDStored:
+      type: object
+      required: [prd]
+      properties:
+        prd: { $ref: "#/components/schemas/PRD" }
+        digest: { $ref: "#/components/schemas/Digest" }
+    ProjectStats:
+      type: object
+      required: [project_id, days, since, until, duplicates_prevented, conflicts_avoided, answers_reused,
+                 time_to_answer, questions, decisions]
+      properties:
+        project_id: { type: string, format: uuid }
+        days: { type: integer }
+        since: { type: string, format: date-time }
+        until: { type: string, format: date-time }
+        duplicates_prevented: { type: integer, minimum: 0 }
+        conflicts_avoided: { type: integer, minimum: 0 }
+        answers_reused: { type: integer, minimum: 0 }
+        time_to_answer:
+          type: object
+          required: [count]
+          properties:
+            count: { type: integer, minimum: 0 }
+            median_seconds: { type: number }
+            p90_seconds: { type: number }
+        questions:
+          type: object
+          required: [open, answered, expired]
+          properties:
+            open: { type: integer, minimum: 0 }
+            answered: { type: integer, minimum: 0 }
+            expired: { type: integer, minimum: 0 }
+        decisions:
+          type: object
+          required: [pending, approved, rejected, auto_accepted]
+          properties:
+            pending: { type: integer, minimum: 0 }
+            approved: { type: integer, minimum: 0 }
+            rejected: { type: integer, minimum: 0 }
+            auto_accepted: { type: integer, minimum: 0, description: "Low-risk decisions accepted when proposed." }
