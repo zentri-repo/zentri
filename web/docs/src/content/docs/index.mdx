@@ -3,9 +3,55 @@ title: Zentri documentation
 description: Run AI coding agents in parallel without duplicate work or edit collisions.
 template: splash
 hero:
-  tagline: Zentri coordinates AI coding agents so they do not duplicate work or edit the same file at the same time.
+  tagline: Zentri is a self-hosted coordinator that keeps a team's AI coding agents from duplicating work or editing the same file at the same time.
   actions:
     - text: Start the quickstart
-      link: /getting-started/
+      link: /getting-started/quickstart/
       icon: right-arrow
+    - text: What Zentri is
+      link: /getting-started/
+      variant: minimal
 ---
+
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+Zentri runs around unmodified agents such as Claude Code, Codex CLI, and OpenCode. It catches collisions at three points. `zt start` checks a task against existing work before an agent runs. Each agent claims a file before it edits it. A GitHub check fails a pull request whose edits were never claimed.
+
+Every user brings their own agent credentials. Zentri never collects, proxies, stores, or resells model access or consumer subscription tokens.
+
+Zentri is pre-alpha. Each page says what is built and what is not.
+
+## Start here
+
+<CardGrid>
+  <LinkCard
+    title="Quickstart"
+    href="/getting-started/quickstart/"
+    description="Run the coordinator on one machine and watch it catch a duplicate task."
+  />
+  <LinkCard
+    title="Production setup"
+    href="/getting-started/production/"
+    description="Run Zentri for a team with Tailscale, TLS, invites, and sandboxes."
+  />
+  <LinkCard
+    title="Concepts"
+    href="/concepts/"
+    description="Intents, file claims, sessions, decisions, and the three catches."
+  />
+  <LinkCard
+    title="Guides"
+    href="/guides/"
+    description="Step-by-step tasks for engineers, leads, and operators."
+  />
+  <LinkCard
+    title="Agents"
+    href="/agents/"
+    description="How Zentri works with Claude Code, Codex CLI, and OpenCode."
+  />
+  <LinkCard
+    title="Reference"
+    href="/reference/"
+    description="The CLI, the HTTP API, MCP tools, configuration, and metrics."
+  />
+</CardGrid>
