@@ -42,3 +42,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Third-party fonts in the website
+
+The zentri.dev marketing site (web/site) serves and renders its social
+images with IBM Plex Sans (https://github.com/IBM/plex),
+Copyright 2017 IBM Corp. with Reserved Font Name "Plex", licensed under the
+SIL Open Font License, Version 1.1. The license text ships with the font
+files in web/site/public/fonts/OFL.txt.
