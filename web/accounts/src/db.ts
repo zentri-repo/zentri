@@ -3,8 +3,8 @@
 import { z } from 'zod';
 import { AGENT_IDS, TEAM_SIZES } from './domain.ts';
 import type { CompleteForm, ProfileForm } from './forms.ts';
-import { OrgId, UserId } from './ids.ts';
-import { TIERS } from './license/sign.ts';
+import { LicenseId, OrgId, UserId } from './ids.ts';
+import { TIERS, type Feature, type Tier } from './license/sign.ts';
 
 const Agents = z
   .string()
@@ -354,4 +354,98 @@ export async function findOAuthPending(
 
 export async function deleteOAuthPending(db: D1Database, idHash: string): Promise<void> {
   await db.prepare('DELETE FROM oauth_pending WHERE id_hash = ?').bind(idHash).run();
+}
+
+// Licenses
+
+export const LicenseRow = z.object({
+  id: LicenseId,
+  tier: z.enum(TIERS),
+  seats: z.number().int().positive(),
+  issued_at: z.number(),
+  expires_at: z.number(),
+  revoked_at: z.number().nullable(),
+});
+export type LicenseRow = z.infer<typeof LicenseRow>;
+
+export async function listLicenses(db: D1Database, orgId: OrgId): Promise<LicenseRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT id, tier, seats, issued_at, expires_at, revoked_at FROM licenses
+       WHERE org_id = ? ORDER BY issued_at DESC, id`,
+    )
+    .bind(orgId)
+    .all();
+  return z.array(LicenseRow).parse(results);
+}
+
+/**
+ * Stores a signed license unless the org already holds `cap` active ones. The count and the
+ * insert are one statement, so two requests at once cannot both pass the cap.
+ */
+export async function insertLicenseWithinCap(
+  db: D1Database,
+  input: {
+    id: LicenseId;
+    orgId: OrgId;
+    kid: string;
+    tier: Tier;
+    seats: number;
+    features: readonly Feature[];
+    issuedAt: number;
+    expiresAt: number;
+    file: string;
+  },
+  cap: number,
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `INSERT INTO licenses (id, org_id, kid, tier, seats, features, issued_at, expires_at, file)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+       WHERE (SELECT COUNT(*) FROM licenses
+              WHERE org_id = ? AND revoked_at IS NULL AND expires_at > ?) < ?`,
+    )
+    .bind(
+      input.id,
+      input.orgId,
+      input.kid,
+      input.tier,
+      input.seats,
+      JSON.stringify(input.features),
+      input.issuedAt,
+      input.expiresAt,
+      input.file,
+      input.orgId,
+      input.issuedAt,
+      cap,
+    )
+    .run();
+  return result.meta.changes === 1;
+}
+
+export async function revokeLicense(
+  db: D1Database,
+  orgId: OrgId,
+  id: LicenseId,
+  nowSec: number,
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      'UPDATE licenses SET revoked_at = ? WHERE id = ? AND org_id = ? AND revoked_at IS NULL',
+    )
+    .bind(nowSec, id, orgId)
+    .run();
+  return result.meta.changes === 1;
+}
+
+/** The stored bytes of a license the org has not revoked. */
+export async function findLicenseFile(
+  db: D1Database,
+  orgId: OrgId,
+  id: LicenseId,
+): Promise<string | null> {
+  return db
+    .prepare('SELECT file FROM licenses WHERE id = ? AND org_id = ? AND revoked_at IS NULL')
+    .bind(id, orgId)
+    .first<string>('file');
 }

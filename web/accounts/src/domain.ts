@@ -47,6 +47,26 @@ export const TIER_FEATURES: Readonly<Record<Tier, readonly Feature[]>> = {
 /** ADR-0013 section 5.2: an org holds at most this many licenses that are neither revoked nor expired. */
 export const ACTIVE_LICENSE_CAP = 5;
 
+export type LicenseState = 'active' | 'expired' | 'revoked';
+
+/** Only `active` licenses count toward the cap. `insertLicenseWithinCap` counts the same way. */
+export function licenseState(
+  license: { readonly expires_at: number; readonly revoked_at: number | null },
+  nowSec: number,
+): LicenseState {
+  if (license.revoked_at !== null) return 'revoked';
+  return license.expires_at > nowSec ? 'active' : 'expired';
+}
+
+/** What the dashboard offers for installing Zentri itself. */
+export const DOWNLOADS = {
+  shell: 'curl -fsSL https://get.zentri.dev | sh',
+  powershell: 'irm https://get.zentri.dev/install.ps1 | iex',
+  homebrew: 'brew install --cask zentri-repo/tap/zentri',
+  releases: 'https://github.com/zentri-repo/zentri/releases',
+} as const;
+
+export const DAY_SEC = 24 * 60 * 60;
 export const MAGIC_LINK_TTL_SEC = 15 * 60;
 export const SESSION_TTL_SEC = 7 * 24 * 60 * 60;
 export const OAUTH_STATE_TTL_SEC = 10 * 60;

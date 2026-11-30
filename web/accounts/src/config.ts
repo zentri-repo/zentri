@@ -10,6 +10,27 @@ const optional = z
   .optional()
   .transform((v) => (v === undefined || v === '' ? null : v));
 
+/** A private Ed25519 JWK. A parse error never quotes the secret. */
+const SigningJwk = z
+  .string()
+  .transform((text, ctx): unknown => {
+    try {
+      return JSON.parse(text);
+    } catch {
+      ctx.addIssue({ code: 'custom', message: 'not JSON' });
+      return z.NEVER;
+    }
+  })
+  .pipe(
+    z.object({
+      kty: z.literal('OKP'),
+      crv: z.literal('Ed25519'),
+      d: z.string().min(1),
+      x: z.string().min(1),
+    }),
+  );
+export type SigningJwk = z.infer<typeof SigningJwk>;
+
 const EnvSchema = z.object({
   PUBLIC_URL: z.url({ protocol: /^https?$/ }),
   ENVIRONMENT: z.enum(ENVIRONMENTS),
@@ -24,7 +45,7 @@ const EnvSchema = z.object({
   PRIVACY_VERSION: required,
   DOCS_URL: z.url(),
   LICENSE_VALIDITY_DAYS: z.coerce.number().int().min(1).max(3650),
-  LICENSE_SIGNING_KEY: required,
+  LICENSE_SIGNING_KEY: SigningJwk,
   RATE_LIMIT_SECRET: z.string().min(16),
   ADMIN_EMAIL: z.string().trim().toLowerCase().pipe(z.email()),
   RESEND_API_KEY: optional,
@@ -43,7 +64,7 @@ export interface Config {
   readonly privacy: { readonly url: string; readonly version: string };
   readonly docsUrl: string;
   readonly licenseValidityDays: number;
-  readonly licenseSigningKey: string;
+  readonly licenseSigningKey: SigningJwk;
   readonly adminEmail: string;
   readonly rateLimitSecret: string;
 }

@@ -17,12 +17,12 @@ export function formValues(body: Record<string, unknown>): FormValues {
   return values;
 }
 
-function text(values: FormValues, name: string): string {
+export function fieldText(values: FormValues, name: string): string {
   const v = values[name];
   return typeof v === 'string' ? v : '';
 }
 
-function list(values: FormValues, name: string): readonly string[] {
+export function fieldList(values: FormValues, name: string): readonly string[] {
   const v = values[name];
   if (v === undefined) return [];
   return typeof v === 'string' ? [v] : v;
@@ -40,7 +40,7 @@ export function countries(): readonly { code: string; name: string }[] {
   return countryOptions;
 }
 
-function invalidNotice(invalid: readonly string[]): Html | string {
+export function invalidNotice(invalid: readonly string[]): Html | string {
   if (invalid.length === 0) return '';
   return html`<p class="error" role="alert">Check these fields: ${invalid.join(', ')}.</p>`;
 }
@@ -88,7 +88,7 @@ export function agentChoices(selected: readonly string[]): Html {
 
 /** The sign-up fields shared by the email form and the GitHub completion form. */
 function signupFields(config: Config, values: FormValues): Html {
-  const teamSize = text(values, 'team_size');
+  const teamSize = fieldText(values, 'team_size');
   return html`<label
       >Company
       <input
@@ -96,7 +96,7 @@ function signupFields(config: Config, values: FormValues): Html {
         required
         maxlength="200"
         autocomplete="organization"
-        value="${text(values, 'company')}"
+        value="${fieldText(values, 'company')}"
     /></label>
     <label
       >Team size
@@ -107,7 +107,7 @@ function signupFields(config: Config, values: FormValues): Html {
         )}
       </select></label
     >
-    ${agentChoices(list(values, 'agents'))}
+    ${agentChoices(fieldList(values, 'agents'))}
     <label
       >Role
       <input
@@ -115,12 +115,12 @@ function signupFields(config: Config, values: FormValues): Html {
         required
         maxlength="100"
         autocomplete="organization-title"
-        value="${text(values, 'role')}"
+        value="${fieldText(values, 'role')}"
     /></label>
-    ${countrySelect(text(values, 'country'))}
+    ${countrySelect(fieldText(values, 'country'))}
     <label
       >How did you hear about Zentri?
-      <input name="heard_from" required maxlength="200" value="${text(values, 'heard_from')}"
+      <input name="heard_from" required maxlength="200" value="${fieldText(values, 'heard_from')}"
     /></label>
     <label class="check"
       ><input type="checkbox" name="terms" required />
@@ -134,7 +134,7 @@ function signupFields(config: Config, values: FormValues): Html {
       ><input
         type="checkbox"
         name="marketing"
-        ${text(values, 'marketing') === 'on' ? 'checked' : ''}
+        ${fieldText(values, 'marketing') === 'on' ? 'checked' : ''}
       />
       <span>Send me occasional product news. Optional.</span></label
     >`;
@@ -165,7 +165,7 @@ export function signupPage(
             required
             maxlength="100"
             autocomplete="name"
-            value="${text(values, 'name')}"
+            value="${fieldText(values, 'name')}"
         /></label>
         <label
           >Work email
@@ -175,7 +175,7 @@ export function signupPage(
             required
             maxlength="254"
             autocomplete="email"
-            value="${text(values, 'email')}"
+            value="${fieldText(values, 'email')}"
         /></label>
         ${signupFields(config, values)} ${turnstileWidget(config, 'signup')}
         <button type="submit">Sign up</button>
@@ -259,7 +259,7 @@ export function completePage(
             required
             maxlength="100"
             autocomplete="name"
-            value="${text(options.values, 'name')}"
+            value="${fieldText(options.values, 'name')}"
         /></label>
         ${signupFields(config, options.values)}
         <button type="submit">Sign up</button>

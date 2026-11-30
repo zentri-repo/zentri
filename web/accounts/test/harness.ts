@@ -6,7 +6,9 @@ import { createApp, type Deps } from '../src/app.ts';
 import { sha256Base64url } from '../src/crypto.ts';
 import type { EmailMessage } from '../src/email/sender.ts';
 import type { GitHubClient, GitHubIdentity } from '../src/github.ts';
+import { base64urlDecode, keyId, type Tier } from '../src/license/sign.ts';
 import type { LogEntry } from '../src/log.ts';
+import { z } from 'zod';
 
 export const ORIGIN = 'https://accounts.example.com';
 export const START = 1_800_000_000;
@@ -204,6 +206,17 @@ export async function signUpAndVerify(h: Harness, browser: Browser, email: strin
   if (verify.status !== 303) throw new Error(`verify answered ${String(verify.status)}`);
 }
 
+/** Asks for a sign-in link, follows it, and leaves `browser` signed in. */
+export async function signInByLink(h: Harness, browser: Browser, email: string): Promise<void> {
+  const login = await browser.post('/login', {
+    email,
+    'cf-turnstile-response': 'XXXX.DUMMY.TOKEN.XXXX',
+  });
+  if (login.status !== 200) throw new Error(`login answered ${String(login.status)}`);
+  const verify = await browser.post('/auth/verify', { token: lastLinkToken(h, email) });
+  if (verify.status !== 303) throw new Error(`verify answered ${String(verify.status)}`);
+}
+
 /** Starts GitHub sign-in and comes back from GitHub as the fake would send the browser. */
 export async function githubRoundTrip(
   browser: Browser,
@@ -217,4 +230,44 @@ export async function githubRoundTrip(
 /** A page with the per-response nonces blanked, so two answers can be compared. */
 export async function pageText(response: Response): Promise<string> {
   return (await response.text()).replaceAll(/nonce="[^"]*"/g, 'nonce=""');
+}
+
+/** Approves the org of `email` straight in D1, for tests that are not about approval. */
+export async function approveInDb(email: string, tier: Tier, seats: number): Promise<void> {
+  await env.DB.prepare(
+    `UPDATE orgs SET status = 'approved', tier = ?, seats = ?, approved_at = ?
+     WHERE user_id = (SELECT id FROM users WHERE email = ?)`,
+  )
+    .bind(tier, seats, START, email)
+    .run();
+}
+
+const Envelope = z.object({
+  v: z.literal(1),
+  kid: z.string(),
+  claims: z.string(),
+  sig: z.string(),
+});
+
+/** Checks a license file against the public half of the test signing key. */
+export async function verifyLicense(
+  file: string,
+): Promise<{ kid: string; expectedKid: string; claims: unknown }> {
+  const envelope = Envelope.parse(JSON.parse(file));
+  const key = await crypto.subtle.importKey(
+    'jwk',
+    { kty: 'OKP', crv: 'Ed25519', x: env.TEST_LICENSE_PUBLIC_KEY },
+    { name: 'Ed25519' },
+    false,
+    ['verify'],
+  );
+  const signed = new TextEncoder().encode(`zentri-license-v1.${envelope.claims}`);
+  if (!(await crypto.subtle.verify('Ed25519', key, base64urlDecode(envelope.sig), signed))) {
+    throw new Error('the license signature does not verify');
+  }
+  return {
+    kid: envelope.kid,
+    expectedKid: await keyId(base64urlDecode(env.TEST_LICENSE_PUBLIC_KEY)),
+    claims: JSON.parse(new TextDecoder().decode(base64urlDecode(envelope.claims))),
+  };
 }
