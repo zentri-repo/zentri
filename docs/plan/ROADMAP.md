@@ -139,6 +139,13 @@ Owner decisions, 2026-11-29:
 - Judge timeout stays 5 s (25 s documented as the slower, more thorough setting). Symbol trigram threshold stays 0.63.
 - PRD and ADR template skills for agents ship in M5 with their tools (ADR-0007).
 
+Owner decisions, 2026-11-29 (after slice A):
+- MCP instructions name the `zentri-prd` and `zentri-adr` skills.
+- `zt done --discard` drops an exited sandbox's work after a TTY confirmation (or `--yes`).
+- `--pr` targets github.com only; GitHub Enterprise waits for a user request.
+- `zt users set-skill` sets a user's skill level (admin, or the user for themself).
+- Slice B (Slack bot, model router) is built against mocks until Slack credentials arrive.
+
 Slice order ([ADR-0009](../adr/0009-questions-decisions-approvals.md)):
 1. Slice A: questions, decisions, approvals, PRDs, the notification interface, the four MCP tools with REST parity, `zt questions` and `zt decisions`, the template skills, `zt done` with `--push` and `--pr`, and `zt stats`.
 2. Slice B: the Slack bot as a notification channel with Slack approvals (T10), then the optional model router.
