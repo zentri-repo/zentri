@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +25,7 @@ import (
 	"zentri.dev/zentri/server/internal/domain"
 	"zentri.dev/zentri/server/internal/intents"
 	"zentri.dev/zentri/server/internal/questions"
+	"zentri.dev/zentri/server/internal/ratelimit"
 	"zentri.dev/zentri/server/internal/slack"
 	"zentri.dev/zentri/server/internal/testdb"
 )
@@ -540,6 +542,7 @@ func TestDelegatedPrincipalTakesOnlyTheAllowlist(t *testing.T) {
 		{"POST", "/v1/integrations/slack/deliveries/lease", map[string]any{"max": 1, "lease_seconds": 30}},
 		{"POST", "/mcp", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize"}},
 	} {
+		w.Clock.Advance(time.Second) // stay inside the Slack user's rate limit
 		res := asSlack(t, w, bot.Token, who, r.method, r.path, r.body)
 		if res.Status != http.StatusForbidden || res.ErrorCode() != "forbidden" {
 			t.Errorf("%s %s delegated: %d %s, want 403 forbidden", r.method, r.path, res.Status, res.Body)
@@ -1034,5 +1037,45 @@ func TestIntentNoticesReachTheOutbox(t *testing.T) {
 	}
 	if n, d := count(t, w, `SELECT count(*) FROM notices`), count(t, w, `SELECT count(*) FROM slack_deliveries`); n != notices || d != deliveries {
 		t.Fatalf("a rolled-back escalation left notices %d -> %d, deliveries %d -> %d", notices, n, deliveries, d)
+	}
+}
+
+// Each Slack user the bot acts for has a bucket of its own, inside the bot
+// token's: past its burst a delegated call gets 429 with Retry-After, and
+// another Slack user is not slowed. Link-code guesses made as one Slack user
+// spend the same bucket. Each refusal is counted as slack_user.
+func TestSlackUserRateLimit(t *testing.T) {
+	w := testdb.NewWorld(t)
+	bot := slackBot(t, w)
+	ana := w.User(t, "ana", domain.RoleEngineer)
+	bo := w.User(t, "bo", domain.RoleEngineer)
+	linkSlack(t, w, bot, ana, "T0ACME:U0ANA")
+	linkSlack(t, w, bot, bo, "T0ACME:U0BO")
+
+	for i := 0; i < ratelimit.SlackUser.Burst-1; i++ {
+		wantStatus(t, asSlack(t, w, bot.Token, "T0ACME:U0ANA", "GET", "/v1/me", nil), http.StatusOK, "")
+	}
+	res := asSlack(t, w, bot.Token, "T0ACME:U0ANA", "GET", "/v1/me", nil)
+	wantStatus(t, res, http.StatusTooManyRequests, "rate_limited")
+	if secs, err := strconv.Atoi(res.Header.Get("Retry-After")); err != nil || secs < 1 {
+		t.Fatalf("Retry-After = %q", res.Header.Get("Retry-After"))
+	}
+	wantStatus(t, asSlack(t, w, bot.Token, "T0ACME:U0BO", "GET", "/v1/me", nil), http.StatusOK, "")
+	wantStatus(t, asSlack(t, w, bot.Token, "T0OTHER:U0ANA", "GET", "/v1/me", nil), http.StatusForbidden, "slack_user_not_linked")
+
+	guess := map[string]any{"code": "ZL-0000-0000-0000"}
+	for i := 0; i < ratelimit.SlackUser.Burst; i++ {
+		wantStatus(t, asSlack(t, w, bot.Token, "T0ACME:U0EVE", "POST", "/v1/integrations/slack/links", guess),
+			http.StatusUnauthorized, "invalid_link_code")
+	}
+	wantStatus(t, asSlack(t, w, bot.Token, "T0ACME:U0EVE", "POST", "/v1/integrations/slack/links", guess),
+		http.StatusTooManyRequests, "rate_limited")
+
+	w.Clock.Advance(time.Second)
+	wantStatus(t, asSlack(t, w, bot.Token, "T0ACME:U0ANA", "GET", "/v1/me", nil), http.StatusOK, "")
+	rec := httptest.NewRecorder()
+	w.Metrics.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if !strings.Contains(rec.Body.String(), `zentri_rate_limited_total{limiter="slack_user"} 2`+"\n") {
+		t.Fatalf("metrics lack the slack_user refusals: %s", grepLines(rec.Body.String(), "rate_limited"))
 	}
 }

@@ -100,6 +100,8 @@ type Server struct {
 	mcpOrigin *http.CrossOriginProtection
 
 	sessionLimit, userLimit, anonLimit *ratelimit.Keyed
+	// slackUserLimit limits each Slack user the bot acts for (ADR-0010).
+	slackUserLimit *ratelimit.Keyed
 }
 
 // New builds the handler from the route table.
@@ -116,10 +118,11 @@ func newServer(d Deps, table []Route) *Server {
 		d.Authn = d.Auth
 	}
 	s := &Server{
-		d:            d,
-		sessionLimit: ratelimit.New(ratelimit.SessionToken, d.Clock),
-		userLimit:    ratelimit.New(ratelimit.UserToken, d.Clock),
-		anonLimit:    ratelimit.New(ratelimit.Anonymous, d.Clock),
+		d:              d,
+		sessionLimit:   ratelimit.New(ratelimit.SessionToken, d.Clock),
+		userLimit:      ratelimit.New(ratelimit.UserToken, d.Clock),
+		anonLimit:      ratelimit.New(ratelimit.Anonymous, d.Clock),
+		slackUserLimit: ratelimit.New(ratelimit.SlackUser, d.Clock),
 		mcp: mcp.NewHandler(mcp.Deps{Sessions: d.Sessions, Claims: d.Claims, Notices: d.Notices, Intents: d.Intents,
 			Plans: d.Plans, Questions: d.Questions, Decisions: d.Decisions, PRD: d.PRD, Log: d.Log, MaxBodyBytes: MaxBodyBytes}),
 		mcpOrigin: http.NewCrossOriginProtection(),
@@ -326,7 +329,8 @@ var (
 // marked as delegated, so authorize() holds it to the allowlist. An unlinked
 // Slack user is refused with 403. The one exception is slack.link.create,
 // where the bot redeems a link code for the named Slack user and stays
-// itself.
+// itself. Each Slack user named in the header has its own rate limit, inside
+// the bot token's, and slack.link.create spends it too.
 func (s *Server) delegate(r *http.Request, p auth.Principal, a auth.Action) (auth.Principal, error) {
 	if len(r.Header.Values(slack.HeaderUser)) == 0 {
 		return p, nil
@@ -337,6 +341,10 @@ func (s *Server) delegate(r *http.Request, p auth.Principal, a auth.Action) (aut
 	who, err := slackUser(r)
 	if err != nil {
 		return auth.Principal{}, err
+	}
+	if ok, wait := s.slackUserLimit.Allow(who.TeamID + ":" + who.UserID); !ok {
+		s.d.Metrics.RateLimited("slack_user")
+		return auth.Principal{}, retryAfter(wait)
 	}
 	if a == auth.SlackLinkCreate {
 		return p, nil

@@ -47,6 +47,8 @@ export function outcomeOf(error: CoordinatorError): string {
       return `refused:${error.code}`;
     case 'unavailable':
       return `unavailable:${error.reason}`;
+    case 'rate_limited':
+      return 'rate_limited';
   }
 }
 

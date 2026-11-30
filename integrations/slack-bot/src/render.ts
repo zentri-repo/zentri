@@ -422,6 +422,8 @@ export function refusalText(error: CoordinatorError): string {
       return LINK_HINT;
     case 'unavailable':
       return 'Zentri is not reachable right now. Try again in a minute.';
+    case 'rate_limited':
+      return `Too many requests. Try again in ${String(error.retryAfterSeconds)} s.`;
     case 'refused':
       return (
         REFUSAL_BY_CODE[error.code] ??

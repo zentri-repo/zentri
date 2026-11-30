@@ -2,7 +2,7 @@
 
 The Zentri Slack bot lets people who never open a terminal work with Zentri from Slack. It is a translator between Slack and the coordinator's REST API, built on Slack Bolt with TypeScript and Node 22.19 or later. [ADR-0010](../../docs/adr/0010-slack-bot.md) records the design.
 
-The bot decides nothing. It sends each request to the coordinator as the Slack user who made it, in the `Zentri-Slack-User` header, and the coordinator runs the same `authorize()` check as the CLI. A refusal comes back to that person as a private message.
+The bot decides nothing. It sends each request to the coordinator as the Slack user who made it, in the `Zentri-Slack-User` header, and the coordinator runs the same `authorize()` check as the CLI. A refusal comes back to that person as a private message. The coordinator also rate limits each Slack user, inside the bot token's own limit, to 1 request a second with bursts of 10, and `/zentri link` attempts count too. Past that limit the person sees "Too many requests. Try again in N s." with the wait the coordinator sent.
 
 ## What people can do
 

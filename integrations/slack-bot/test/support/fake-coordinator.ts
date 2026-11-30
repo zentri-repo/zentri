@@ -12,6 +12,7 @@ export interface CoordinatorRequest {
 export interface Reply {
   readonly status: number;
   readonly body?: unknown;
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 export type Route = (request: CoordinatorRequest) => Reply;
@@ -45,10 +46,10 @@ export async function startFakeCoordinator({ token }: { token: string }): Promis
           ? { status: 404, body: { error: { code: 'not_found', message: 'no route' } } }
           : route(recorded);
       if (reply.body === undefined) {
-        response.writeHead(reply.status).end();
+        response.writeHead(reply.status, { ...reply.headers }).end();
       } else {
         response
-          .writeHead(reply.status, { 'content-type': 'application/json' })
+          .writeHead(reply.status, { ...reply.headers, 'content-type': 'application/json' })
           .end(JSON.stringify(reply.body));
       }
     });
