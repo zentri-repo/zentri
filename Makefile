@@ -23,17 +23,19 @@ export GOFLAGS += -tags=$(GO_TAGS)
 SHELL_SCRIPTS := $(wildcard scripts/*.sh deploy/install/*.sh deploy/postgres/init/*.sh sandbox/openshell/images/*.sh) integrations/terminal/zt-paste integrations/terminal/test.sh integrations/github-check/check.sh
 COMPOSE := docker compose -f deploy/docker-compose.yml
 SLACK_BOT := cd integrations/slack-bot && pnpm
+SITE := cd web/site && pnpm
+DOCS := cd web/docs && pnpm
 
 # The kit that make sandbox-image builds an image for.
 AGENT ?= stub
 
 .DEFAULT_GOAL := help
-.PHONY: help build build-go build-slack-bot test test-go test-slack-bot test-integration lint lint-go lint-slack-bot slack-bot-install dev e2e e2e-openshell sandbox-image release-dry-run demo clean
+.PHONY: help build build-go build-slack-bot build-web test test-go test-slack-bot test-web test-integration lint lint-go lint-slack-bot lint-web slack-bot-install web-install docs-gen lighthouse dev e2e e2e-openshell sandbox-image release-dry-run demo clean
 
 help: ## List targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-build: build-go build-slack-bot ## Build the Go binaries and the Slack bot
+build: build-go build-slack-bot build-web ## Build the Go binaries, the Slack bot, the site and the docs
 
 build-go: ## Build bin/zentri, bin/zentri-server and the bin/zt symlink, and check they need no cgo
 	$(GOBUILD) -o bin/zentri ./cli/cmd/zentri
@@ -44,7 +46,7 @@ build-go: ## Build bin/zentri, bin/zentri-server and the bin/zt symlink, and che
 build-slack-bot: slack-bot-install ## Build the Slack bot into integrations/slack-bot/dist
 	$(SLACK_BOT) build
 
-test: test-go test-slack-bot ## Run the Go and Slack bot unit tests
+test: test-go test-slack-bot test-web ## Run the Go, Slack bot and web tests
 
 test-go: ## Run the Go unit tests with the race detector, and the terminal kit's smoke test
 	go test -race ./...
@@ -56,7 +58,7 @@ test-slack-bot: slack-bot-install ## Run the Slack bot's Vitest suite
 test-integration: ## Run integration tests on ZENTRI_TEST_DATABASE_URL, or on a throwaway Postgres container
 	scripts/test-integration.sh
 
-lint: lint-go lint-slack-bot ## Run every linter
+lint: lint-go lint-slack-bot lint-web ## Run every linter
 
 lint-go: ## Run golangci-lint, shellcheck, the license-header check and the OpenShell policy check
 	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run ./...
@@ -71,6 +73,31 @@ lint-slack-bot: slack-bot-install ## Run ESLint, tsc and Prettier on the Slack b
 
 slack-bot-install: ## Install the Slack bot's pinned dependencies (needs Node 22.19 or later and pnpm)
 	$(SLACK_BOT) install --frozen-lockfile
+
+build-web: web-install ## Build the site and the docs into web/*/dist; the docs build fails on a broken link
+	$(SITE) build
+	$(DOCS) build
+
+test-web: build-web ## Run the web unit tests, then the smoke and WCAG 2.2 AA tests on the built sites (needs Google Chrome)
+	$(SITE) test
+	$(DOCS) test
+	$(SITE) test:e2e
+	$(DOCS) test:e2e
+
+lint-web: web-install ## Run ESLint, astro check and Prettier on the site and the docs
+	$(SITE) lint
+	$(DOCS) lint
+
+lighthouse: build-web ## Run Lighthouse CI on the built sites; every category must score 95 or more (needs Google Chrome)
+	$(SITE) lighthouse
+	$(DOCS) lighthouse
+
+web-install: ## Install the site's and the docs' pinned dependencies (needs Node 22.23.4 or later and pnpm)
+	$(SITE) install --frozen-lockfile
+	$(DOCS) install --frozen-lockfile
+
+docs-gen: ## Regenerate the docs reference pages from the code; go test fails while they are stale
+	ZENTRI_UPDATE_REFERENCE=1 go test ./... -run '^TestReferenceDocs'
 
 dev: ## Run Postgres and the coordinator with Docker Compose
 	$(COMPOSE) up --build
@@ -97,4 +124,4 @@ demo: build-go ## Run the M4 collision scenario: two agents, one file, and the m
 	scripts/e2e-m4.sh
 
 clean: ## Remove build output
-	rm -rf bin dist integrations/slack-bot/dist
+	rm -rf bin dist integrations/slack-bot/dist web/site/dist web/docs/dist

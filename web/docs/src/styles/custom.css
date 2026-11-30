@@ -1,0 +1,9 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Starlight's search button is named "Search" but also shows its shortcut,
+   so its visible text is not part of its accessible name (WCAG 2.5.3, axe
+   label-content-name-mismatch). Hide the hint. aria-keyshortcuts still
+   announces Ctrl+K, and the shortcut still works. */
+site-search button[data-open-modal] > kbd {
+  display: none !important;
+}

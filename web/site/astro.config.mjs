@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
+import mdx from '@astrojs/mdx';
+import sitemap from '@astrojs/sitemap';
+import tailwindcss from '@tailwindcss/vite';
+import { defineConfig } from 'astro/config';
+
+export default defineConfig({
+  site: 'https://zentri.dev',
+  integrations: [mdx(), sitemap()],
+  vite: { plugins: [tailwindcss()] },
+});

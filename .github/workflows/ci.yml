@@ -136,6 +136,13 @@ jobs:
       - name: Skip until web/${{ matrix.app }}/package.json exists
         if: hashFiles(format('web/{0}/package.json', matrix.app)) == ''
         run: echo "web/${{ matrix.app }} has no package.json yet (M6)."
+      - uses: actions/setup-node@v7
+        if: hashFiles(format('web/{0}/package.json', matrix.app)) != ''
+        with:
+          node-version: 22
+      # The docs build fails on a broken internal link (ADR-0012). test:e2e
+      # runs the WCAG 2.2 AA checks and lighthouse fails under 95 in any
+      # category, both on the built output with the runner's Google Chrome.
       - name: Install, lint, test, build
         if: hashFiles(format('web/{0}/package.json', matrix.app)) != ''
         working-directory: web/${{ matrix.app }}
@@ -145,3 +152,5 @@ jobs:
           pnpm run --if-present lint
           pnpm run --if-present test
           pnpm run --if-present build
+          pnpm run --if-present test:e2e
+          pnpm run --if-present lighthouse
