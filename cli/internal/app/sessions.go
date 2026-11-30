@@ -313,6 +313,12 @@ zt done refuses, and changes nothing, while the session's worktree or
 sandbox holds work that no commit holds: modified, staged or untracked
 files that .gitignore does not ignore. It lists them, and exits 3.
 
+Once the agent in a sandbox has exited, nothing can commit that work.
+--discard then drops it with the sandbox, after zt brings the branch's
+commits home. zt lists the files and asks first; --yes skips the question.
+With no terminal, pass --yes. --discard never drops work in a local
+worktree or in a sandbox whose agent still runs.
+
 For an openshell session, zt first brings the sandbox's branch home: it
 bundles the branch in the sandbox, downloads the bundle and fast-forwards
 the host branch to it. Then it deletes the sandbox. When the branch cannot
@@ -336,12 +342,20 @@ done with the same flags and the session ID.`,
 			if o.remote == "" || strings.HasPrefix(o.remote, "-") {
 				return fmt.Errorf("--remote %q is not the name of a git remote", o.remote)
 			}
+			if o.yes && !o.discard {
+				return errors.New("--yes answers the question of --discard; give --discard too")
+			}
+			if o.discard && !o.yes && !d.IsTTY() {
+				return decisionNeeded("zt done --discard asks before it drops files; rerun with --yes (zt asks only on a terminal)")
+			}
 			return d.done(cmd.Context(), optionalArg(args), o)
 		},
 	}
 	cmd.Flags().BoolVar(&o.push, "push", false, "push the branch to the remote once the session is done")
 	cmd.Flags().StringVar(&o.remote, "remote", "origin", "the git remote that --push pushes to")
 	cmd.Flags().BoolVar(&o.pr, "pr", false, "push, then open a pull request (implies --push)")
+	cmd.Flags().BoolVar(&o.discard, "discard", false, "drop the uncommitted work of a sandbox whose agent has exited")
+	cmd.Flags().BoolVar(&o.yes, "yes", false, "discard without asking")
 	return cmd
 }
 
@@ -367,11 +381,12 @@ func (d Deps) done(ctx context.Context, arg string, o doneOptions) error {
 	// earlier zt done --push could not finish.
 	ended := rec.State == local.StateDone
 	var l launcher.Launcher
+	var drop []launcher.Change
 	if !ended {
 		if l, err = d.launcherFor(rec.Launcher); err != nil {
 			return err
 		}
-		if err := refuseUncommitted(ctx, l, rec); err != nil {
+		if drop, err = refuseUncommitted(ctx, l, rec, o.discard); err != nil {
 			return err
 		}
 	}
@@ -381,11 +396,22 @@ func (d Deps) done(ctx context.Context, arg string, o doneOptions) error {
 			return fmt.Errorf("session %s: zt done changed nothing: %w", id, err)
 		}
 	}
+	if len(drop) > 0 {
+		fmt.Fprintf(d.Stderr, "Sandbox %s holds work that no commit holds, and its agent has exited:\n", rec.Launcher.Name)
+		writeChanges(d.Stderr, drop)
+		if !o.yes && !d.agree(fmt.Sprintf("Drop these files, bring branch %s home, and end session %s?", rec.Launcher.Branch, id)) {
+			fmt.Fprintln(d.Stderr, "Nothing changed.")
+			return nil
+		}
+	}
 	w := d.Stdout
 	if ended {
 		fmt.Fprintf(w, "Session %s was already done.\n", id)
 	} else if err := d.end(ctx, c, store, l, rec); err != nil {
 		return err
+	}
+	if len(drop) > 0 {
+		fmt.Fprintln(w, "zt dropped the uncommitted work with the sandbox.")
 	}
 	fmt.Fprintln(w, "zt kept the branch and the worktree:")
 	fmt.Fprintf(w, "  branch    %s\n  worktree  %s\n", rec.Launcher.Branch, rec.Launcher.Worktree)

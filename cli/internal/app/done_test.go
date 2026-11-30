@@ -129,8 +129,126 @@ func TestDoneRefusesUncommittedWorkInASandbox(t *testing.T) {
 	if ExitCode(err) != ExitUncommitted || !strings.HasSuffix(err.Error(), "\n  ?? notes.md\n"+
 		"The agent has exited, so nothing can commit these files in sandbox zentri-0000bb01 now. "+
 		"openshell sandbox download zentri-0000bb01 /sandbox/repo/PATH DIR copies one out. "+
-		"To drop them, and the commits on branch zentri/task-0000bb01 with them, "+
-		"run openshell sandbox delete zentri-0000bb01, then rerun zt done 0000bb01.") {
+		"zt done --discard 0000bb01 drops them, brings the commits on branch zentri/task-0000bb01 home, "+
+		"and ends the session.") {
+		t.Fatalf("err = %v", err)
+	}
+	requireUntouched(t, h, h.shell.fakeLauncher)
+}
+
+// exitedSandbox starts a session in a sandbox whose agent has exited and
+// left notes.md uncommitted.
+func exitedSandbox(t *testing.T) *harness {
+	t.Helper()
+	h := newHarness(t)
+	h.login()
+	h.serveNewTask()
+	if _, _, err := h.run("start", prompt, "--launcher", "openshell"); err != nil {
+		t.Fatal(err)
+	}
+	h.shell.uncommitted = []launcher.Change{{Code: "??", Path: "notes.md"}}
+	h.shell.alive = false
+	return h
+}
+
+// requireEnded checks that zt done ended the session and stopped its
+// sandbox, which drops the sandbox's files.
+func requireEnded(t *testing.T, h *harness, out string) {
+	t.Helper()
+	if st := h.api.find("POST", "/v1/sessions/"+sessionID+"/status"); len(st) != 2 || st[1].Body["status"] != "done" {
+		t.Fatalf("status calls = %+v, want running then done", st)
+	}
+	if len(h.shell.stopped) != 1 {
+		t.Fatalf("stopped = %+v, want the sandbox", h.shell.stopped)
+	}
+	if recs, _ := h.store().List(); len(recs) != 1 || recs[0].State != local.StateDone {
+		t.Fatalf("records = %+v", recs)
+	}
+	if !strings.Contains(out, "zt dropped the uncommitted work with the sandbox.\n") {
+		t.Fatalf("done output does not say the work was dropped:\n%s", out)
+	}
+}
+
+func TestDoneDiscardDropsAnExitedSandboxsWorkAfterAYes(t *testing.T) {
+	h := exitedSandbox(t)
+	h.tty, h.stdin = true, "y\n"
+
+	out, errOut, err := h.run("done", "--discard")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(errOut, "  ?? notes.md\n"+
+		"Drop these files, bring branch zentri/task-0000bb01 home, and end session 0000bb01? [y/N] ") {
+		t.Fatalf("stderr = %q, want the files and the question", errOut)
+	}
+	requireEnded(t, h, out)
+}
+
+func TestDoneDiscardChangesNothingWithoutAYes(t *testing.T) {
+	for _, answer := range []string{"n\n", "\n", "", "yep\n"} {
+		h := exitedSandbox(t)
+		h.tty, h.stdin = true, answer
+		_, errOut, err := h.run("done", "--discard")
+		if err != nil || !strings.HasSuffix(errOut, "[y/N] Nothing changed.\n") {
+			t.Fatalf("answer %q: err = %v, stderr = %q", answer, err, errOut)
+		}
+		requireUntouched(t, h, h.shell.fakeLauncher)
+	}
+}
+
+func TestDoneDiscardWithoutATerminalNeedsYes(t *testing.T) {
+	h := exitedSandbox(t)
+	h.stdin = "y\n" // a pipe never answers for the user
+
+	_, _, err := h.run("done", "--discard")
+	if ExitCode(err) != ExitDecision || !strings.Contains(err.Error(), "rerun with --yes") {
+		t.Fatalf("err = %v, want exit %d asking for --yes", err, ExitDecision)
+	}
+	requireUntouched(t, h, h.shell.fakeLauncher)
+
+	out, errOut, err := h.run("done", "--discard", "--yes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(errOut, "  ?? notes.md\n") || strings.Contains(errOut, "[y/N]") {
+		t.Fatalf("stderr = %q, want the files and no question", errOut)
+	}
+	requireEnded(t, h, out)
+}
+
+func TestDoneDiscardNeverDropsWorkThatCanStillBeCommitted(t *testing.T) {
+	h := exitedSandbox(t)
+	h.shell.alive = true
+	_, _, err := h.run("done", "--discard", "--yes")
+	if ExitCode(err) != ExitUncommitted || !strings.HasSuffix(err.Error(),
+		"zt attach 0000bb01 takes you to the agent. --discard drops work only in a sandbox whose agent has exited.") {
+		t.Fatalf("running agent: err = %v", err)
+	}
+	requireUntouched(t, h, h.shell.fakeLauncher)
+
+	// The agent's state is unknown, which is not the same as exited.
+	h.shell.aliveErr = errors.New("openshell is not answering")
+	if _, _, err := h.run("done", "--discard", "--yes"); ExitCode(err) != ExitUncommitted {
+		t.Fatalf("unknown agent: err = %v", err)
+	}
+	requireUntouched(t, h, h.shell.fakeLauncher)
+
+	h = newHarness(t)
+	h.login()
+	h.serveNewTask()
+	if _, _, err := h.run("start", prompt); err != nil {
+		t.Fatal(err)
+	}
+	h.launch.uncommitted = []launcher.Change{{Code: " M", Path: "main.go"}}
+	if _, _, err := h.run("done", "--discard", "--yes"); ExitCode(err) != ExitUncommitted {
+		t.Fatalf("local worktree: err = %v", err)
+	}
+	requireUntouched(t, h, h.launch)
+}
+
+func TestDoneYesNeedsDiscard(t *testing.T) {
+	h := exitedSandbox(t)
+	if _, _, err := h.run("done", "--yes"); err == nil || !strings.Contains(err.Error(), "give --discard too") {
 		t.Fatalf("err = %v", err)
 	}
 	requireUntouched(t, h, h.shell.fakeLauncher)

@@ -248,11 +248,16 @@ func (d Deps) review(ctx context.Context, project, arg string, o reviewOpts) err
 	return nil
 }
 
-// confirm shows dec on stderr and asks whether to review it. Only y or yes
-// says so.
+// confirm shows dec on stderr and asks whether to review it.
 func (d Deps) confirm(dec client.Decision, verb string) bool {
 	writeDecision(d.Stderr, dec)
-	fmt.Fprintf(d.Stderr, "%s decision %s? [y/N] ", strings.ToUpper(verb[:1])+verb[1:], short(dec.ID))
+	return d.agree(fmt.Sprintf("%s decision %s?", strings.ToUpper(verb[:1])+verb[1:], short(dec.ID)))
+}
+
+// agree asks question on stderr and reads the answer from stdin. Only y or
+// yes agrees.
+func (d Deps) agree(question string) bool {
+	fmt.Fprintf(d.Stderr, "%s [y/N] ", question)
 	line, _ := bufio.NewReader(d.Stdin).ReadString('\n')
 	answer := strings.ToLower(strings.TrimSpace(line))
 	return answer == "y" || answer == "yes"

@@ -217,6 +217,7 @@ type fakeLauncher struct {
 	specs         []launcher.Spec
 	launchErr     error
 	alive         bool
+	aliveErr      error // what Alive fails with, when set
 	stopped       []launcher.Handle
 	attached      []launcher.Handle
 	tokenAtLaunch string
@@ -273,7 +274,7 @@ func (f *fakeLauncher) Attach(_ context.Context, h launcher.Handle) error {
 func (f *fakeLauncher) Alive(context.Context, launcher.Handle) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.alive, nil
+	return f.alive, f.aliveErr
 }
 
 func (f *fakeLauncher) Uncommitted(context.Context, launcher.Handle) ([]launcher.Change, error) {

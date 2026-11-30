@@ -20,43 +20,57 @@ import (
 const maxListed = 50
 
 // refuseUncommitted fails with ExitUncommitted when the session's checkout
-// holds work that no commit holds. It changes nothing.
-func refuseUncommitted(ctx context.Context, l launcher.Launcher, rec local.Record) error {
+// holds work that no commit holds. It changes nothing. With discard, work
+// in a sandbox whose agent has exited does not fail: it returns that work,
+// for zt done to drop with the sandbox.
+func refuseUncommitted(ctx context.Context, l launcher.Launcher, rec local.Record, discard bool) ([]launcher.Change, error) {
 	id := short(rec.SessionID)
 	changes, err := l.Uncommitted(ctx, rec.Launcher)
 	if err != nil {
-		return fmt.Errorf("session %s: zt done changed nothing: %w", id, err)
+		return nil, fmt.Errorf("session %s: zt done changed nothing: %w", id, err)
 	}
 	if len(changes) == 0 {
-		return nil
+		return nil, nil
+	}
+	h := rec.Launcher
+	exited := sandboxed(l) && agentExited(ctx, l, h)
+	if discard && exited {
+		return changes, nil
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "session %s has work that no commit holds, so zt done changed nothing:\n", id)
-	for i, c := range changes {
-		if i == maxListed {
-			fmt.Fprintf(&b, "  and %d more\n", len(changes)-maxListed)
-			break
-		}
-		if c.From != "" {
-			fmt.Fprintf(&b, "  %s %s -> %s\n", c.Code, quoteName(c.From), quoteName(c.Path))
-		} else {
-			fmt.Fprintf(&b, "  %s %s\n", c.Code, quoteName(c.Path))
-		}
-	}
-	h := rec.Launcher
+	writeChanges(&b, changes)
 	switch {
 	case !sandboxed(l):
 		fmt.Fprintf(&b, "Commit or remove these files in %s, then rerun zt done %s.", h.Worktree, id)
-	case agentExited(ctx, l, h):
+	case exited:
 		fmt.Fprintf(&b, "The agent has exited, so nothing can commit these files in sandbox %s now. "+
 			"openshell sandbox download %s %s/PATH DIR copies one out. "+
-			"To drop them, and the commits on branch %s with them, run openshell sandbox delete %s, then rerun zt done %s.",
-			h.Name, h.Name, h.Workdir, h.Branch, h.Name, id)
+			"zt done --discard %s drops them, brings the commits on branch %s home, and ends the session.",
+			h.Name, h.Name, h.Workdir, id, h.Branch)
 	default:
 		fmt.Fprintf(&b, "Commit or remove these files in %s in sandbox %s, then rerun zt done %s. "+
 			"zt attach %s takes you to the agent.", h.Workdir, h.Name, id, id)
 	}
-	return &exitError{code: ExitUncommitted, err: errors.New(b.String())}
+	if discard {
+		b.WriteString(" --discard drops work only in a sandbox whose agent has exited.")
+	}
+	return nil, &exitError{code: ExitUncommitted, err: errors.New(b.String())}
+}
+
+// writeChanges lists at most maxListed changes, one to a line.
+func writeChanges(w io.Writer, changes []launcher.Change) {
+	for i, c := range changes {
+		if i == maxListed {
+			fmt.Fprintf(w, "  and %d more\n", len(changes)-maxListed)
+			return
+		}
+		if c.From != "" {
+			fmt.Fprintf(w, "  %s %s -> %s\n", c.Code, quoteName(c.From), quoteName(c.Path))
+		} else {
+			fmt.Fprintf(w, "  %s %s\n", c.Code, quoteName(c.Path))
+		}
+	}
 }
 
 // agentExited reports whether the launcher knows that the agent is gone.
@@ -65,11 +79,13 @@ func agentExited(ctx context.Context, l launcher.Launcher, h launcher.Handle) bo
 	return err == nil && !alive
 }
 
-// doneOptions are the flags of zt done that publish the branch.
+// doneOptions are the flags of zt done.
 type doneOptions struct {
-	push   bool   // push the branch once the session is done
-	remote string // the git remote that push pushes to
-	pr     bool   // also open a pull request; implies push
+	push    bool   // push the branch once the session is done
+	remote  string // the git remote that push pushes to
+	pr      bool   // also open a pull request; implies push
+	discard bool   // drop the uncommitted work of a sandbox whose agent has exited
+	yes     bool   // discard without asking
 }
 
 // rerun is the zt done command that retries a failed push or pull request.
