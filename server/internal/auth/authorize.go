@@ -79,6 +79,15 @@ const (
 	StatsRead        Action = "stats.read"
 
 	MetricsRead Action = "metrics.read"
+
+	SlackLinkCodeCreate    Action = "slack.link_code.create"
+	SlackLinkCodeCreateFor Action = "slack.link_code.create_for"
+	SlackLinkRead          Action = "slack.link.read"
+	SlackUnlink            Action = "slack.unlink"
+	SlackUnlinkFor         Action = "slack.unlink_for"
+	SlackLinkCreate        Action = "slack.link.create"
+	SlackDeliveriesLease   Action = "slack.deliveries.lease"
+	SlackDeliveriesAck     Action = "slack.deliveries.ack"
 )
 
 // Resource is what an action touches. Zero IDs mean "not applicable".
@@ -206,6 +215,37 @@ var rules = map[Action][]rule{
 	PRDUpdate:       {ownSession(ScopePRDUpdate)},
 	PRDRead:         {role(domain.RoleViewer), sessionInProject("", Full)},
 	StatsRead:       {role(domain.RoleViewer)},
+
+	// A person links and unlinks their own Slack user. An admin mints a code
+	// for someone with no CLI and unlinks anyone. The bot redeems codes and
+	// moves the outbox with its integration token (ADR-0010 section 10).
+	SlackLinkCodeCreate:    {human},
+	SlackLinkCodeCreateFor: {role(domain.RoleAdmin)},
+	SlackLinkRead:          {human},
+	SlackUnlink:            {human},
+	SlackUnlinkFor:         {role(domain.RoleAdmin)},
+	SlackLinkCreate:        {integration(ScopeSlackActAsVerifiedUser)},
+	SlackDeliveriesLease:   {integration(ScopeSlackActAsVerifiedUser)},
+	SlackDeliveriesAck:     {integration(ScopeSlackActAsVerifiedUser)},
+}
+
+// delegated lists the only actions a linked Slack user may take through the
+// bot (ADR-0010 section 3.4). Each still passes its own rule as that user.
+// Tokens, users, invites, integration tokens, project and threshold changes,
+// sessions, claims, the merge check, and MCP stay out of reach of a
+// compromised bot.
+var delegated = map[Action]bool{
+	MeRead:          true,
+	ProjectsList:    true,
+	ProjectsRead:    true,
+	IntentsCheck:    true,
+	IntentsCreate:   true,
+	IntentsRead:     true,
+	QuestionsRead:   true,
+	QuestionsAnswer: true,
+	DecisionsRead:   true,
+	DecisionsReview: true,
+	SlackUnlink:     true,
 }
 
 // Actions lists every action in the table, for tests and route checks.
@@ -221,6 +261,9 @@ func Actions() []Action {
 // makes this decision.
 func Authorize(p Principal, a Action, r Resource) Grant {
 	if p.OrgID == uuid.Nil || r.OrgID != p.OrgID {
+		return Deny
+	}
+	if p.Via != ViaDirect && !delegated[a] {
 		return Deny
 	}
 	best := Deny

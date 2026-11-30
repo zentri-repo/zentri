@@ -114,6 +114,15 @@ var expected = map[Action]string{
 	PRDUpdate:               ".......F....",
 	PRDRead:                 "FFFFFFFFF...",
 	StatsRead:               "FFFFFFF.....",
+
+	SlackLinkCodeCreate:    "FFFFFFF.....",
+	SlackLinkCodeCreateFor: "FF..........",
+	SlackLinkRead:          "FFFFFFF.....",
+	SlackUnlink:            "FFFFFFF.....",
+	SlackUnlinkFor:         "FF..........",
+	SlackLinkCreate:        "............",
+	SlackDeliveriesLease:   "............",
+	SlackDeliveriesAck:     "............",
 }
 
 func grantLetter(g Grant) byte {
@@ -354,5 +363,85 @@ func TestAnswerFloor(t *testing.T) {
 	}
 	if g := Authorize(requester, QuestionsAnswer, Resource{OrgID: f.org, Floor: "root"}); g != Deny {
 		t.Errorf("unknown floor got %v, want Deny", g)
+	}
+}
+
+// The bot's own actions need the Slack scope on an integration token.
+func TestSlackBotActionsNeedTheSlackScope(t *testing.T) {
+	f := newFixture()
+	res := Resource{OrgID: f.org}
+	bot := Principal{Kind: domain.TokenIntegration, OrgID: f.org, Scopes: []string{ScopeSlackActAsVerifiedUser}}
+	checker := Principal{Kind: domain.TokenIntegration, OrgID: f.org, Scopes: []string{ScopeChecksRead}}
+	admin := f.principals()["admin-token"]
+	for _, a := range []Action{SlackLinkCreate, SlackDeliveriesLease, SlackDeliveriesAck} {
+		if g := Authorize(bot, a, res); g != Full {
+			t.Errorf("%s: the Slack bot got %v", a, g)
+		}
+		if g := Authorize(checker, a, res); g != Deny {
+			t.Errorf("%s: a checks:read integration got %v", a, g)
+		}
+		if g := Authorize(admin, a, res); g != Deny {
+			t.Errorf("%s: an admin token got %v", a, g)
+		}
+	}
+}
+
+// A delegated principal takes an action only when the allowlist names it,
+// and then only when the linked user's own rule allows it.
+func TestDelegatedPrincipalsTakeOnlyAllowlistedActions(t *testing.T) {
+	f := newFixture()
+	res := Resource{OrgID: f.org, ProjectID: f.project, SessionID: f.session, OwnerUserID: f.owner, Floor: domain.RoleEngineer}
+	bot := Principal{TokenID: uuid.New(), Kind: domain.TokenIntegration, OrgID: f.org, Scopes: []string{ScopeSlackActAsVerifiedUser}}
+	reachable := map[Action]bool{}
+	for _, a := range Actions() {
+		for _, r := range domain.Roles {
+			for _, id := range []uuid.UUID{uuid.New(), f.owner} {
+				d := Delegate(bot, id, "someone", r)
+				direct := d
+				direct.Via = ViaDirect
+				got, want := Authorize(d, a, res), Authorize(direct, a, res)
+				if !delegated[a] {
+					want = Deny
+				}
+				if got != want {
+					t.Errorf("%s: delegated %s (owner %v) got %v, want %v", a, r, id == f.owner, got, want)
+				}
+				if got != Deny {
+					reachable[a] = true
+				}
+			}
+		}
+	}
+	for a := range delegated {
+		if !slices.Contains(Actions(), a) {
+			t.Errorf("the allowlist names unknown action %s", a)
+		}
+		if !reachable[a] {
+			t.Errorf("no delegated role can take allowlisted action %s", a)
+		}
+	}
+	if g := Authorize(Delegate(bot, uuid.New(), "admin", domain.RoleAdmin), IntentsStart, res); g != Deny {
+		t.Errorf("a delegated admin started an intent: %v", g)
+	}
+}
+
+// Through Slack, decisions.review keeps its rule: a lead who did not
+// propose the decision.
+func TestDelegatedReviewFollowsTheReviewRule(t *testing.T) {
+	f := newFixture()
+	res := Resource{OrgID: f.org, ProjectID: f.project, OwnerUserID: f.owner}
+	bot := Principal{TokenID: uuid.New(), Kind: domain.TokenIntegration, OrgID: f.org, Scopes: []string{ScopeSlackActAsVerifiedUser}}
+	for _, c := range []struct {
+		name string
+		p    Principal
+		want Grant
+	}{
+		{"engineer", Delegate(bot, uuid.New(), "eng", domain.RoleEngineer), Deny},
+		{"lead", Delegate(bot, uuid.New(), "lead", domain.RoleLead), Full},
+		{"proposer", Delegate(bot, f.owner, "owner", domain.RoleLead), Deny},
+	} {
+		if g := Authorize(c.p, DecisionsReview, res); g != c.want {
+			t.Errorf("delegated %s got %v, want %v", c.name, g, c.want)
+		}
 	}
 }

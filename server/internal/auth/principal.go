@@ -68,6 +68,36 @@ type Principal struct {
 	Scopes    []string
 	// TokenHash identifies the token to the rate limiter.
 	TokenHash []byte
+	// Via is ViaSlack for a linked Slack user acting through the bot. TokenID
+	// and TokenHash are then the bot's integration token.
+	Via Via
+}
+
+// Via is how a principal reached the coordinator.
+type Via uint8
+
+const (
+	// ViaDirect is a caller that presented its own token.
+	ViaDirect Via = iota
+	// ViaSlack is a linked Slack user, named by the bot's integration token
+	// and the Zentri-Slack-User header (ADR-0010 section 3).
+	ViaSlack
+)
+
+// String is the name request logs carry: empty for a direct caller.
+func (v Via) String() string {
+	if v == ViaSlack {
+		return "slack"
+	}
+	return ""
+}
+
+// Delegate returns the principal of the user linked to a Slack user, acting
+// through the bot's integration principal. It carries the user's role now
+// and the bot's token, for logs and the rate limiter.
+func Delegate(bot Principal, userID uuid.UUID, handle string, role domain.Role) Principal {
+	return Principal{TokenID: bot.TokenID, Kind: domain.TokenUser, OrgID: bot.OrgID, UserID: userID, Handle: handle,
+		Role: role, TokenHash: bot.TokenHash, Via: ViaSlack}
 }
 
 // HasScope reports whether the principal's token carries scope.
