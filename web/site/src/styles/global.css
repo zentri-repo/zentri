@@ -3,7 +3,6 @@
 
 /* The head script sets data-theme before first paint. Without script, the
    tokens below follow prefers-color-scheme through light-dark(). */
-@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
 @font-face {
   font-family: 'IBM Plex Sans';
@@ -231,6 +230,18 @@
   }
 
   .prose strong {
+    font-weight: 600;
+  }
+
+  /* A short label, such as Draft on a blog post. */
+  .tag {
+    display: inline-block;
+    padding: 0.0625rem 0.5rem;
+    border: 1px solid var(--accent-edge);
+    border-radius: 0.25rem;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-size: 0.875rem;
     font-weight: 600;
   }
 

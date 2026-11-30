@@ -1,0 +1,80 @@
+---
+// SPDX-License-Identifier: Apache-2.0
+import Prose from '../../layouts/Prose.astro';
+import { pages } from '../../lib/pages';
+import { labels, placeholders as p } from '../../site.config';
+---
+
+<Prose
+  page={pages.privacy}
+  notice={labels.legalDraft}
+  lead="This website collects as little as it can. The Zentri software runs on your machines and sends nothing to us."
+>
+  <h2>Who is responsible</h2>
+  <p>
+    {p.legalEntity}, registered in {p.country}, at {p.address}, is responsible for this website.
+    Write to <a href={`mailto:${p.contactEmail}`}>{p.contactEmail}</a> with any question about your
+    data.
+  </p>
+
+  <h2>What this website collects</h2>
+  <ul>
+    <li>There are no accounts, no forms, and no cookies.</li>
+    <li>
+      The site loads its fonts, styles, and scripts from its own address. It makes no request to any
+      other website unless analytics are turned on, as described below.
+    </li>
+    <li>
+      If you pick a light or dark theme, your browser keeps that choice in its local storage. It is
+      never sent to us.
+    </li>
+    <li>
+      The host that serves the site's files may keep standard request logs, such as your IP address,
+      the time, and the page you asked for.
+    </li>
+  </ul>
+
+  <h2>Analytics</h2>
+  <p>
+    Analytics are off. If they are turned on, this page will first be updated to name the provider
+    and say what it collects.
+  </p>
+
+  <h2>Email</h2>
+  <p>
+    If you write to us, we use your message and address to reply. We keep them only as long as we
+    need them for that conversation, or longer if the law requires it.
+  </p>
+
+  <h2>The Zentri software</h2>
+  <p>
+    You run Zentri on your own infrastructure, and your tasks, code, and records stay there. They
+    leave it only through integrations you turn on, such as Slack, GitHub, or a model endpoint you
+    choose for the optional LLM judge. The software does not send usage data to {p.legalEntity}. It
+    exports traces only to an OpenTelemetry endpoint you configure. The planned license keys for the{' '}
+    <code>ee/</code> features are checked offline and never call home.
+  </p>
+  <p>
+    Every user brings their own agent credentials. Zentri never collects, proxies, stores, or
+    resells model access or subscription tokens.
+  </p>
+
+  <h2>Links to other sites</h2>
+  <p>
+    The site links to GitHub and to the documentation. When you follow a link to another site, that
+    site's privacy policy applies.
+  </p>
+
+  <h2>Your rights</h2>
+  <p>
+    Depending on where you live, you may have the right to see, correct, or delete personal data we
+    hold about you, and to complain to a data protection authority. Write to {p.contactEmail} to use
+    these rights.
+  </p>
+
+  <h2>Changes</h2>
+  <p>
+    If this policy changes, the new version will be posted on this page, and the change will be on
+    record in the site's source.
+  </p>
+</Prose>

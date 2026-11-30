@@ -1,0 +1,33 @@
+---
+// SPDX-License-Identifier: Apache-2.0
+// A long-form page: an optional notice at the very top, the title, a lead,
+// and the body in a readable column.
+import type { PageMeta } from '../lib/pages';
+import Base from './Base.astro';
+
+interface Props {
+  page: PageMeta;
+  // A heading other than the page title, such as a blog post's title.
+  heading?: string;
+  lead?: string;
+  notice?: string | undefined;
+  ogType?: 'website' | 'article';
+}
+
+const { page, heading = page.title, lead, notice, ogType = 'website' } = Astro.props;
+---
+
+<Base page={page} ogType={ogType}>
+  <slot name="head" slot="head" />
+  <article class="wrap py-14 sm:py-20">
+    <header class="max-w-3xl">
+      {notice && <p class="notice mb-8">{notice}</p>}
+      <h1 class="text-4xl leading-tight sm:text-5xl">{heading}</h1>
+      <slot name="meta" />
+      {lead && <p class="mt-6 text-lg sm:text-xl">{lead}</p>}
+    </header>
+    <div class="prose mt-12">
+      <slot />
+    </div>
+  </article>
+</Base>

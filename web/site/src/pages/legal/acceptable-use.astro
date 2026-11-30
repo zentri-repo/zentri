@@ -1,0 +1,64 @@
+---
+// SPDX-License-Identifier: Apache-2.0
+import Prose from '../../layouts/Prose.astro';
+import { pages } from '../../lib/pages';
+import { labels, placeholders as p, site } from '../../site.config';
+---
+
+<Prose
+  page={pages.acceptableUse}
+  notice={labels.legalDraft}
+  lead={`This policy covers the services ${p.legalEntity} provides. It does not restrict the open-source license.`}
+>
+  <h2>What it covers</h2>
+  <p>
+    This policy applies to this website and to any service {p.legalEntity} provides, such as a paid
+    plan or the setup package once they are offered. It does not apply to software you run under the
+    Apache License 2.0, and it does not limit the rights that license gives you.
+  </p>
+  <p>
+    Conduct in the project's own spaces, such as issues and pull requests, follows the{' '}
+    <a href={`${site.repoUrl}/blob/main/CODE_OF_CONDUCT.md`}>Code of Conduct</a>.
+  </p>
+
+  <h2>Do not</h2>
+  <ul>
+    <li>use a service to break the law or to help someone else break it;</li>
+    <li>
+      attack, overload, or try to get around the limits of a service or the systems behind it;
+    </li>
+    <li>
+      probe a service for weaknesses, except as the <a href="/security/">security policy</a> allows;
+    </li>
+    <li>upload or send malware, or content you have no right to share;</li>
+    <li>use a service to harass, threaten, or deceive people;</li>
+    <li>
+      pretend to be {p.legalEntity} or the Zentri project, or claim an endorsement you do not have.
+    </li>
+  </ul>
+
+  <h2>Your agents and your credentials</h2>
+  <p>
+    Every user brings their own agent credentials. Zentri never collects, proxies, stores, or
+    resells model access or subscription tokens. You are responsible for following the terms of the
+    model and agent providers you use, including any limit on sharing an account or subscription.
+  </p>
+
+  <h2>Reporting a problem</h2>
+  <p>
+    Report abuse of a service to <a href={`mailto:${p.contactEmail}`}>{p.contactEmail}</a>. Report a
+    security issue as the <a href="/security/">security page</a> describes.
+  </p>
+
+  <h2>What happens if this policy is broken</h2>
+  <p>
+    {p.legalEntity} may suspend or end a service for anyone who breaks this policy. Where it can, it
+    will tell you first and give you a chance to fix the problem.
+  </p>
+
+  <h2>Changes</h2>
+  <p>
+    If this policy changes, the new version will be posted on this page, and the change will be on
+    record in the site's source.
+  </p>
+</Prose>

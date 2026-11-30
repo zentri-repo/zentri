@@ -1,0 +1,73 @@
+---
+// SPDX-License-Identifier: Apache-2.0
+import Prose from '../../layouts/Prose.astro';
+import { pages } from '../../lib/pages';
+import { labels, placeholders as p, site } from '../../site.config';
+---
+
+<Prose
+  page={pages.terms}
+  notice={labels.legalDraft}
+  lead="These terms cover your use of this website. The Zentri software has its own licenses."
+>
+  <h2>Who runs this site</h2>
+  <p>
+    {p.legalEntity}, registered in {p.country}, runs this website. Its address is {p.address}. You
+    can reach it at <a href={`mailto:${p.contactEmail}`}>{p.contactEmail}</a>.
+  </p>
+
+  <h2>The software has its own licenses</h2>
+  <p>
+    These terms do not license the Zentri software. Everything in the repository outside the{' '}
+    <code>ee/</code> directory is under the Apache License 2.0. The <code>ee/</code> directory has a
+    source-available license that is still a draft. Nothing in these terms limits the rights the
+    Apache License 2.0 gives you.
+  </p>
+
+  <h2>Paid plans</h2>
+  <p>
+    Team, Business, and the setup package are in early access. This website does not sell them. A
+    paid plan, if you agree to one, will have its own written agreement, and that agreement will
+    take precedence over these terms for that plan.
+  </p>
+
+  <h2>Using the site</h2>
+  <p>You may read the site, link to it, and share what you find on it. Please do not:</p>
+  <ul>
+    <li>overload the site, or try to disrupt it or the systems that serve it;</li>
+    <li>
+      probe or test the site for weaknesses, except as the <a href="/security/">security policy</a>{' '}
+      allows;
+    </li>
+    <li>copy the site to pass it off as your own, or use it to mislead people about Zentri.</li>
+  </ul>
+
+  <h2>What the site says</h2>
+  <p>
+    Zentri is pre-alpha. The site describes what the project does today and what it plans to do.
+    Plans change, and a description on this site is not a promise that a feature exists or will
+    ship. The repository and its changelog are the record of what has been built.
+  </p>
+
+  <h2>Names and marks</h2>
+  <p>
+    The Zentri name and wordmark identify the project. Other product names on this site belong to
+    their owners and are used only to say what Zentri works with.
+  </p>
+
+  <h2>No warranty</h2>
+  <p>
+    The site is provided as is, without any warranty. To the extent the law allows, {p.legalEntity}
+    is not liable for any loss that comes from using the site.
+  </p>
+
+  <h2>Governing law</h2>
+  <p>These terms are governed by the laws of {p.country}.</p>
+
+  <h2>Changes</h2>
+  <p>
+    If these terms change, the new version will be posted on this page. The site's source, including
+    this page, is in the <a href={site.repoUrl}>{site.repoLabel}</a> repository, so every change is
+    on record.
+  </p>
+</Prose>

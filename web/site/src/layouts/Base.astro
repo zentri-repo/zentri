@@ -25,9 +25,10 @@ const analytics = analyticsFrom({
   PUBLIC_CF_BEACON_TOKEN: import.meta.env['PUBLIC_CF_BEACON_TOKEN'] as string | undefined,
 });
 
-// A blog post marks Blog as the current section.
-function current(href: string): 'page' | undefined {
-  return page.path.startsWith(href) ? 'page' : undefined;
+// The nav marks the current page, and a blog post marks Blog as its section.
+function current(href: string): 'page' | 'true' | undefined {
+  if (page.path === href) return 'page';
+  return page.path.startsWith(href) ? 'true' : undefined;
 }
 ---
 
