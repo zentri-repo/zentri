@@ -23,12 +23,13 @@ import (
 
 // Instructions reach every client at initialize. Codex keeps only the first
 // 512 characters, so they stay shorter and make sense alone (ADR-0007).
-const Instructions = "Zentri coordinates coding sessions that share a repo. " +
-	"Hooks claim each file for you before every edit. " +
-	"A denial means another session holds the file, so do not write it another way, such as from a shell command. " +
-	"Notices arrive at the end of tool results. Call zentri_check_inbox to read and ack them. " +
-	"Use zentri_claim_file only if your agent has no hooks, or to claim files up front. " +
-	"Ask a person with zentri_ask instead of guessing, and record design choices with zentri_propose_decision."
+const Instructions = "Zentri coordinates sessions that share a repo. " +
+	"Hooks claim each file before you edit it. " +
+	"A denial means another session holds the file, so do not write it another way, such as from a shell. " +
+	"Read and ack the notices at the end of tool results with zentri_check_inbox. " +
+	"Use zentri_claim_file without hooks, or to claim files up front. " +
+	"Ask a person with zentri_ask instead of guessing, and record design choices with zentri_propose_decision. " +
+	"If your agent has the zentri-prd and zentri-adr skills, follow them."
 
 // Deps are the services the tools call.
 type Deps struct {

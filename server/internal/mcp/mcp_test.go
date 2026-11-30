@@ -64,7 +64,8 @@ func TestInstructionsFitCodexAndSayTheRules(t *testing.T) {
 		t.Fatalf("instructions are %d bytes, want under 512", n)
 	}
 	for _, want := range []string{"Hooks claim", "another session holds the file", "do not write it another way",
-		"end of tool results", "zentri_check_inbox", "zentri_claim_file", "zentri_ask", "zentri_propose_decision"} {
+		"end of tool results", "zentri_check_inbox", "zentri_claim_file", "zentri_ask", "zentri_propose_decision",
+		"If your agent has the zentri-prd and zentri-adr skills"} {
 		if !strings.Contains(Instructions, want) {
 			t.Errorf("instructions do not say %q", want)
 		}
