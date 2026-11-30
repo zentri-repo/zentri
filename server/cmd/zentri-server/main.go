@@ -35,6 +35,7 @@ import (
 	"zentri.dev/zentri/server/internal/questions"
 	"zentri.dev/zentri/server/internal/router"
 	"zentri.dev/zentri/server/internal/sessions"
+	"zentri.dev/zentri/server/internal/slack"
 	"zentri.dev/zentri/server/internal/stats"
 	"zentri.dev/zentri/server/internal/store"
 	"zentri.dev/zentri/server/internal/telemetry"
@@ -47,6 +48,10 @@ const (
 	envMigrateURL  = "ZENTRI_MIGRATE_DATABASE_URL"
 	envAdminToken  = "ZENTRI_BOOTSTRAP_ADMIN_TOKEN_FILE" //nolint:gosec // A variable name, not a credential.
 )
+
+// envSlackRetryBase sets the first retry delay of a Slack delivery
+// (ADR-0010 section 6).
+const envSlackRetryBase = "ZENTRI_SLACK_RETRY_BASE"
 
 // exitError ends the process with code after printing nothing more.
 type exitError struct{ code int }
@@ -121,6 +126,7 @@ Environment:
   ZENTRI_MIGRATE_DATABASE_URL        Postgres URL of the schema owner, for migrations (default ZENTRI_DATABASE_URL)
   ZENTRI_ADDR                        Listen address (default :8080)
   ZENTRI_BOOTSTRAP_ADMIN_TOKEN_FILE  File holding the first admin token. Without it, the token is generated and printed once.
+  ZENTRI_SLACK_RETRY_BASE            First retry delay of a Slack delivery, doubling up to 15m (default 10s)
   OTEL_EXPORTER_OTLP_ENDPOINT        Turns on OpenTelemetry trace export
 ` + modelEnvHelpText,
 		Args: cobra.NoArgs,
@@ -154,6 +160,10 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 		return errors.New("--sweep-interval and --reembed-interval must be positive")
 	}
 	models, err := modelsFromEnv(os.Getenv, true)
+	if err != nil {
+		return err
+	}
+	retryBase, err := slackRetryBase(os.Getenv)
 	if err != nil {
 		return err
 	}
@@ -195,8 +205,10 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 	routerSvc := router.NewService(pool, clk, models.Tiebreaker)
 	models.Router = routerSvc
 	intentSvc := intents.NewService(pool, clk, models.Config, metrics, log)
-	// Slice A registers no external channel: the in-app notices are the
-	// record (ADR-0009, section 7). A Slack channel plugs in here.
+	// The in-app notices are the record (ADR-0009, section 7). Each one for a
+	// Slack-linked user also writes a Slack outbox row in its own
+	// transaction, and the bot leases those (ADR-0010), so no external
+	// channel registers here.
 	notifier := notify.New(log)
 	questionSvc := questions.NewService(pool, clk, questions.Config{Intents: intentSvc, Phraser: models.Phraser,
 		Notifier: notifier}, log)
@@ -231,6 +243,8 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 			Tracing:       tracing,
 			Log:           log,
 			Clock:         clk,
+			// Identity links and the delivery outbox (ADR-0010).
+			Slack: slack.NewService(pool, clk, metrics, retryBase),
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -343,6 +357,20 @@ func databaseURL() (string, error) {
 }
 
 func migrateURL(fallback string) string { return envOr(envMigrateURL, fallback) }
+
+// slackRetryBase reads ZENTRI_SLACK_RETRY_BASE. Unset means the default,
+// and anything but a positive duration is an error.
+func slackRetryBase(getenv func(string) string) (time.Duration, error) {
+	v := getenv(envSlackRetryBase)
+	if v == "" {
+		return slack.DefaultRetryBase, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("%s must be a positive duration such as 10s, not %q", envSlackRetryBase, v)
+	}
+	return d, nil
+}
 
 func envOr(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
