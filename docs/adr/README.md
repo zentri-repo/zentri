@@ -14,3 +14,4 @@ To propose a decision, copy `template.md` to the next free number, set the statu
 | [0006](0006-intent-pipeline.md) | Intent pipeline: extraction, embedding, matching, and registration | Accepted |
 | [0007](0007-mcp-and-agent-adapters.md) | MCP server and agent adapters | Accepted (doc-text cosine not built) |
 | [0008](0008-sandbox-launcher-and-merge-check.md) | Sandbox launcher, merge check, and M4 enforcement | Accepted (Go SDK prototype not built; no vendor agent run in a sandbox) |
+| [0009](0009-questions-decisions-approvals.md) | Questions, decisions, approvals, and PRDs | Accepted |

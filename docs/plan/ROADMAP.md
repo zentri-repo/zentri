@@ -139,6 +139,9 @@ Owner decisions, 2026-11-29:
 - Judge timeout stays 5 s (25 s documented as the slower, more thorough setting). Symbol trigram threshold stays 0.63.
 - PRD and ADR template skills for agents ship in M5 with their tools (ADR-0007).
 
+Slice order ([ADR-0009](../adr/0009-questions-decisions-approvals.md)):
+1. Slice A: questions, decisions, approvals, PRDs, the notification interface, the four MCP tools with REST parity, `zt questions` and `zt decisions`, the template skills, `zt done` with `--push` and `--pr`, and `zt stats`.
+2. Slice B: the Slack bot as a notification channel with Slack approvals (T10), then the optional model router.
 
 - [ ] Questions, PRDs, ADRs, approvals, rephrasing by skill level, answer reuse, timeouts
 - [ ] Slack bot
