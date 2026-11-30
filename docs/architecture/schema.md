@@ -364,6 +364,11 @@ erDiagram
         bytea prev_hash
         bytea hash
     }
+    license {
+        boolean id PK "always true, so one row"
+        bytea file "the signed license file"
+        timestamptz installed_at
+    }
 ```
 
 `audit_log` has no foreign keys on purpose. Its rows outlive what they describe, and a reference would block the history from staying intact.
@@ -428,6 +433,10 @@ No column defaults to `now()`. Every timestamp comes from the coordinator's inje
 | `zentri_coordinator` | yes | `zentri-server serve --no-migrate` in Compose | Member of `zentri_app`. Created by `deploy/postgres/init/002-coordinator-role.sh`. |
 
 The coordinator deletes only Slack links, and an unlink is in the audit chain. Claims, sessions, and tokens end by setting `released_at`, `ended_at`, or `revoked_at`. A database superuser can still bypass the grants, which is why `zentri-server audit verify` exists.
+
+## License
+
+[`00013_license.sql`](../../server/migrations/00013_license.sql) adds `license`, which holds the installed license file of [ADR-0013](../adr/0013-accounts-and-license-keys.md). Its key `id` is always true (`license_singleton`), so it has at most one row, and its `file` is 1 to 16384 bytes (`license_file_size`). Installing a license replaces the row in the transaction that appends its `license.installed` audit entry. The coordinator verifies the stored file again each time it loads it, so a row edited by hand unlocks nothing. Migration 00013 gives `zentri_app` `SELECT, INSERT` on `license` and `UPDATE` only for `file` and `installed_at`, and no `DELETE`.
 
 ## Locks
 
