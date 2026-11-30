@@ -179,6 +179,7 @@ Slices (parallel, each on its own branch, merged by the lead):
 - A. Marketing site (`web/site`) and docs site (`web/docs`) with generated CLI, HTTP, MCP and config references, link check, Lighthouse CI. ADR-0012.
 - B. Accounts Worker (`web/accounts`, Workers + D1): sign-up, magic link, optional GitHub OAuth, Turnstile, rate limits, dashboard, admin view, GDPR export/delete, merchant-of-record stub; Ed25519 license keys verified offline by the coordinator; `zt admin license install`. ADR-0013.
 - C. Install scripts (sh, PowerShell), GoReleaser dry run (checksums, SBOM, signatures, Homebrew formula, multi-arch GHCR images), deploy-as-code (wrangler, Pages), `docs/plan/DEPLOY.md`; the M5 follow-ups above. ADR-0014.
+  Built on `m6c-distribution`: installers with fail-closed signature and checksum checks, a GoReleaser snapshot that `make release-dry-run` checks end to end (a Homebrew cask, since GoReleaser deprecated formulas), gated `release.yml` and `deploy-web.yml`, and [DEPLOY.md](DEPLOY.md). The M5 follow-ups merged from `m6c-slack-followups`: `6542af8` (HTTP default), `db3cfbb` (30-day prune), `06a3c8c` (intent notices), `aeadbd9` (per-user limit), and `6e998f8` (e2e). Nothing is published or deployed, and CI has not run them.
 Nothing is deployed, published, or pointed at DNS without the owner's approval.
 
 - [ ] Marketing site, docs site with generated references, accounts Worker, install scripts, release dry run, `DEPLOY.md`
