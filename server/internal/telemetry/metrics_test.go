@@ -18,6 +18,7 @@ func TestMetricsHandlerExposesCoordinatorMetrics(t *testing.T) {
 	m.Claims("granted", 2)
 	m.SessionAbandoned()
 	m.RateLimited("session")
+	m.SlackDeliveriesPruned(3)
 
 	rec := httptest.NewRecorder()
 	m.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
@@ -27,6 +28,7 @@ func TestMetricsHandlerExposesCoordinatorMetrics(t *testing.T) {
 		`zentri_claims_total{outcome="granted"} 2`,
 		`zentri_sessions_abandoned_total 1`,
 		`zentri_rate_limited_total{limiter="session"} 1`,
+		`zentri_slack_deliveries_pruned_total 3`,
 		`go_goroutines`,
 	} {
 		if !strings.Contains(string(body), want) {
@@ -41,6 +43,7 @@ func TestNilMetricsIsSafe(t *testing.T) {
 	m.Claims("granted", 1)
 	m.SessionAbandoned()
 	m.RateLimited("x")
+	m.SlackDeliveriesPruned(1)
 }
 
 func TestTracingOffWithoutEndpoint(t *testing.T) {

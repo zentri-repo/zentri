@@ -6,20 +6,26 @@ package api_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"zentri.dev/zentri/server/internal/auth"
 	"zentri.dev/zentri/server/internal/decisions"
 	"zentri.dev/zentri/server/internal/domain"
 	"zentri.dev/zentri/server/internal/intents"
 	"zentri.dev/zentri/server/internal/questions"
+	"zentri.dev/zentri/server/internal/ratelimit"
 	"zentri.dev/zentri/server/internal/slack"
 	"zentri.dev/zentri/server/internal/testdb"
 )
@@ -536,6 +542,7 @@ func TestDelegatedPrincipalTakesOnlyTheAllowlist(t *testing.T) {
 		{"POST", "/v1/integrations/slack/deliveries/lease", map[string]any{"max": 1, "lease_seconds": 30}},
 		{"POST", "/mcp", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize"}},
 	} {
+		w.Clock.Advance(time.Second) // stay inside the Slack user's rate limit
 		res := asSlack(t, w, bot.Token, who, r.method, r.path, r.body)
 		if res.Status != http.StatusForbidden || res.ErrorCode() != "forbidden" {
 			t.Errorf("%s %s delegated: %d %s, want 403 forbidden", r.method, r.path, res.Status, res.Body)
@@ -831,5 +838,244 @@ func TestUnlinkDropsPendingDeliveries(t *testing.T) {
 	}
 	if actorKind != "user" || actor != o.ben.P.UserID.String() || dropped != "1" {
 		t.Fatalf("unlink audit = %s %s dropped %s", actorKind, actor, dropped)
+	}
+}
+
+// The prune deletes deliveries created more than 30 days ago by the
+// database clock, whatever their status, and keeps younger ones. It counts
+// what it deleted.
+func TestPruneDeletesDeliveriesOlderThan30Days(t *testing.T) {
+	o := newOutboxWorld(t)
+	w := o.w
+	ctx := testdb.Ctx(t)
+	pending, dead, young := o.ask(t, "Should the cache key include the locale?"),
+		o.ask(t, "Should the retry budget be per tenant?"), o.ask(t, "Which region should the bucket live in?")
+	for _, row := range []struct {
+		question uuid.UUID
+		days     int
+		status   string
+	}{{pending, 31, "pending"}, {dead, 45, "dead"}, {young, 29, "pending"}} {
+		if _, err := w.Owner.Exec(ctx, `UPDATE slack_deliveries SET created_at = now() - make_interval(days => $2), status = $3
+			WHERE payload->>'question_id' = $1`, row.question.String(), row.days, row.status); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	n, err := w.Slack.Prune(ctx)
+	if err != nil || n != 2 {
+		t.Fatalf("prune = %d %v, want 2", n, err)
+	}
+	var left []string
+	rows, err := w.Owner.Query(ctx, `SELECT payload->>'question_id' FROM slack_deliveries`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		left = append(left, id)
+	}
+	if rows.Err() != nil || len(left) != 1 || left[0] != young.String() {
+		t.Fatalf("left after the prune = %v %v, want only the 29-day-old row", left, rows.Err())
+	}
+	if n, err := w.Slack.Prune(ctx); err != nil || n != 0 {
+		t.Fatalf("second prune = %d %v, want 0", n, err)
+	}
+	rec := httptest.NewRecorder()
+	w.Metrics.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if !strings.Contains(rec.Body.String(), "zentri_slack_deliveries_pruned_total 2\n") {
+		t.Fatalf("metrics lack the pruned count: %s", grepLines(rec.Body.String(), "pruned"))
+	}
+}
+
+// The app role still cannot delete from the outbox, and is not a member of
+// the role that can. It, and not PUBLIC, may run the prune, which runs as
+// zentri_retention with a pinned search_path. zentri_retention can do
+// nothing else. A second database in the cluster migrates past the role the
+// first one made.
+func TestPruneRoleIsScoped(t *testing.T) {
+	o := newOutboxWorld(t)
+	w := o.w
+	ctx := testdb.Ctx(t)
+	o.ask(t, "Should the cache key include the locale?")
+
+	_, err := w.App.Exec(ctx, `DELETE FROM slack_deliveries`)
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "42501" {
+		t.Fatalf("DELETE as zentri_app: %v, want permission denied", err)
+	}
+	if n := count(t, w, `SELECT count(*) FROM slack_deliveries`); n != 1 {
+		t.Fatalf("%d deliveries after a refused DELETE, want 1", n)
+	}
+
+	var appDeletes, appIsRetention, publicRuns, appRuns, definer, retentionLogs, retentionExtra bool
+	var owner string
+	var config []string
+	if err := w.Owner.QueryRow(ctx, `SELECT
+		has_table_privilege('zentri_app', 'slack_deliveries', 'DELETE'),
+		pg_has_role('zentri_app', 'zentri_retention', 'MEMBER'),
+		has_function_privilege('public', 'prune_slack_deliveries()', 'EXECUTE'),
+		has_function_privilege('zentri_app', 'prune_slack_deliveries()', 'EXECUTE'),
+		p.prosecdef, pg_get_userbyid(p.proowner), p.proconfig,
+		(SELECT rolcanlogin FROM pg_roles WHERE rolname = 'zentri_retention'),
+		has_table_privilege('zentri_retention', 'slack_deliveries', 'INSERT, UPDATE, TRUNCATE')
+			OR has_column_privilege('zentri_retention', 'slack_deliveries', 'text', 'SELECT')
+			OR has_table_privilege('zentri_retention', 'notices', 'SELECT, DELETE')
+		FROM pg_proc p WHERE p.proname = 'prune_slack_deliveries'`).Scan(
+		&appDeletes, &appIsRetention, &publicRuns, &appRuns, &definer, &owner, &config, &retentionLogs, &retentionExtra); err != nil {
+		t.Fatal(err)
+	}
+	if appDeletes || appIsRetention || publicRuns || !appRuns {
+		t.Errorf("zentri_app deletes %v, is zentri_retention %v; PUBLIC runs the prune %v, zentri_app %v",
+			appDeletes, appIsRetention, publicRuns, appRuns)
+	}
+	if !definer || owner != "zentri_retention" || len(config) != 1 || config[0] != "search_path=pg_catalog, pg_temp" {
+		t.Errorf("prune function: security definer %v, owner %s, config %v", definer, owner, config)
+	}
+	if retentionLogs || retentionExtra {
+		t.Errorf("zentri_retention can log in %v, or holds more than the prune needs %v", retentionLogs, retentionExtra)
+	}
+
+	second := testdb.New(t)
+	var roles int
+	if err := second.Owner.QueryRow(ctx, `SELECT count(*) FROM pg_roles WHERE rolname = 'zentri_retention'`).Scan(&roles); err != nil || roles != 1 {
+		t.Fatalf("zentri_retention roles after a second migration = %d %v", roles, err)
+	}
+}
+
+// Every user notice reaches a linked recipient's outbox in the transaction
+// that writes it, not only the notices a batch carries. A watcher tells the
+// matched intent's owner, an escalation tells each lead, and the end of an
+// intent tells the owner of the intent queued behind it. A recipient with no
+// link gets the notice and no delivery, and a rolled-back escalation leaves
+// neither.
+func TestIntentNoticesReachTheOutbox(t *testing.T) {
+	w := testdb.NewWorld(t)
+	ctx := testdb.Ctx(t)
+	proj := w.Project(t, "core")
+	bot := slackBot(t, w)
+	alice := w.User(t, "alice", domain.RoleEngineer)
+	bob := w.User(t, "bob", domain.RoleEngineer)
+	carol := w.User(t, "carol", domain.RoleEngineer)
+	lee := w.User(t, "lee", domain.RoleLead)
+	lou := w.User(t, "lou", domain.RoleLead)
+	linkSlack(t, w, bot, alice, "T0ACME:U0ALICE")
+	linkSlack(t, w, bot, lee, "T0ACME:U0LEE")
+
+	register := func(c testdb.Caller, prompt string, in intents.RegisterInput) (intents.RegisterResult, error) {
+		t.Helper()
+		w.Clock.Advance(6 * time.Second)
+		in.Input = intents.Input{Prompt: prompt}
+		return w.Intents.Register(ctx, c.P, proj, in)
+	}
+	const prompt = "LED-40 add pagination to the audit log API in server/internal/api/audit.go"
+	first, err := register(alice, prompt, intents.RegisterInput{})
+	if err != nil || first.Session == nil {
+		t.Fatalf("first = %+v %v", first, err)
+	}
+	watch, err := register(bob, prompt, intents.RegisterInput{AcceptDefault: true})
+	if err != nil || *watch.Intent.Resolution != domain.ResolutionJoinAsWatcher || *watch.Intent.MatchedIntentID != first.Intent.ID {
+		t.Fatalf("watcher = %+v %v", watch, err)
+	}
+	esc, err := register(carol, prompt, intents.RegisterInput{Resolution: domain.ResolutionEscalate})
+	if err != nil || esc.Intent.Status != domain.IntentEscalated {
+		t.Fatalf("escalation = %+v %v", esc, err)
+	}
+	queued, err := register(alice, prompt, intents.RegisterInput{Resolution: domain.ResolutionQueue})
+	if err != nil || queued.Intent.Status != domain.IntentQueued || *queued.Intent.MatchedIntentID != first.Intent.ID {
+		t.Fatalf("queued = %+v %v", queued, err)
+	}
+	for _, to := range []domain.SessionStatus{domain.SessionRunning, domain.SessionDone} {
+		if _, err := w.Sessions.Transition(ctx, alice.P.Actor(), first.Session.ID, to); err != nil {
+			t.Fatalf("session to %s: %v", to, err)
+		}
+	}
+
+	type sent struct{ user, kind, intent string }
+	var got []sent
+	for _, d := range lease(t, w, bot, 50) {
+		var p struct {
+			IntentID string `json:"intent_id"`
+		}
+		if err := json.Unmarshal(d.Payload, &p); err != nil {
+			t.Fatal(err)
+		}
+		if d.TeamID != "T0ACME" || d.Text == "" {
+			t.Errorf("delivery %s: team %q, text %q", d.Kind, d.TeamID, d.Text)
+		}
+		got = append(got, sent{d.SlackUserID, d.Kind, p.IntentID})
+	}
+	want := []sent{
+		{"U0ALICE", string(domain.NoticeIntentWatcher), watch.Intent.ID.String()},
+		{"U0LEE", string(domain.NoticeIntentEscalated), esc.Intent.ID.String()},
+		{"U0ALICE", string(domain.NoticeIntentUnblocked), queued.Intent.ID.String()},
+	}
+	slices.SortFunc(got, func(a, b sent) int { return strings.Compare(a.kind, b.kind) })
+	slices.SortFunc(want, func(a, b sent) int { return strings.Compare(a.kind, b.kind) })
+	if !slices.Equal(got, want) {
+		t.Fatalf("deliveries = %v, want %v", got, want)
+	}
+	if n := count(t, w, `SELECT count(*) FROM notices WHERE user_id = $1 AND kind = 'intent_escalated'`, lou.P.UserID); n != 1 {
+		t.Fatalf("lou has %d escalation notices, want 1 with no delivery", n)
+	}
+
+	for _, sql := range []string{
+		`CREATE FUNCTION fail_at_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+		 BEGIN RAISE EXCEPTION 'this test fails the commit'; END $$`,
+		`CREATE CONSTRAINT TRIGGER fail_at_commit AFTER INSERT ON intents
+		 DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fail_at_commit()`,
+	} {
+		if _, err := w.Owner.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	notices, deliveries := count(t, w, `SELECT count(*) FROM notices`), count(t, w, `SELECT count(*) FROM slack_deliveries`)
+	if _, err := register(carol, prompt, intents.RegisterInput{Resolution: domain.ResolutionEscalate}); err == nil {
+		t.Fatal("the escalation committed past the failing trigger")
+	}
+	if n, d := count(t, w, `SELECT count(*) FROM notices`), count(t, w, `SELECT count(*) FROM slack_deliveries`); n != notices || d != deliveries {
+		t.Fatalf("a rolled-back escalation left notices %d -> %d, deliveries %d -> %d", notices, n, deliveries, d)
+	}
+}
+
+// Each Slack user the bot acts for has a bucket of its own, inside the bot
+// token's: past its burst a delegated call gets 429 with Retry-After, and
+// another Slack user is not slowed. Link-code guesses made as one Slack user
+// spend the same bucket. Each refusal is counted as slack_user.
+func TestSlackUserRateLimit(t *testing.T) {
+	w := testdb.NewWorld(t)
+	bot := slackBot(t, w)
+	ana := w.User(t, "ana", domain.RoleEngineer)
+	bo := w.User(t, "bo", domain.RoleEngineer)
+	linkSlack(t, w, bot, ana, "T0ACME:U0ANA")
+	linkSlack(t, w, bot, bo, "T0ACME:U0BO")
+
+	for i := 0; i < ratelimit.SlackUser.Burst-1; i++ {
+		wantStatus(t, asSlack(t, w, bot.Token, "T0ACME:U0ANA", "GET", "/v1/me", nil), http.StatusOK, "")
+	}
+	res := asSlack(t, w, bot.Token, "T0ACME:U0ANA", "GET", "/v1/me", nil)
+	wantStatus(t, res, http.StatusTooManyRequests, "rate_limited")
+	if secs, err := strconv.Atoi(res.Header.Get("Retry-After")); err != nil || secs < 1 {
+		t.Fatalf("Retry-After = %q", res.Header.Get("Retry-After"))
+	}
+	wantStatus(t, asSlack(t, w, bot.Token, "T0ACME:U0BO", "GET", "/v1/me", nil), http.StatusOK, "")
+	wantStatus(t, asSlack(t, w, bot.Token, "T0OTHER:U0ANA", "GET", "/v1/me", nil), http.StatusForbidden, "slack_user_not_linked")
+
+	guess := map[string]any{"code": "ZL-0000-0000-0000"}
+	for i := 0; i < ratelimit.SlackUser.Burst; i++ {
+		wantStatus(t, asSlack(t, w, bot.Token, "T0ACME:U0EVE", "POST", "/v1/integrations/slack/links", guess),
+			http.StatusUnauthorized, "invalid_link_code")
+	}
+	wantStatus(t, asSlack(t, w, bot.Token, "T0ACME:U0EVE", "POST", "/v1/integrations/slack/links", guess),
+		http.StatusTooManyRequests, "rate_limited")
+
+	w.Clock.Advance(time.Second)
+	wantStatus(t, asSlack(t, w, bot.Token, "T0ACME:U0ANA", "GET", "/v1/me", nil), http.StatusOK, "")
+	rec := httptest.NewRecorder()
+	w.Metrics.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if !strings.Contains(rec.Body.String(), `zentri_rate_limited_total{limiter="slack_user"} 2`+"\n") {
+		t.Fatalf("metrics lack the slack_user refusals: %s", grepLines(rec.Body.String(), "rate_limited"))
 	}
 }

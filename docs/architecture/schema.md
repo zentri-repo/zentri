@@ -348,7 +348,7 @@ erDiagram
         timestamptz leased_until "nullable"
         uuid lease_id "nullable"
         text last_error_type "nullable"
-        timestamptz created_at
+        timestamptz created_at "pruned 30 days on"
         timestamptz delivered_at "nullable"
     }
     audit_log {
@@ -415,7 +415,7 @@ erDiagram
 
 `session_routes` is insert-only too, one row for each session that started with the router on, written in the transaction that created the session. `project_routers` holds one row a project, which each `PUT` replaces.
 
-A Slack link is never updated. Replacing one deletes the old row and inserts the new one, in one transaction with its audit entry. A link code changes only in `used_at`, from null, and the `UPDATE` that spends it also checks its expiry. A delivery changes only in the columns a lease, an ack, or the end of its link writes, and only while it is `pending`.
+A Slack link is never updated. Replacing one deletes the old row and inserts the new one, in one transaction with its audit entry. A link code changes only in `used_at`, from null, and the `UPDATE` that spends it also checks its expiry. A delivery changes only in the columns a lease, an ack, or the end of its link writes, and only while it is `pending`. A delivery is deleted only by `prune_slack_deliveries()`, which takes no argument and deletes every delivery, whatever its status, whose `created_at` is more than 30 days before the database's `now()`. The coordinator calls it on each sweep.
 
 No column defaults to `now()`. Every timestamp comes from the coordinator's injected clock, so tests can move time.
 
@@ -424,10 +424,11 @@ No column defaults to `now()`. Every timestamp comes from the coordinator's inje
 | Role | Login | Used by | Privileges |
 | --- | --- | --- | --- |
 | Database owner (`POSTGRES_USER` in Compose) | yes | `zentri-server migrate up` | Owns every table. Runs migrations. |
-| `zentri_app` | no | A group role, created by the migration | `SELECT, INSERT` on `orgs`, `projects`, `users`, `user_profiles`, `audit_log`, `plans`, `session_snapshots`, `session_symbols`, `questions`, `answers`, `decisions`, `decision_reviews`, `prd_revisions`, `session_routes`. `UPDATE` on `projects` only for `edits_fail_open`, on `users` only for `skill_level`, on `questions` only for `status`, `reminded_at`, `escalated_at`, `closed_at`, and on `decisions` only for `status`, `reminded_at`, `decided_at`. `SELECT, INSERT, UPDATE` on `invites`, `sessions`, `tokens`, `file_claims`, `notices`, `intents`, `intent_thresholds`, `project_routers`. `SELECT, INSERT, DELETE` on `slack_links`. `SELECT, INSERT` on `slack_link_codes` and `slack_deliveries`, with `UPDATE` on `slack_link_codes` only for `used_at`, and on `slack_deliveries` only for `status`, `attempts`, `next_attempt_at`, `leased_until`, `lease_id`, `last_error_type`, `delivered_at`. No `DELETE` but on `slack_links`, and no `TRUNCATE` or DDL anywhere. |
+| `zentri_app` | no | A group role, created by the migration | `SELECT, INSERT` on `orgs`, `projects`, `users`, `user_profiles`, `audit_log`, `plans`, `session_snapshots`, `session_symbols`, `questions`, `answers`, `decisions`, `decision_reviews`, `prd_revisions`, `session_routes`. `UPDATE` on `projects` only for `edits_fail_open`, on `users` only for `skill_level`, on `questions` only for `status`, `reminded_at`, `escalated_at`, `closed_at`, and on `decisions` only for `status`, `reminded_at`, `decided_at`. `SELECT, INSERT, UPDATE` on `invites`, `sessions`, `tokens`, `file_claims`, `notices`, `intents`, `intent_thresholds`, `project_routers`. `SELECT, INSERT, DELETE` on `slack_links`. `SELECT, INSERT` on `slack_link_codes` and `slack_deliveries`, with `UPDATE` on `slack_link_codes` only for `used_at`, and on `slack_deliveries` only for `status`, `attempts`, `next_attempt_at`, `leased_until`, `lease_id`, `last_error_type`, `delivered_at`. `EXECUTE` on `prune_slack_deliveries()`, which no other role but its owner may run. No `DELETE` but on `slack_links`, and no `TRUNCATE` or DDL anywhere. |
+| `zentri_retention` | no | Owner of `prune_slack_deliveries()`, a `SECURITY DEFINER` function with `search_path` pinned to `pg_catalog, pg_temp`. Created by migration 00012 | `USAGE` on schema `public`, `SELECT (created_at)` and `DELETE` on `slack_deliveries`, nothing else. `zentri_app` is not a member, so the coordinator deletes deliveries only through the function. |
 | `zentri_coordinator` | yes | `zentri-server serve --no-migrate` in Compose | Member of `zentri_app`. Created by `deploy/postgres/init/002-coordinator-role.sh`. |
 
-The coordinator deletes only Slack links, and an unlink is in the audit chain. Claims, sessions, and tokens end by setting `released_at`, `ended_at`, or `revoked_at`. A database superuser can still bypass the grants, which is why `zentri-server audit verify` exists.
+The coordinator deletes Slack links, and an unlink is in the audit chain. It deletes Slack deliveries only through the 30-day prune, and the prune is not audited, since a delivery is a copy of a notice the coordinator keeps. Claims, sessions, and tokens end by setting `released_at`, `ended_at`, or `revoked_at`. A database superuser can still bypass the grants, which is why `zentri-server audit verify` exists.
 
 ## Locks
 
@@ -438,7 +439,7 @@ Writers take locks in one order, so no two transactions wait on each other in a 
 3. Claim rows, in byte order of path.
 4. The audit advisory lock (`pg_advisory_xact_lock`), always last, so it is held only for the final statements of a transaction.
 
-The Slack writers take no advisory lock and hold no session or claim row. Redeeming a code locks the code row through the `UPDATE` that spends it, then deletes and inserts the user's link. A link holds no row lock, since the app role cannot update it, so two redemptions for one Slack user meet at its unique key. Ending a link updates the user's pending deliveries. A lease takes due deliveries `FOR UPDATE SKIP LOCKED`, and an ack takes its one delivery `FOR UPDATE`. A notice batch only inserts deliveries.
+The Slack writers take no advisory lock and hold no session or claim row. Redeeming a code locks the code row through the `UPDATE` that spends it, then deletes and inserts the user's link. A link holds no row lock, since the app role cannot update it, so two redemptions for one Slack user meet at its unique key. Ending a link updates the user's pending deliveries. A lease takes due deliveries `FOR UPDATE SKIP LOCKED`, and an ack takes its one delivery `FOR UPDATE`. Writing a user notice, in a notice batch or alone, only inserts its delivery. The prune deletes deliveries more than 30 days old in one statement, so it waits only on a lease or an ack of such a delivery.
 
 ## Value metrics
 

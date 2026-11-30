@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
+// The Cloudflare Pages project behind get.zentri.dev, which serves the two
+// installers. scripts/build-get-site.sh assembles ./dist from deploy/install
+// and the _headers and _redirects here; .github/workflows/deploy-web.yml runs
+// `wrangler pages deploy` here. Nothing deploys until the owner follows
+// docs/plan/DEPLOY.md.
+{
+  "name": "zentri-get",
+  "pages_build_output_dir": "./dist",
+  "compatibility_date": "2026-11-27",
+}

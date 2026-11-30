@@ -1,0 +1,126 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Deploys the web properties to Cloudflare. docs/plan/DEPLOY.md is the owner's
+# runbook. Nothing runs on push. A run needs all of:
+#   - a manual start (Actions > deploy-web > Run workflow) on main;
+#   - the repository variable ZENTRI_DEPLOY_ENABLED set to "true";
+#   - a reviewer's approval of the deploy job's environment, which holds the
+#     only Cloudflare credentials: `cloudflare-pages` for site, docs and get,
+#     `cloudflare-accounts` for the accounts Worker.
+#
+# Pages targets build in a job with no secrets and hand the output to the
+# deploy job. Each Pages project's name lives in deploy/cloudflare/<target>/
+# wrangler.jsonc; the Worker's in web/accounts/wrangler.jsonc.
+#
+# Third-party actions are pinned by commit, with the tag in a comment.
+name: deploy-web
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: What to deploy
+        type: choice
+        options: [site, docs, get, accounts]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-web-${{ inputs.target }}
+  cancel-in-progress: false
+
+jobs:
+  build-pages:
+    if: >-
+      github.ref == 'refs/heads/main' && vars.ZENTRI_DEPLOY_ENABLED == 'true' &&
+      inputs.target != 'accounts'
+    runs-on: ubuntu-latest
+    env:
+      TARGET: ${{ inputs.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: inputs.target != 'get'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Build web/${{ inputs.target }} into deploy/cloudflare/${{ inputs.target }}/dist
+        if: inputs.target != 'get'
+        run: |
+          corepack enable
+          cd "web/$TARGET"
+          pnpm install --frozen-lockfile
+          pnpm run build
+          mv dist "../../deploy/cloudflare/$TARGET/dist"
+      # Refuses while the installers trust the placeholder release key.
+      - name: Assemble the get.zentri.dev site
+        if: inputs.target == 'get'
+        run: scripts/build-get-site.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pages-${{ inputs.target }}
+          path: deploy/cloudflare/${{ inputs.target }}/dist/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy-pages:
+    needs: build-pages
+    runs-on: ubuntu-latest
+    environment: cloudflare-pages
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: deploy/cloudflare
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: pages-${{ inputs.target }}
+          path: deploy/cloudflare/${{ inputs.target }}/dist
+      - uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4.169.1"
+          workingDirectory: deploy/cloudflare/${{ inputs.target }}
+          command: pages deploy --branch=main --commit-hash=${{ github.sha }} --commit-dirty=false
+
+  deploy-accounts:
+    if: >-
+      github.ref == 'refs/heads/main' && vars.ZENTRI_DEPLOY_ENABLED == 'true' &&
+      inputs.target == 'accounts'
+    runs-on: ubuntu-latest
+    environment: cloudflare-accounts
+    defaults:
+      run:
+        working-directory: web/accounts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Refuse the placeholder D1 database ID
+        run: |
+          if grep -q '00000000-0000-0000-0000-000000000000' wrangler.jsonc; then
+            echo "::error::web/accounts/wrangler.jsonc still has the placeholder database_id; see docs/plan/DEPLOY.md"
+            exit 1
+          fi
+      # The lockfile pins every package by hash. pnpm runs no dependency
+      # install scripts unless package.json allows them.
+      - run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+      - uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4.169.1"
+          packageManager: pnpm
+          workingDirectory: web/accounts
+          command: |
+            d1 migrations apply DB --remote
+            deploy

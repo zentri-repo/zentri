@@ -22,3 +22,21 @@ func TestVersionFlagAndSubcommand(t *testing.T) {
 		}
 	}
 }
+
+func TestCommandName(t *testing.T) {
+	for arg0, want := range map[string]string{
+		"zt":                 "zt",
+		"/usr/local/bin/zt":  "zt",
+		"zt.exe":             "zt",
+		"ZT.EXE":             "zt",
+		"zentri":             "zentri",
+		"zentri.exe":         "zentri",
+		"/opt/zentri/zentri": "zentri",
+		"zt-dev":             "zentri",
+		"":                   "zentri",
+	} {
+		if got := commandName(arg0); got != want {
+			t.Errorf("commandName(%q) = %q, want %q", arg0, got, want)
+		}
+	}
+}

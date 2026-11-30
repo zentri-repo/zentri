@@ -18,3 +18,4 @@ To propose a decision, copy `template.md` to the next free number, set the statu
 | [0010](0010-slack-bot.md) | The Slack bot: identity links, acting as a linked user, and a delivery outbox | Accepted (built against a fake Slack) |
 | [0011](0011-model-router.md) | The model router: cheap or frontier, decided by rules, applied by the kit | Accepted (off by default) |
 | [0012](0012-website-and-docs.md) | Website and docs: two static Astro sites, generated references, and quality gates in CI | Accepted (not deployed) |
+| [0014](0014-distribution-and-deploy.md) | Distribution and deploy: signed installers, a checked release dry run, and gated Cloudflare deploys | Accepted (nothing published or deployed) |

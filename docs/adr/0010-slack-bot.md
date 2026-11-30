@@ -81,6 +81,8 @@ The forces are these.
 
 The bot runs in Socket Mode by default, so the owner needs no public URL. HTTP mode needs a public HTTPS URL that reaches the bot, and it is the mode the end-to-end test drives, because the fake Slack sends signed requests. `integrations/slack-bot/manifest.yaml` is the app manifest for Socket Mode, and its comments name the three lines HTTP mode changes. Bot scopes are `commands` and `chat:write`. `views.open` needs no scope. Nothing reads Slack profiles, so the bot does not ask for `users:read`.
 
+*Note, 2026-11-30.* HTTP mode is now the default, and Socket Mode is opt-in with `SLACK_MODE=socket`, because Socket Mode has not run against real Slack. `manifest.yaml` is now the HTTP manifest, and its comments name the three lines Socket Mode changes. The M6 slice C follow-ups under As built record it.
+
 ### 10. Routes
 
 | Action | Rule | Route |
@@ -153,10 +155,12 @@ This entry covers the coordinator side, built on 2026-11-29 on the branch `m5b/s
 
 ### Known limits
 
-- `intent_watcher`, `intent_escalated`, and `intent_unblocked` notices are written outside `notify.Batch`, so they reach no Slack user. Section 6.1 says every user notice gets a row. The question and decision notices, which slice B is for, do.
-- No retention job prunes `slack_deliveries`, and the app role cannot delete from it.
+Updated 2026-11-30. The M6 slice C follow-ups below closed three of the limits first listed here. Intent notices now reach Slack, the outbox is pruned after 30 days, and each Slack user has a rate limit of their own.
+
 - A row the bot leased before its user unlinked may still post once.
-- Every delegated call shares the bot token's rate limit (10 a second, burst 30), so one busy Slack user slows the others.
+- A delivery is deleted 30 days after it was queued, delivered or not. A bot that is down that long loses the Slack copy of what was queued before then. The in-app notice stays.
+- Each Slack user's rate limit is keyed by the Slack user the bot names. A bot host in an attacker's hands can name a new one for each call, so there the bot token's limit, 10 a second with bursts of 30, is the only cap on link-code guesses.
+- The prune is not audited. `zentri_slack_deliveries_pruned_total` and a log line record it.
 - Two codes for one Zentri user, redeemed in the same instant from two Slack users, can answer the loser 409 `slack_user_linked` although that Slack user is free. A new code links it.
 
 ### Verified
@@ -183,6 +187,45 @@ On 2026-11-29, on macOS against Docker Desktop, on `main` after both branches me
 - No real Slack workspace and no running bot has called these routes. The Go integration tests call them over HTTP with a generated integration token.
 - Socket Mode, the default transport, has not run. Its client opens a WebSocket to Slack, which the fake does not serve, so `scripts/e2e-m5b.sh` runs the bot in HTTP mode.
 - The Slack app manifest in `integrations/slack-bot/manifest.yaml` has not been installed in a workspace.
+- CI has not run the branch.
+
+### M6 slice C follow-ups as built (2026-11-30)
+
+The owner approved four M5 follow-ups on 2026-11-30, recorded in `docs/plan/ROADMAP.md` under M6. They were built on the branch `m6c-slack-followups` from `a8600d5`. Nothing is pushed, so CI has not run them.
+
+- **HTTP mode by default** (`6542af8`). `SLACK_MODE` defaults to `http`. Socket Mode needs `SLACK_MODE=socket` and the app-level token. `manifest.yaml` is the HTTP manifest, with `https://bot.example.com/slack/events` as a placeholder request URL. `scripts/e2e-m5b.sh` sets no mode and checks that the bot's `started` log line says `"mode":"http"`.
+- **Retention** (`db3cfbb`). Migration `00012_slack_delivery_retention.sql` adds the `NOLOGIN` role `zentri_retention`, which alone holds `DELETE` on `slack_deliveries`, and `prune_slack_deliveries()`, a `SECURITY DEFINER` function it owns, with `search_path` pinned. The function deletes every delivery created more than 30 days before the database's `now()` and returns the count. `zentri_app` may only execute it and still holds no `DELETE` on the table. `zentri-server serve` calls it on each `--sweep-interval`, 1 minute by default, adds the count to `zentri_slack_deliveries_pruned_total`, and logs `slack: prune deliveries` when it deleted any.
+- **Every user notice reaches the outbox** (`06a3c8c`). `notices.InsertUser`, the one writer of a user notice, now writes the notice's delivery in its own transaction, and `notify.Batch.Commit` no longer does. Watcher, escalation, and unblocked notices now reach a linked recipient, as section 6.1 says. The bot renders each kind with a fixed mrkdwn heading and puts the notice text, the intent's summary, and intent IDs in `plain_text` (section 5.4). An unblocked notice names the `zt start --queued` command that starts the work.
+- **A rate limit for each Slack user** (`aeadbd9`). `delegate()` spends a bucket keyed by the verified `<team_id>:<user_id>`, after the bot token's own, at 1 a second with bursts of 10 (`ratelimit.SlackUser`). Every delegated call and `slack.link.create` spend it. A refusal is the usual 429 `rate_limited` with `Retry-After`, counted as `zentri_rate_limited_total{limiter="slack_user"}`. The bot reads `Retry-After` and tells the person "Too many requests. Try again in N s.", in a private reply or in the answer modal.
+- **The end-to-end run** (`6e998f8`). `scripts/e2e-m5b.sh` now shows a watcher notice reach its engineer in Slack, and the first sweep delete a delivery queued 31 days ago and keep one queued 29 days ago.
+
+#### Deviations
+
+1. **The prune takes no cutoff.** It reads the database clock, so no caller can widen it, and tests backdate `created_at` instead of moving the fake clock.
+2. **Pruned rows have their own counter.** `zentri_slack_deliveries_total` counts the bot's acks by outcome, and a pruned row is not one, so `zentri_slack_deliveries_pruned_total` counts them.
+3. **The prune deletes every status.** A pending row 30 days old is deleted unsent. The second known limit above says what that costs.
+4. **The prune is not audited.** A delivery is a copy of a notice the coordinator keeps, as `docs/architecture/schema.md` says.
+5. **A delivery's text is the notice's digest line**, and its payload is the notice's payload. `notices.InsertUser` stores a missing payload as `{}`, since a delivery's payload must be an object, and `slack.EnqueueUser` now takes the payload as raw JSON. `slack.NewService` takes a logger for the prune loop.
+6. **An unblocked notice shows the intent's summary** in place of the notice text when its payload carries one.
+7. **The bot's 429 is its own error kind.** It was `unavailable` with reason `rate_limited`. It is now `rate_limited` with the seconds to wait. A missing or non-numeric `Retry-After` reads as 1 s, and the bot shows at most an hour.
+8. **One older test advances its clock.** `TestDelegatedPrincipalTakesOnlyTheAllowlist` sends 14 calls as one Slack user, so it moves the fake clock a second between them.
+9. **The end-to-end run waits for the sweep.** `--sweep-interval` is a flag the Compose file does not set, so scenario 7 waits for the first sweep a minute after the coordinator starts, and the run takes about 50 s longer.
+10. **The end-to-end run passes the pending-request key as `--value=<key>`.** The key is base64url, and about one run in 64 it starts with a dash, which the fake sender's `parseArgs` reads as an option. One run during this work failed that way.
+
+#### Verified
+
+- On `6e998f8`, with `DOCKER_CONTEXT=desktop-linux`, each target passed. `make build` took 8 s, `make test` 210 s, `make lint` 14 s, and `make test-integration` 212 s, 444 s in all. `scripts/e2e-m5b.sh` passed in 69 s.
+- The bot's Vitest suite passed its 54 tests, and its lint, which runs ESLint, `tsc --noEmit`, and Prettier, is clean.
+- `TestPruneDeletesDeliveriesOlderThan30Days` backdates a pending row 31 days, a dead one 45 days, and a pending one 29 days, and the prune deletes the first two, keeps the third, and deletes nothing when run again. Moving the cutoff to 28 days fails it. `TestPruneRoleIsScoped` shows `zentri_app` gets permission denied on `DELETE` and is not a member of `zentri_retention`, `PUBLIC` cannot execute the function, and `zentri_retention` cannot log in and holds nothing the prune does not need. A second migration leaves one `zentri_retention`.
+- `TestIntentNoticesReachTheOutbox` shows the watcher, escalation, and unblocked notices each write one delivery for a linked recipient and none for an unlinked one, and an escalation that fails at commit leaves neither a notice nor a delivery. Taking the outbox write out of `notices.InsertUser` fails it and `TestOutboxEnqueuedInSameTransaction`.
+- `TestSlackUserRateLimit` shows one Slack user spend their burst and get a 429 with `Retry-After`, while another Slack user through the same bot is still served, link-code guesses spend the same bucket, and a second later the bucket has refilled. Keying the bucket on the user ID alone, without the team, fails it.
+- The bot's tests show a 429 with `Retry-After: 7` reach the person as "Too many requests. Try again in 7 s.", and a missing, dated, or huge header read as 1 s, 1 s, and 3600 s. Hard-coding the wait to 1 s fails two of them.
+- `scripts/e2e-m5b.sh` starts the bot with no `SLACK_MODE` and sees it run in HTTP mode. It shows a watcher notice reach its engineer in Slack. Scenario 7 shows the first sweep, run by the coordinator as `zentri_app`, delete a delivery queued 31 days ago and keep one queued 29 days ago, with `zentri_slack_deliveries_pruned_total 1` and a `slack: prune deliveries` log line that has `"pruned":1` and no error.
+
+#### Not yet verified
+
+- Socket Mode, now opt-in, still has not run, and no real Slack workspace has run the bot.
+- A migration role that is not a superuser. Migration `00012` gives the function to `zentri_retention`, which needs a superuser or a member of that role. The Compose database owner is a superuser.
 - CI has not run the branch.
 
 ## Consequences

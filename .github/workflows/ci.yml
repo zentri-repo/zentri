@@ -36,7 +36,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - run: make lint-go
+      - run: make lint-go lint-workflows
 
   integration:
     runs-on: ubuntu-latest
@@ -74,6 +74,19 @@ jobs:
           persist-credentials: false
       # shellcheck is preinstalled on ubuntu-latest.
       - run: find scripts deploy integrations -name '*.sh' -print0 | xargs -0 -r shellcheck
+
+  # install.sh, and install.ps1 under the preinstalled pwsh, against signed
+  # fake releases on 127.0.0.1. ZENTRI_TEST_REQUIRE_PWSH fails the job if
+  # pwsh goes missing instead of skipping its cases.
+  install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: make test-install
+        env:
+          ZENTRI_TEST_REQUIRE_PWSH: "1"
 
   license-headers:
     runs-on: ubuntu-latest

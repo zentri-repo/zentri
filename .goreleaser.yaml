@@ -1,11 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
 #
-# Dry run: make release-dry-run (a snapshot into dist/, nothing is published).
+# Dry run: make release-dry-run. It runs a snapshot into dist/ with a throwaway
+# signing key, checks every artifact, and installs from dist/ with
+# deploy/install/install.sh. Nothing is pushed or published.
 #
-# Publishing stays off until the owner approves it. Each switch below is
-# marked "OWNER APPROVAL". The release workflow also waits on the `release`
-# environment, and creates the GitHub release as a draft.
+# A real release runs only from .github/workflows/release.yml: on a v* tag,
+# when the repository variable ZENTRI_RELEASE_ENABLED is "true", after a
+# reviewer approves the `release` environment. It creates a draft GitHub
+# release that the owner publishes by hand. ADR-0014 and docs/plan/DEPLOY.md
+# hold the rest.
 version: 2
 
 project_name: zentri
@@ -47,10 +51,13 @@ builds:
       - goos: windows
         goarch: arm64
 
+# Archive names carry no version, so the installers can fetch
+# releases/latest/download/zentri_<os>_<arch>.tar.gz without asking the API
+# which version is latest. The tag in the download URL pins the version.
 archives:
   - id: zentri
     ids: [zentri]
-    name_template: "zentri_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    name_template: "zentri_{{ .Os }}_{{ .Arch }}"
     formats: [tar.gz]
     format_overrides:
       - goos: windows
@@ -58,7 +65,7 @@ archives:
     files: [LICENSE, NOTICE, README.md]
   - id: zentri-server
     ids: [zentri-server]
-    name_template: "zentri-server_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    name_template: "zentri-server_{{ .Os }}_{{ .Arch }}"
     formats: [tar.gz]
     format_overrides:
       - goos: windows
@@ -68,43 +75,43 @@ archives:
 checksum:
   name_template: checksums.txt
 
-# Needs syft on PATH (CI installs it with anchore/sbom-action/download-syft).
+# One SPDX SBOM per archive, made with syft. checksums.txt lists the SBOMs, so
+# the signature covers them. make release-dry-run installs the pinned syft.
 sboms:
   - artifacts: archive
 
-# OWNER APPROVAL: keyless cosign signing of the checksum file. Uncomment it,
-# and add `id-token: write` to the release job in .github/workflows/release.yml.
-# signs:
-#   - cmd: cosign
-#     certificate: "${artifact}.pem"
-#     signature: "${artifact}.sig"
-#     artifacts: checksum
-#     output: true
-#     args:
-#       - sign-blob
-#       - "--output-certificate=${certificate}"
-#       - "--output-signature=${signature}"
-#       - "${artifact}"
-#       - --yes
-#
-# OWNER APPROVAL: keyless signing of the pushed images.
-# docker_signs:
-#   - cmd: cosign
-#     artifacts: manifests
-#     output: true
-#     args: ["sign", "${artifact}@${digest}", "--yes"]
+# An SSH signature (SSHSIG) over checksums.txt, which the installers check
+# with `ssh-keygen -Y verify`. The key is the release key from the owner's key
+# ceremony; the workflow writes it to a file from the
+# ZENTRI_RELEASE_SIGNING_KEY secret, and the dry run makes a throwaway one.
+# The namespace keeps this signature from being valid for anything else.
+signs:
+  - id: checksums
+    cmd: ssh-keygen
+    artifacts: checksum
+    signature: "${artifact}.sig"
+    args:
+      - -Y
+      - sign
+      - -q
+      - -n
+      - zentri-release
+      - -f
+      - "{{ .Env.ZENTRI_RELEASE_SIGNING_KEY_FILE }}"
+      - "${artifact}"
 
-# Builds one image per platform for snapshots. The real release builds and
-# pushes in one step, so the image is disabled for it.
-# OWNER APPROVAL: set `disable: false`, and add `packages: write` to the
-# release job.
+# Snapshots build one image per platform and load it locally (tag suffix
+# -amd64 or -arm64). A release builds both platforms, pushes them to GHCR as
+# one multi-arch image with a BuildKit SBOM attestation, and docker_signs signs
+# it with keyless cosign. `latest` moves only on releases without a
+# prerelease suffix.
 dockers_v2:
   - id: zentri-server
     ids: [zentri-server]
     dockerfile: server/Dockerfile
     flags: [--target=release]
     images: [ghcr.io/zentri-repo/zentri-server]
-    tags: ["{{ .Version }}", "latest"]
+    tags: ["{{ .Version }}", "{{ if not .Prerelease }}latest{{ end }}"]
     platforms: [linux/amd64, linux/arm64]
     labels:
       org.opencontainers.image.title: zentri-server
@@ -112,9 +119,18 @@ dockers_v2:
       org.opencontainers.image.version: "{{ .Version }}"
       org.opencontainers.image.revision: "{{ .FullCommit }}"
       org.opencontainers.image.licenses: Apache-2.0
-    disable: "{{ not .IsSnapshot }}"
 
-# OWNER APPROVAL: set `skip_upload: false` once zentri-repo/homebrew-tap exists.
+# Runs only when publishing, so never in a snapshot. Keyless: the certificate
+# names this repository and workflow, and Rekor records it publicly.
+docker_signs:
+  - cmd: cosign
+    artifacts: manifests
+    output: true
+    args: ["sign", "--yes", "${artifact}@${digest}"]
+
+# Uploads to zentri-repo/homebrew-tap only when HOMEBREW_TAP_TOKEN is set.
+# The binaries are not signed by Apple, so the cask clears the quarantine
+# attribute that Homebrew sets on download; ADR-0014 records the trade.
 homebrew_casks:
   - name: zentri
     ids: [zentri]
@@ -122,16 +138,27 @@ homebrew_casks:
     repository:
       owner: zentri-repo
       name: homebrew-tap
+      token: '{{ index .Env "HOMEBREW_TAP_TOKEN" }}'
     homepage: https://zentri.dev
     description: Coordinate parallel AI coding agents
     license: Apache-2.0
-    skip_upload: true
+    skip_upload: '{{ if index .Env "HOMEBREW_TAP_TOKEN" }}false{{ else }}true{{ end }}'
+    # The short name, as a second link to the same binary.
+    custom_block: |
+      binary "zentri", target: "zt"
+    hooks:
+      post:
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/zentri"]
+          end
 
 release:
   github:
     owner: zentri-repo
     name: zentri
-  # OWNER APPROVAL: the owner publishes the draft by hand.
+  # The owner reviews the draft and publishes it by hand. Until then
+  # releases/latest/download does not serve it.
   draft: true
 
 changelog:

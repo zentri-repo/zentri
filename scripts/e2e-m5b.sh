@@ -16,9 +16,10 @@
 #    /zentri link <code>. A forged signature and a stale timestamp are
 #    refused, and the code they carried still works. A used code links nobody.
 # 2. ben starts ENG-601. pam asks for the same work from Slack, sees that it
-#    duplicates work in progress, and chooses to watch it. Her new request is
-#    queued. A Slack user with no link is refused. ben, an engineer, cannot
-#    start pam's queued work, and lea, a lead, starts it with zt start --queued.
+#    duplicates work in progress, and chooses to watch it. The outbox tells ben
+#    in Slack that she watches it. Her new request is queued. A Slack user
+#    with no link is refused. ben, an engineer, cannot start pam's queued
+#    work, and lea, a lead, starts it with zt start --queued.
 # 3. ben's agent asks him a question. The bot posts it to ben with an Answer
 #    button, ben answers in the modal, and the agent reads his answer. A
 #    stranger and pam, whose role is below the question's floor, cannot.
@@ -30,6 +31,8 @@
 #    typo fix gets the cheap model and the redesign the frontier one. A task
 #    on a subscription gets no model. zt stats counts all three.
 # 6. ben unlinks with zt slack unlink, and the bot no longer acts for him.
+# 7. The first sweep, a minute after the coordinator starts, deletes a
+#    delivery queued 31 days ago and keeps one queued 29 days ago.
 #
 # Everything is removed at the end.
 set -euo pipefail
@@ -294,6 +297,14 @@ admin=$("${compose[@]}" logs --no-color server | grep -oE 'zt_a_[0-9A-Za-z]{43}'
 
 expect 201 POST /v1/projects "$admin" '{"name":"demo"}' >/dev/null
 
+# Two finished deliveries for scenario 7, queued 31 and 29 days ago.
+sql "INSERT INTO slack_deliveries (id, org_id, user_id, slack_team_id, slack_user_id, kind, text, payload,
+       status, attempts, next_attempt_at, created_at, delivered_at)
+     SELECT gen_random_uuid(), u.org_id, u.id, 'T0FAKE0000', 'U0AGED0001', 'e2e_retention', d || ' days old', '{}',
+       'delivered', 1, now() - make_interval(days => d), now() - make_interval(days => d), now() - make_interval(days => d)
+     FROM (SELECT org_id, id FROM users WHERE role = 'admin' ORDER BY created_at LIMIT 1) AS u, (VALUES (31), (29)) AS ages (d)" >/dev/null
+[[ $(sql "SELECT count(*) FROM slack_deliveries WHERE kind = 'e2e_retention'") == 2 ]] || fail "the aged deliveries were not inserted"
+
 git init -q "$tmp/origin"
 printf '# app\n\nInstal it with make.\n' >"$tmp/origin/README.md"
 git -C "$tmp/origin" add -A
@@ -336,8 +347,9 @@ fake_pid=$!
 for _ in $(seq 1 50); do [[ -s $tmp/slack/fake.out ]] && break; sleep 0.1; done
 fake=$(jq -r .url "$tmp/slack/fake.out" 2>/dev/null) || fail "the fake Slack did not start: $(cat "$tmp/slack/fake.out")"
 bot_url="http://127.0.0.1:$bot_port/slack/events"
+# No SLACK_MODE: HTTP mode is the default.
 env -i PATH="$PATH" HOME="$HOME" NODE_ENV=production \
-  SLACK_MODE=http PORT="$bot_port" \
+  PORT="$bot_port" \
   SLACK_SIGNING_SECRET_FILE="$tmp/slack/signing-secret" \
   SLACK_BOT_TOKEN_FILE="$tmp/slack/bot-token" \
   SLACK_TEAM_ID="$team" SLACK_BOT_ID=B0FAKEBOT0 SLACK_BOT_USER_ID=U0FAKEBOT0 \
@@ -348,9 +360,10 @@ env -i PATH="$PATH" HOME="$HOME" NODE_ENV=production \
 bot_pid=$!
 for _ in $(seq 1 50); do grep -q '"event":"started"' "$tmp/slack/bot.log" 2>/dev/null && break; sleep 0.2; done
 grep -q '"event":"started"' "$tmp/slack/bot.log" || fail "the bot did not start"
+grep '"event":"started"' "$tmp/slack/bot.log" | jq -e '.mode == "http"' >/dev/null || fail "the bot did not start in HTTP mode by default"
 unsigned=$(curl -sS -o /dev/null -w '%{http_code}' -X POST --data 'payload={}' "$bot_url")
 [[ $unsigned == 401 ]] || fail "the bot answered an unsigned request with $unsigned"
-echo "the bot runs in HTTP mode with a slack:act-as-verified-user token and refuses an unsigned request as malformed"
+echo "the bot runs in HTTP mode, the default, with a slack:act-as-verified-user token and refuses an unsigned request as malformed"
 
 # --- 1. linking ---------------------------------------------------------------
 
@@ -417,14 +430,23 @@ offered=$(jq -c '[.. | objects | select(.action_id? | strings | startswith("zent
 [[ $(sql "SELECT count(*) FROM intents i JOIN users u ON u.id = i.user_id WHERE u.handle = 'pam'") == 0 ]] ||
   fail "the check registered an intent before pam chose"
 key=$(jq -r '.. | objects | select(.action_id? == "zentri_resolve:join_as_watcher") | .value' <<<"$choices")
-res=$(slack "$pam_slack" action --action-id zentri_resolve:join_as_watcher --value "$key")
+# The key is base64url and may start with a dash, which parseArgs takes for
+# an option unless it is joined with =.
+res=$(slack "$pam_slack" action --action-id zentri_resolve:join_as_watcher --value="$key")
 [[ $(status_of "$res") == 200 ]] || fail "pam's choice: $res"
 reply=$(reply_to "$res")
 jq -e '.replace_original == true and (.text | contains("You are watching the matching work"))' <<<"$reply" >/dev/null ||
   fail "pam's choice reply: $reply"
 row=$(sql "SELECT i.status || ',' || i.class || ',' || i.resolution || ',' || i.matched_intent_id FROM intents i JOIN users u ON u.id = i.user_id WHERE u.handle = 'pam'")
 [[ $row == "watching,active_duplicate,join_as_watcher,$ben_intent" ]] || fail "pam's intent: $row"
-echo "pam saw that it duplicates ben's work in progress, was offered watch or escalate, and now watches it"
+pam_intent=$(sql "SELECT i.id FROM intents i JOIN users u ON u.id = i.user_id WHERE u.handle = 'pam'")
+watched=$(await "the watcher notice in ben's DM" "[.calls[] | select(.method == \"chat.postMessage\" and .args.channel == \"$ben_slack\")] | last")
+jq -e --arg mine "Your intent $ben_intent" --arg theirs "Their request $pam_intent" '
+  ([.args.blocks[] | select(.text.type? == "mrkdwn") | .text.text] == ["*Someone is watching your work*"])
+  and ([.args.blocks[] | .text? | select(.type? == "plain_text") | .text] | any(startswith("@pam joined your intent as a watcher")))
+  and ([.args.blocks[] | select(.type == "context") | .elements[].text] == [$mine, $theirs])' <<<"$watched" >/dev/null ||
+  fail "the watcher notice to ben: $watched"
+echo "pam saw that it duplicates ben's work in progress, was offered watch or escalate, and now watches it; ben was told in Slack"
 
 echo "--- 2. pam asks for new work; a Slack user with no link asks too"
 res=$(slack "$pam_slack" command --text "request demo Add a dark mode toggle to the settings page")
@@ -459,7 +481,7 @@ asked=$(expect 201 POST "/v1/sessions/$ben_session/questions" "$ben_token" "$(jq
 jq -e '.status == "pending" and .question.recipient.handle == "ben"' <<<"$asked" >/dev/null || fail "the ask: $asked"
 question_id=$(jq -r .question.id <<<"$asked")
 [[ $question_id =~ $uuid_re ]] || fail "the question ID is not a UUID: $asked"
-post=$(await "the question in ben's DM" "[.calls[] | select(.method == \"chat.postMessage\" and .args.channel == \"$ben_slack\")] | last")
+post=$(await "the question in ben's DM" "[.calls[] | select(.method == \"chat.postMessage\" and .args.channel == \"$ben_slack\" and (.args.blocks | tostring | contains(\"zentri_answer\")))] | last")
 jq -e --arg q "$question_id" '.authorized and ([.. | objects | select(.action_id? == "zentri_answer") | .value] == [$q])' <<<"$post" >/dev/null ||
   fail "the question post: $post"
 delivered=$(sql "SELECT status || ',' || attempts FROM slack_deliveries WHERE kind = 'question_asked' AND slack_user_id = '$ben_slack'")
@@ -527,7 +549,7 @@ retries=$(jq -Rr 'fromjson? | select(.event == "delivery" and .kind == "decision
 [[ $retries == "retry:slack_unavailable,delivered:" ]] || fail "the bot's delivery log: $retries"
 metrics=$(expect 200 GET /metrics "$admin")
 grep -qx 'zentri_slack_deliveries_total{outcome="retried"} 1' <<<"$metrics" || fail "the retried counter: $(grep zentri_slack_deliveries <<<"$metrics")"
-grep -qx 'zentri_slack_deliveries_total{outcome="delivered"} 2' <<<"$metrics" || fail "the delivered counter: $(grep zentri_slack_deliveries <<<"$metrics")"
+grep -qx 'zentri_slack_deliveries_total{outcome="delivered"} 3' <<<"$metrics" || fail "the delivered counter: $(grep zentri_slack_deliveries <<<"$metrics")"
 echo "the coordinator raised it to high; the first post to lea got a 503, and the outbox delivered it on attempt 2, a second or more later"
 
 echo "--- 4. a stranger, ben and pam try to review it from Slack"
@@ -605,6 +627,21 @@ wait_outcomes request "choices_shown,registered:queued,not_linked,not_linked"
 echo "after zt slack unlink the bot no longer acts for ben"
 
 # --- no secret leaks ----------------------------------------------------------
+
+echo "--- 7. the sweep prunes deliveries queued more than 30 days ago"
+for _ in $(seq 1 90); do
+  [[ $(sql "SELECT count(*) FROM slack_deliveries WHERE kind = 'e2e_retention' AND text = '31 days old'") == 0 ]] && break
+  sleep 1
+done
+aged=$(sql "SELECT string_agg(text, ',') FROM slack_deliveries WHERE kind = 'e2e_retention'")
+[[ $aged == "29 days old" ]] || fail "the aged deliveries after the sweep: $aged"
+metrics=$(expect 200 GET /metrics "$admin")
+grep -qx 'zentri_slack_deliveries_pruned_total 1' <<<"$metrics" || fail "the pruned counter: $(grep zentri_slack_deliveries_pruned <<<"$metrics")"
+prunes=$("${compose[@]}" logs --no-color server | grep -F '"msg":"slack: prune deliveries"' || true)
+if ! grep -qF '"pruned":1' <<<"$prunes" || grep -qF '"error"' <<<"$prunes"; then
+  fail "the server log of the prune: $prunes"
+fi
+echo "the coordinator, as zentri_app, deleted the 31-day-old delivery through prune_slack_deliveries and kept the 29-day-old one"
 
 echo "--- no secret leaks"
 bot_token=$(cat "$tmp/slack/bot-token") signing_secret=$(cat "$tmp/slack/signing-secret") zentri_token=$(cat "$tmp/slack/zentri-token")

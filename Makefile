@@ -2,6 +2,8 @@
 
 GOLANGCI_LINT_VERSION := v2.15.0
 GORELEASER_VERSION    := v2.20.3
+SYFT_VERSION          := v1.57.2
+ACTIONLINT_VERSION    := v1.7.12
 
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
@@ -30,7 +32,7 @@ DOCS := cd web/docs && pnpm
 AGENT ?= stub
 
 .DEFAULT_GOAL := help
-.PHONY: help build build-go build-slack-bot build-web test test-go test-slack-bot test-web test-integration lint lint-go lint-slack-bot lint-web slack-bot-install web-install docs-gen lighthouse dev e2e e2e-openshell sandbox-image release-dry-run demo clean
+.PHONY: help build build-go build-slack-bot build-web test test-go test-slack-bot test-web test-install test-integration lint lint-go lint-slack-bot lint-web lint-workflows slack-bot-install web-install docs-gen lighthouse dev e2e e2e-openshell sandbox-image release-dry-run demo clean
 
 help: ## List targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -46,11 +48,14 @@ build-go: ## Build bin/zentri, bin/zentri-server and the bin/zt symlink, and che
 build-slack-bot: slack-bot-install ## Build the Slack bot into integrations/slack-bot/dist
 	$(SLACK_BOT) build
 
-test: test-go test-slack-bot test-web ## Run the Go, Slack bot and web tests
+test: test-go test-slack-bot test-web test-install ## Run the Go, Slack bot and web tests, and the installer tests
 
 test-go: ## Run the Go unit tests with the race detector, and the terminal kit's smoke test
 	go test -race ./...
 	sh integrations/terminal/test.sh
+
+test-install: ## Run install.sh, and install.ps1 when pwsh is on PATH, against signed fake releases on 127.0.0.1
+	sh deploy/install/test.sh
 
 test-slack-bot: slack-bot-install ## Run the Slack bot's Vitest suite
 	$(SLACK_BOT) test
@@ -58,7 +63,10 @@ test-slack-bot: slack-bot-install ## Run the Slack bot's Vitest suite
 test-integration: ## Run integration tests on ZENTRI_TEST_DATABASE_URL, or on a throwaway Postgres container
 	scripts/test-integration.sh
 
-lint: lint-go lint-slack-bot lint-web ## Run every linter
+lint: lint-go lint-slack-bot lint-web lint-workflows ## Run every linter
+
+lint-workflows: ## Run actionlint, with shellcheck, on the GitHub Actions workflows
+	go run github.com/rhysd/actionlint/cmd/actionlint@$(ACTIONLINT_VERSION)
 
 lint-go: ## Run golangci-lint, shellcheck, the license-header check and the OpenShell policy check
 	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run ./...
@@ -117,8 +125,8 @@ e2e-openshell: build-go ## Run the stub agent in a real OpenShell sandbox (needs
 sandbox-image: build-go ## Build the local OpenShell image for AGENT (claude-code, codex, opencode or stub; default stub)
 	LDFLAGS='$(LDFLAGS)' scripts/build-sandbox-image.sh $(AGENT)
 
-release-dry-run: ## Build a GoReleaser snapshot into dist/ without publishing
-	go run github.com/goreleaser/goreleaser/v2@$(GORELEASER_VERSION) release --snapshot --clean
+release-dry-run: ## Snapshot every release artifact into dist/, check and install it; publishes nothing
+	GORELEASER_VERSION=$(GORELEASER_VERSION) SYFT_VERSION=$(SYFT_VERSION) scripts/release-dry-run.sh
 
 demo: build-go ## Run the M4 collision scenario: two agents, one file, and the merge check
 	scripts/e2e-m4.sh

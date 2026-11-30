@@ -58,7 +58,7 @@ export interface ConfigSource {
 const SLACK_HOOKS_ORIGIN = 'https://hooks.slack.com';
 
 export function loadConfig(source: ConfigSource): Config {
-  const mode = optional(source.env, 'SLACK_MODE') ?? 'socket';
+  const mode = optional(source.env, 'SLACK_MODE') ?? 'http';
   const transport: Transport =
     mode === 'socket'
       ? { mode, appToken: secret(source, 'SLACK_APP_TOKEN') }
