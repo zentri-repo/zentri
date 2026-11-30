@@ -81,7 +81,7 @@ Zentri is pre-alpha. Milestone M5 is built and passes its tests locally. CI has 
 - No real Claude Code, Codex, or OpenCode agent has run in an OpenShell sandbox. A stub agent has.
 - The merge check supports GitHub only.
 - The coordinator does not serve TLS. See [production setup](/getting-started/production/).
-- Install scripts and packages are not built yet. You build from source.
+- Nothing is published yet: no release, installer site, or Homebrew cask. The install scripts are built and tested, but they wait for the first release. You build from source.
 - The Slack bot has run only against a fake Slack.
 - Offline intent matching catches the same ticket and near-identical wording, but no paraphrase. See [intents and dedup](/concepts/intents-and-dedup/).
 

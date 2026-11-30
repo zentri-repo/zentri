@@ -22,7 +22,7 @@ One Go module, `zentri.dev/zentri`, sits at the root. ADR-0001 sets the layout.
 | `adapters` | The kits written into a session's worktree for each agent: Claude Code, Codex, OpenCode and a generic MCP one. They are embedded in the CLI. |
 | `sandbox/openshell` | The OpenShell policies and images for the sandboxed launcher |
 | `integrations` | The Slack bot (TypeScript), the GitHub merge check, and the terminal kit for pasting images |
-| `deploy` | Docker Compose, the Postgres init scripts, and placeholders for Helm and the install scripts |
+| `deploy` | Docker Compose, the Postgres init scripts, the install scripts, the Cloudflare Pages configs, and a placeholder for Helm |
 | `web` | The marketing site, these docs, and a placeholder for the accounts Worker |
 | `examples` | Labeled task pairs and symbol pairs that calibrate dedup |
 | `docs` | ADRs, architecture notes, the roadmap and the threat model |

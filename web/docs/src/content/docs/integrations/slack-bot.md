@@ -8,7 +8,7 @@ sidebar:
 The Zentri Slack bot lets people who never open a terminal work with Zentri from Slack. They can ask for work, answer an agent's question, and approve or reject a decision. The bot lives in `integrations/slack-bot`. It is built on Slack Bolt with TypeScript and needs Node 22.19 or later. ADR-0010 records the design.
 
 :::caution[Tested only against a fake Slack]
-No real Slack workspace has run the bot. The end-to-end test runs it in HTTP mode against a fake Slack Web API. Socket Mode, the default, has not run at all, and the app manifest has not been installed in a workspace.
+No real Slack workspace has run the bot. The end-to-end test runs it in HTTP mode, the default, against a fake Slack Web API. Socket Mode has not run at all, so it stays opt-in with `SLACK_MODE=socket`. The app manifest has not been installed in a workspace.
 :::
 
 ## How it works
@@ -16,7 +16,8 @@ No real Slack workspace has run the bot. The end-to-end test runs it in HTTP mod
 The bot decides nothing. It translates between Slack and the coordinator's REST API.
 
 - **Requests from Slack.** For each verified Slack request, the bot calls the coordinator with its integration token and the header `Zentri-Slack-User: <team_id>:<user_id>`. The coordinator looks up the linked Zentri user and runs the same authorization check as for the CLI, with that user's role. A refusal comes back to the person as a private message.
-- **Messages to Slack.** The coordinator writes each question and decision notice for a linked user to an outbox. The bot leases rows, posts them as direct messages from the app, and acknowledges each one.
+- **A rate limit for each Slack user.** The coordinator allows each Slack user 1 request a second, with bursts of 10, inside the bot token's own limit. `/zentri link` attempts count too. Past it, the person sees "Too many requests. Try again in N s." with the wait the coordinator sent.
+- **Messages to Slack.** The coordinator writes each notice for a linked user to an outbox: questions, decisions, someone watching your work instead of starting a duplicate, a duplicate escalated to you as a lead, and queued work whose blocker ended. The bot leases rows, posts them as direct messages from the app, and acknowledges each one. The coordinator deletes a delivery's row 30 days after it was queued.
 - **The coordinator never calls Slack** and holds no Slack credential. Only the bot holds the Slack tokens.
 
 A linked user acting through Slack can only read projects, check and register work, read and answer questions, read and review decisions, and unlink. Everything else is denied through Slack: tokens, users, invites, sessions, claims, the merge check, and MCP. Work asked for from Slack never starts an agent. It waits in the queue.
@@ -64,10 +65,10 @@ The code works once and is not shown again. Linking replaces any link you have.
 
 Never paste a token into chat or commit it. Put each value in its own file with mode `0600`.
 
-1. At `https://api.slack.com/apps`, choose **Create New App**, then **From a manifest**. Paste `integrations/slack-bot/manifest.yaml`. The manifest is for Socket Mode. For HTTP mode, first change the three lines its comments name. The bot scopes are `commands` and `chat:write`.
+1. Give the bot a public HTTPS origin, such as `https://zentri-bot.example.com`, that reaches its `PORT`. At `https://api.slack.com/apps`, choose **Create New App**, then **From a manifest**. Paste `integrations/slack-bot/manifest.yaml` with `https://bot.example.com` replaced by that origin in both URLs. The manifest is for HTTP mode. For Socket Mode, change instead the three lines its comments name. The bot scopes are `commands` and `chat:write`.
 2. Install the app to the workspace. Save the bot token (`xoxb-`) to a file such as `~/.zentri/slack/bot-token`.
-3. For Socket Mode, generate an app-level token with the scope `connections:write` under **Basic Information**, then **App-Level Tokens**. Save it (`xapp-`) to `~/.zentri/slack/app-token`.
-4. For HTTP mode, save the **Signing Secret** to `~/.zentri/slack/signing-secret`. Give the bot a public HTTPS URL that ends in `/slack/events`.
+3. For HTTP mode, the default, save the **Signing Secret** from **Basic Information** to `~/.zentri/slack/signing-secret`.
+4. For Socket Mode, generate an app-level token with the scope `connections:write` under **Basic Information**, then **App-Level Tokens**. Save it (`xapp-`) to `~/.zentri/slack/app-token`, and set `SLACK_MODE=socket`.
 5. Read the team ID, bot user ID, and bot ID with `auth.test`. The header file keeps the token out of your shell history and the process list.
 
    ```sh
@@ -97,7 +98,7 @@ pnpm --dir integrations/slack-bot install --frozen-lockfile
 pnpm --dir integrations/slack-bot build
 SLACK_TEAM_ID=T0123ABCD SLACK_BOT_ID=B0123ABCD SLACK_BOT_USER_ID=U0123ABCD \
   SLACK_BOT_TOKEN_FILE=~/.zentri/slack/bot-token \
-  SLACK_APP_TOKEN_FILE=~/.zentri/slack/app-token \
+  SLACK_SIGNING_SECRET_FILE=~/.zentri/slack/signing-secret PORT=3000 \
   ZENTRI_URL=https://zentri.example.com ZENTRI_TOKEN_FILE=~/.zentri/slack/zentri-token \
   node integrations/slack-bot/dist/main.js
 ```
@@ -112,7 +113,7 @@ Each secret can be set directly or read from the file that `<NAME>_FILE` names, 
 
 | Variable | Required | Default | Meaning |
 | --- | --- | --- | --- |
-| `SLACK_MODE` | No | `socket` | `socket` or `http`. |
+| `SLACK_MODE` | No | `http` | `http` or `socket`. |
 | `SLACK_BOT_TOKEN` | Yes | | The bot token, `xoxb-`. |
 | `SLACK_APP_TOKEN` | In Socket Mode | | The app-level token, `xapp-`. |
 | `SLACK_SIGNING_SECRET` | In HTTP mode | | Verifies each request from Slack. |
@@ -125,26 +126,25 @@ Each secret can be set directly or read from the file that `<NAME>_FILE` names, 
 | `ZENTRI_TOKEN` | Yes | | The `slack:act-as-verified-user` integration token. |
 | `POLL_INTERVAL_MS` | No | `2000` | How long the outbox waits after a short batch, from 100 to 60000. It backs off up to 60 seconds while the coordinator is down. |
 
-On the coordinator, `ZENTRI_SLACK_RETRY_BASE` sets the first retry delay of a failed delivery. It defaults to 10 seconds and doubles up to 15 minutes. A delivery is marked dead after 8 attempts. The metric `zentri_slack_deliveries_total` counts deliveries by outcome. See [Environment variables](/reference/environment/) and [Metrics](/reference/metrics/).
+On the coordinator, `ZENTRI_SLACK_RETRY_BASE` sets the first retry delay of a failed delivery. It defaults to 10 seconds and doubles up to 15 minutes. A delivery is marked dead after 8 attempts. The metric `zentri_slack_deliveries_total` counts deliveries by outcome, and `zentri_slack_deliveries_pruned_total` counts the rows the 30-day retention deleted. See [Environment variables](/reference/environment/) and [Metrics](/reference/metrics/).
 
 ## Socket Mode and HTTP mode
 
-| | Socket Mode (default) | HTTP mode |
+| | HTTP mode (default) | Socket Mode |
 | --- | --- | --- |
-| Needs a public URL | No. The bot opens a WebSocket to Slack. | Yes, HTTPS, ending in `/slack/events`. |
-| Secret | `SLACK_APP_TOKEN` | `SLACK_SIGNING_SECRET` |
-| Request check | Slack delivers over the bot's own connection, so there is no signature. | The bot checks the HMAC-SHA256 signature, rejects a timestamp more than 5 minutes off, and rejects a replayed signature. Each answers 401. |
-| Team check | A request from another team is dropped. | A request from another team gets 401. |
-| Tested | Never run. | Run end to end against the fake Slack. |
+| Needs a public URL | Yes, HTTPS, ending in `/slack/events`. | No. The bot opens a WebSocket to Slack. |
+| Secret | `SLACK_SIGNING_SECRET` | `SLACK_APP_TOKEN` |
+| Request check | The bot checks the HMAC-SHA256 signature, rejects a timestamp more than 5 minutes off, and rejects a replayed signature. Each answers 401. | Slack delivers over the bot's own connection, so there is no signature. |
+| Team check | A request from another team gets 401. | A request from another team is dropped. |
+| Tested | Run end to end against the fake Slack. | Never run. |
 
 ## Limitations
 
 - **No real Slack.** No real workspace has run the bot, and Socket Mode has not run. The manifest has not been installed.
 - **At least once.** A bot crash can post a message twice.
-- **Some notices never reach Slack.** Questions and decisions do. The watcher, escalated, and unblocked notices about intents do not.
-- **No retention job.** Old delivery rows stay in the coordinator's outbox.
+- **30-day retention.** A delivery is deleted 30 days after it was queued, delivered or not. A bot that is down that long loses the Slack copy of what was queued before then. The notice stays in `zt status`. The prune is not audited. A metric and a log line record it.
 - **A row leased before you unlink** may still post once.
-- **One shared rate limit.** Every delegated call shares the bot token's limit of 10 a second, burst 30, so one busy user slows the others.
+- **The per-user limit trusts the bot.** It is keyed by the Slack user the bot names. A bot host in an attacker's hands can name a new user for each call, so there the bot token's limit, 10 a second with bursts of 30, is the only cap on link-code guesses.
 - **A rare link race.** Two codes for one Zentri user, redeemed at the same instant from two Slack accounts, can refuse the second with `slack_user_linked` although that account is free. A new code links it.
 - **Pending work requests live in the bot's memory** for 15 minutes. A button clicked after that, or after a bot restart, is refused. Ask again.
 

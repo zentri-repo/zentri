@@ -80,7 +80,7 @@ The site in `web/site` and the docs in `web/docs` each run these checks. `make t
 
 | Check | Tool | Rule |
 | --- | --- | --- |
-| Unit | Vitest | Docs: every page has a `title` and a `description`, and no em dash. Site: the analytics setting. |
+| Unit | Vitest | Docs: every page has a `title` and a `description`, and no em dash. Site: no em dash or stray placeholder, the analytics setting, `security.txt`, the changelog loader, the terminal demo against the README, and that Lighthouse lists every page. |
 | Accessibility | Playwright with `@axe-core/playwright`, on the built output | No WCAG 2.2 AA violation, in light and dark mode. Docs also checks that search finds a page. |
 | Lighthouse | Lighthouse CI, on the built output | 95 or more in performance, accessibility, best practices and SEO |
 | Links | `starlight-links-validator` at build time, then `linkinator` over `dist/` | Every internal link and anchor resolves. External links are skipped. |
@@ -103,19 +103,15 @@ ADR-0012, decision 3, makes the reference pages for the CLI, the server CLI, the
 - `make docs-gen` sets `ZENTRI_UPDATE_REFERENCE=1` and runs the tests named `TestReferenceDocs`, which rewrite their pages.
 - Without that variable, the test fails when the page is stale, and names the command to run.
 
-`make test` and CI already run `go test ./...`, so a stale page fails CI with no extra job. Commit the rewritten pages with the code change that caused them.
+`make test` and CI already run `go test ./...`, so a stale page fails CI with no extra job. Commit the rewritten pages with the code change that caused them. A test also fails when the code gains something its page would miss, such as a new metric or config field, and names what to add.
 
 ADR-0012 renders the HTTP API reference from `server/internal/api/openapi.yaml` when the docs build. A Go test already fails when `openapi.yaml` and the route table drift.
-
-:::note[Not built yet]
-No `TestReferenceDocs` test is in the repository yet. Until it lands, `make docs-gen` matches no test and changes nothing, and nothing checks the reference pages against the code.
-:::
 
 ## What CI runs
 
 | Workflow | When | Runs |
 | --- | --- | --- |
-| `ci.yml` | Every pull request and push to `main` | `make test-go build-go`, `make lint-go`, `make test-integration` on a Postgres service, shellcheck, the license-header check, the sign-off check, the Slack bot's lint, test and build, and per web package: lint, test, build, `test:e2e` and Lighthouse |
+| `ci.yml` | Every pull request and push to `main` | `make test-go build-go`, `make lint-go lint-workflows`, `make test-integration` on a Postgres service, `make test-install`, shellcheck, the license-header check, the sign-off check, the Slack bot's lint, test and build, and per web package: lint, test, build, `test:e2e` and Lighthouse |
 | `e2e.yml` | Every pull request and push to `main` | `make build e2e` |
 | `openshell.yml` | Pull requests and pushes to `main` that touch the Go code, the sandbox or Compose | `make e2e-openshell` |
 | `codeql.yml` | Pushes to `main` and weekly | CodeQL, skipped while the repository is private |
@@ -124,7 +120,7 @@ The Go jobs use the Go version in `go.mod`, so the floor stays tested.
 
 ## Coverage
 
-The project's spec sets an 80% coverage target for the core packages. No tool checks it. Neither `make` nor CI runs with `-cover`, and no job fails on low coverage.
+No tool checks coverage. Neither `make` nor CI runs with `-cover`, and no job fails on low coverage.
 
 Unit tests alone show low numbers for packages whose logic is mostly SQL, such as `claims`, because their tests are integration tests. Measure such a package with both kinds:
 
@@ -136,8 +132,7 @@ ZENTRI_TEST_DATABASE_URL=postgres://zentri:<password>@127.0.0.1:5432/zentri?sslm
 
 ## Limitations
 
-- Coverage targets are not enforced.
-- The reference-page tests are not built.
+- Coverage is not measured or enforced.
 - The accessibility and Lighthouse checks cover two docs pages, not every page.
 - No vendor agent runs in any end-to-end test. They use fake agents or the stub agent.
 - The Slack bot has run only against a fake Slack.

@@ -20,7 +20,7 @@ Zentri is one repository. The coordinator and the CLI are Go. The Slack bot and 
 | `shellcheck` | Any recent | `make lint` |
 | `curl`, `jq`, `openssl`, `python3` | Any recent | `make e2e` |
 
-You do not install golangci-lint or GoReleaser. `make lint` and `make release-dry-run` run them with `go run` at versions pinned in the `Makefile`.
+You do not install golangci-lint, actionlint, or GoReleaser. `make lint` and `make release-dry-run` run them with `go run` at versions pinned in the `Makefile`.
 
 Turn on corepack once, so `pnpm` matches each `package.json`:
 
@@ -59,14 +59,14 @@ The first start prints a bootstrap admin token once, in the server's output. `de
 | Target | What it does |
 | --- | --- |
 | `make build` | `build-go`, the Slack bot into `integrations/slack-bot/dist`, and both web packages into `web/*/dist` |
-| `make test` | Go unit tests with the race detector, the terminal kit's smoke test, the Slack bot's Vitest suite, and the web tests |
-| `make lint` | golangci-lint, shellcheck, the license-header check, the OpenShell policy check, and ESLint, type checks and Prettier on the TypeScript packages |
+| `make test` | Go unit tests with the race detector, the terminal kit's smoke test, the Slack bot's Vitest suite, the web tests, and the installer tests |
+| `make lint` | golangci-lint, shellcheck, the license-header check, the OpenShell policy check, ESLint, type checks and Prettier on the TypeScript packages, and actionlint on the workflows |
 | `make test-integration` | The Go tests behind the `integration` build tag, on Postgres |
 | `make e2e` | One end-to-end script per milestone. Run `make build` first. |
 | `make docs-gen` | Rewrite the generated reference pages in the docs |
 | `make lighthouse` | Lighthouse CI on both built web packages |
 | `make dev` | Postgres and the coordinator with Docker Compose |
-| `make release-dry-run` | A GoReleaser snapshot into `dist/`. Nothing is published. |
+| `make release-dry-run` | A signed GoReleaser snapshot into `dist/`, with every artifact checked and installed. Nothing is published. See [Release process](/contributing/release/). |
 | `make clean` | Remove the build output |
 
 Each part has its own target too, such as `make test-go`, `make lint-web` or `make build-slack-bot`. See [Testing](/contributing/testing/) for what each suite covers.

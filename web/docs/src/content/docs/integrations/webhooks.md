@@ -31,9 +31,9 @@ Two Zentri components take webhook-style requests from outside. Neither is the c
 | Component | Route | Sender | How it checks the sender |
 | --- | --- | --- | --- |
 | The GitHub App, `zentri-github-check` | `POST /webhook` | GitHub | `X-Hub-Signature-256`, HMAC over the raw body, checked in constant time before parsing. A second signature header is refused. The body is capped at 25 MiB. |
-| The Slack bot in HTTP mode | `POST /slack/events` | Slack | The Slack signature, HMAC-SHA256 over the timestamp and the raw body, checked in constant time. A timestamp more than 5 minutes off and a replayed signature are refused. The team ID must match. |
+| The Slack bot in HTTP mode, the default | `POST /slack/events` | Slack | The Slack signature, HMAC-SHA256 over the timestamp and the raw body, checked in constant time. A timestamp more than 5 minutes off and a replayed signature are refused. The team ID must match. |
 
-In Socket Mode, the default, the Slack bot has no inbound URL at all. It opens a WebSocket to Slack.
+In Socket Mode, opt-in with `SLACK_MODE=socket`, the Slack bot has no inbound URL at all. It opens a WebSocket to Slack.
 
 The GitHub App is not registered anywhere yet, and the Slack bot has not run against a real workspace. Both are tested against fakes.
 
