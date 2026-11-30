@@ -112,8 +112,10 @@ func (s *Service) Propose(ctx context.Context, caller auth.Principal, sessionID 
 			if err != nil {
 				return fmt.Errorf("decisions: superseded: %w", err)
 			}
-			if status != domain.DecisionAccepted && status != domain.DecisionProposed {
-				return apperr.Unprocessable(fmt.Sprintf("supersedes names a %s decision; only an accepted or proposed one can be superseded", status))
+			// A rejected decision is superseded to clear the merge gate. It
+			// keeps its status, so the rejection stays on record.
+			if status == domain.DecisionSuperseded {
+				return apperr.Unprocessable("supersedes names a superseded decision; supersede the one that replaced it")
 			}
 			if r == domain.RiskHigh && risk != domain.RiskHigh {
 				risk, supersedesHigh = domain.RiskHigh, true

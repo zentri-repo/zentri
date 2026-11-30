@@ -219,6 +219,16 @@ type Intent struct {
 	Matched *Intent
 }
 
+// Decision is a high-risk decision of the branch's session that is
+// proposed or rejected, as the decision rule reads it.
+type Decision struct {
+	ID     uuid.UUID
+	Status domain.DecisionStatus
+	// Replaced says a decision of the same session supersedes this one and
+	// is accepted, or was accepted and was later superseded in turn.
+	Replaced bool
+}
+
 // Claim is one claim row on a changed file.
 type Claim struct {
 	Path       string
@@ -242,13 +252,16 @@ type Facts struct {
 	// unreleased one, and every one of the matched session's, released or
 	// not.
 	Claims []Claim
-	Now    time.Time
+	// Decisions are the matched session's high-risk decisions that are
+	// proposed or rejected. Only a lone match needs them loaded.
+	Decisions []Decision
+	Now       time.Time
 }
 
 // Rule names why a check failed.
 type Rule string
 
-// Rules (ADR-0008, section 4).
+// Rules (ADR-0008, section 4, and ADR-0009, section 4).
 const (
 	// RuleSession: a session branch names no session, or more than one.
 	RuleSession Rule = "session"
@@ -259,20 +272,26 @@ const (
 	RuleUnclaimed Rule = "unclaimed"
 	// RuleHeld: another session holds an active claim on a changed file.
 	RuleHeld Rule = "held"
+	// RuleDecision: the session has a high-risk decision that is proposed,
+	// or rejected and not replaced by an accepted one of the same session.
+	RuleDecision Rule = "decision"
 )
 
 // Finding is one reason the check failed.
 type Finding struct {
 	Rule Rule `json:"rule"`
-	// Path is the changed file, as sent. Null for session and duplicate.
+	// Path is the changed file, as sent. Null for session, duplicate, and
+	// decision.
 	Path *string `json:"path"`
 	// SessionID is the session the finding is about: the branch's own for
-	// unclaimed, the holder for held, and the one running the matched
-	// intent for duplicate.
+	// unclaimed and decision, the holder for held, and the one running the
+	// matched intent for duplicate.
 	SessionID *uuid.UUID `json:"session_id"`
 	// IntentID is that session's intent, or the matched intent for
 	// duplicate.
 	IntentID *uuid.UUID `json:"intent_id"`
+	// DecisionID is the decision that blocks the merge. Decision only.
+	DecisionID *uuid.UUID `json:"decision_id,omitempty"`
 }
 
 // Conclusion is the outcome of a check.
@@ -298,11 +317,12 @@ type Verdict struct {
 	FindingsOmitted int `json:"findings_omitted"`
 }
 
-// Decide applies the rules of ADR-0008, section 4. A session branch must
-// name exactly one session. Its files must all have been claimed by that
-// session, and its intent must not have run anyway against one still
-// active. On any branch, no other session may hold an active claim on a
-// changed file.
+// Decide applies the rules of ADR-0008, section 4, and ADR-0009, section 4.
+// A session branch must name exactly one session. Its files must all have
+// been claimed by that session, its intent must not have run anyway against
+// one still active, and none of its high-risk decisions may wait for review
+// or stand rejected. On any branch, no other session may hold an active
+// claim on a changed file.
 func Decide(f Facts) Verdict {
 	var found []Finding
 	var lines []string
@@ -320,6 +340,21 @@ func Decide(f Facts) Verdict {
 			m := in.Matched
 			found = append(found, Finding{Rule: RuleDuplicate, SessionID: m.SessionID, IntentID: &m.ID})
 			lines = append(lines, fmt.Sprintf("- **duplicate**: intent `%s` ran anyway against intent `%s`, which is still active.", in.ID, m.ID))
+		}
+		// The summary names a decision by ID only. Its title is agent text,
+		// and a check run can be public.
+		for _, d := range f.Decisions {
+			var line string
+			switch {
+			case d.Status == domain.DecisionProposed:
+				line = fmt.Sprintf("- **decision**: high-risk decision `%s` waits for a lead's review.", d.ID)
+			case d.Status == domain.DecisionRejected && !d.Replaced:
+				line = fmt.Sprintf("- **decision**: high-risk decision `%s` was rejected, and no accepted decision of this session supersedes it.", d.ID)
+			default:
+				continue
+			}
+			found = append(found, Finding{Rule: RuleDecision, SessionID: &own.ID, IntentID: ownIntent(own), DecisionID: &d.ID})
+			lines = append(lines, line)
 		}
 	}
 

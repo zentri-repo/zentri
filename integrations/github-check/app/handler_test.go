@@ -295,18 +295,20 @@ func TestFailingVerdictListsFindings(t *testing.T) {
 		Findings: []app.Finding{
 			{Rule: "held", Path: "auth/login.go", SessionID: "s-1", IntentID: "i-1"},
 			{Rule: "unclaimed", Path: "evil```\n# heading.go", SessionID: "s-2", IntentID: "i-2"},
+			{Rule: "decision", SessionID: "s-2", IntentID: "i-2", DecisionID: "d-1"},
 		},
 	}
 	f.send("pull_request", prEvent(t, "synchronize"))
 	run := f.onlyRun(t)
-	if run.Conclusion != app.Failure || !strings.Contains(run.Title, "2 findings") {
+	if run.Conclusion != app.Failure || !strings.Contains(run.Title, "3 findings") {
 		t.Fatalf("run = %+v", run)
 	}
 	if strings.Contains(run.Summary, "[see](") {
 		t.Fatalf("summary renders a link: %q", run.Summary)
 	}
 	if !strings.Contains(run.Text, "held: auth/login.go (session s-1, intent i-1)") ||
-		!strings.Contains(run.Text, "unclaimed: evil```# heading.go (session s-2, intent i-2)") {
+		!strings.Contains(run.Text, "unclaimed: evil```# heading.go (session s-2, intent i-2)") ||
+		!strings.Contains(run.Text, "decision: decision d-1 (session s-2, intent i-2)") {
 		t.Fatalf("text = %q", run.Text)
 	}
 	if !strings.HasPrefix(run.Text, "````\n") || !strings.HasSuffix(run.Text, "\n````") {

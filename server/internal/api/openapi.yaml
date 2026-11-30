@@ -1416,8 +1416,8 @@ paths:
         The proposer is the user who owns the proposing session. No session
         token may review, so an agent never approves a proposal (T2). One
         decision takes one review, which is audited and never changed. An
-        approval of a decision that supersedes another marks the older one
-        `superseded`. The proposing session and the proposer get a
+        approval of a decision that supersedes an accepted or proposed one
+        marks the older one `superseded`. A rejected one stays `rejected`. The proposing session and the proposer get a
         `decision_decided` notice. A decision that is no longer `proposed`
         gets 409.
       parameters:
@@ -1928,8 +1928,8 @@ components:
       required: [rule, path, session_id, intent_id]
       properties:
         rule: { type: string, enum: [session, unclaimed, held, duplicate, decision] }
-        path: { type: [string, "null"], description: "The changed file as sent. Null for session and duplicate." }
-        session_id: { type: [string, "null"], format: uuid, description: "The branch's session for unclaimed, the holder for held, and the session running the matched intent for duplicate." }
+        path: { type: [string, "null"], description: "The changed file as sent. Null for session, duplicate, and decision." }
+        session_id: { type: [string, "null"], format: uuid, description: "The branch's session for unclaimed and decision, the holder for held, and the session running the matched intent for duplicate." }
         intent_id: { type: [string, "null"], format: uuid, description: "That session's intent, or the matched intent for duplicate." }
         decision_id: { type: string, format: uuid, description: "decision only: the high-risk decision that blocks the merge." }
     IntentRegisterInput:
@@ -2372,7 +2372,13 @@ components:
         consequences: { type: string, minLength: 1, maxLength: 4096 }
         alternatives: { type: string, maxLength: 4096 }
         risk: { $ref: "#/components/schemas/Risk" }
-        supersedes: { type: string, format: uuid, description: "A decision of the same project this one replaces." }
+        supersedes:
+          type: string
+          format: uuid
+          description: >-
+            A decision of the same project this one replaces, which is not
+            already superseded. A rejected decision stays rejected, and an
+            accepted successor from the same session clears its merge gate.
     Review:
       type: object
       required: [id, reviewer, verdict, redacted, created_at]

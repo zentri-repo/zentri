@@ -352,6 +352,60 @@ func TestSessionWithoutAnIntent(t *testing.T) {
 	}
 }
 
+// ADR-0009, section 4: a high-risk decision of the session blocks the merge
+// while it waits for review, or stands rejected with no accepted successor
+// from the same session.
+func TestDecisionRule(t *testing.T) {
+	cases := []struct {
+		name     string
+		status   domain.DecisionStatus
+		replaced bool
+		fails    string
+	}{
+		{"waiting for review", domain.DecisionProposed, false, "waits for a lead's review"},
+		{"rejected", domain.DecisionRejected, false, "was rejected"},
+		{"rejected and replaced", domain.DecisionRejected, true, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newScene()
+			d := Decision{ID: uuid.New(), Status: tc.status, Replaced: tc.replaced}
+			f := s.facts("a.go")
+			f.Claims = []Claim{live("a.go", s.own)}
+			f.Decisions = []Decision{d}
+			v := Decide(f)
+			if tc.fails == "" {
+				if v.Conclusion != Success {
+					t.Fatalf("got %s", rules(v))
+				}
+				return
+			}
+			if rules(v) != "decision:-" {
+				t.Fatalf("got %s", rules(v))
+			}
+			got := v.Findings[0]
+			if *got.DecisionID != d.ID || *got.SessionID != s.own.ID || *got.IntentID != s.ownInt.ID {
+				t.Fatalf("finding %+v", got)
+			}
+			if !strings.Contains(v.Summary, "`"+d.ID.String()+"` "+tc.fails) {
+				t.Fatalf("summary %q", v.Summary)
+			}
+		})
+	}
+}
+
+// Decisions are read for the branch's session only. A branch that names no
+// session has none to block on.
+func TestDecisionRuleNeedsTheSession(t *testing.T) {
+	s := newScene()
+	f := s.facts()
+	f.Sessions = nil
+	f.Decisions = []Decision{{ID: uuid.New(), Status: domain.DecisionProposed}}
+	if got := rules(Decide(f)); got != "session:-" {
+		t.Fatalf("got %s", got)
+	}
+}
+
 func TestSessionBranchMustNameExactlyOneSession(t *testing.T) {
 	s := newScene()
 	for name, sessions := range map[string][]Session{"none": nil, "two": {s.own, s.other}} {

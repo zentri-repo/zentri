@@ -284,8 +284,12 @@ func findingsText(findings []Finding) string {
 		if i > 0 {
 			lines.WriteByte('\n')
 		}
+		subject := cleanLine(f.Path, 4096)
+		if f.DecisionID != "" {
+			subject = "decision " + cleanLine(f.DecisionID, 64)
+		}
 		fmt.Fprintf(&lines, "%s: %s (session %s, intent %s)",
-			cleanLine(f.Rule, 64), cleanLine(f.Path, 4096), cleanLine(f.SessionID, 64), cleanLine(f.IntentID, 64))
+			cleanLine(f.Rule, 64), subject, cleanLine(f.SessionID, 64), cleanLine(f.IntentID, 64))
 	}
 	body := lines.String()
 	fence := codeFence(body)

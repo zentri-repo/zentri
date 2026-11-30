@@ -199,7 +199,8 @@ func TestHighRiskWaitsForAnotherPerson(t *testing.T) {
 }
 
 // A decision superseding a high one is high. Approving it supersedes the
-// older one. A rejected decision cannot be superseded and stays rejected.
+// older one. A rejected decision can be superseded and stays rejected. A
+// superseded one cannot be superseded again.
 func TestSupersedeAndReject(t *testing.T) {
 	f := setup(t)
 	ctx := testdb.Ctx(t)
@@ -234,9 +235,21 @@ func TestSupersedeAndReject(t *testing.T) {
 	if got.Status != domain.DecisionRejected || got.DecidedAt == nil {
 		t.Fatalf("rejected = %+v", got)
 	}
-	again := input("Drop the users table later", "Drop table users next month.")
+	again := input("Archive old users instead", "Move users idle for a year to an archive table.")
 	again.Supersedes = &d3.ID
-	_, err = f.svc.Propose(ctx, f.agent.P, f.sess, again)
+	d4 := f.propose(t, again)
+	if d4.Status != domain.DecisionProposed || d4.Risk != domain.RiskHigh {
+		t.Fatalf("superseding a rejected decision = %+v", d4)
+	}
+	if _, err := f.svc.Review(ctx, f.lead.P, d4.ID, decisions.ReviewInput{Verdict: domain.VerdictApproved}); err != nil {
+		t.Fatal(err)
+	}
+	if old, _ := f.svc.Get(ctx, d3.ID); old.Status != domain.DecisionRejected {
+		t.Errorf("rejected decision after its successor's approval = %s", old.Status)
+	}
+	stale := input("Pick a third font", "Use Lato everywhere.")
+	stale.Supersedes = &d.ID
+	_, err = f.svc.Propose(ctx, f.agent.P, f.sess, stale)
 	wantCode(t, err, 422, "invalid_request")
 
 	// A decision in another project is not there for this session.

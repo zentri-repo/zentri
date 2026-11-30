@@ -62,6 +62,9 @@ func (s *Service) Run(ctx context.Context, p projects.Project, in Request) (Verd
 				if own.Intent, err = intentOf(ctx, tx, p.ID, own.ID); err != nil {
 					return err
 				}
+				if f.Decisions, err = blockingDecisions(ctx, tx, p.ID, own.ID); err != nil {
+					return err
+				}
 			}
 		}
 		var err error
@@ -125,6 +128,38 @@ func intentOf(ctx context.Context, q store.Querier, projectID, sessionID uuid.UU
 		in.Matched = &Intent{ID: *mID, Status: domain.IntentStatus(*mStatus), SessionID: mSession}
 	}
 	return &in, nil
+}
+
+// blockingDecisions returns the session's high-risk decisions that are
+// proposed or rejected, oldest first, each with whether a decision of the
+// same session replaced it. A successor that was accepted and later
+// superseded in turn still counts: a decision becomes superseded only when
+// an accepted one replaces it. The rows are not bounded by a limit. A
+// session holds at most decisions.MaxPendingPerSession proposed at once,
+// and only a person's review makes one rejected.
+func blockingDecisions(ctx context.Context, q store.Querier, projectID, sessionID uuid.UUID) ([]Decision, error) {
+	rows, err := q.Query(ctx, `
+		SELECT d.id, d.status,
+		       EXISTS (SELECT 1 FROM decisions n
+		               WHERE n.supersedes = d.id AND n.session_id = d.session_id
+		                 AND n.status IN ('accepted', 'superseded'))
+		FROM decisions d
+		WHERE d.session_id = $1 AND d.project_id = $2 AND d.risk = 'high' AND d.status IN ('proposed', 'rejected')
+		ORDER BY d.created_at, d.id`, sessionID, projectID)
+	if err != nil {
+		return nil, fmt.Errorf("mergecheck: decisions: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Decision, error) {
+		var d Decision
+		var status string
+		err := r.Scan(&d.ID, &status, &d.Replaced)
+		d.Status = domain.DecisionStatus(status)
+		return d, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("mergecheck: decisions: %w", err)
+	}
+	return out, nil
 }
 
 // claimsOn returns the claims on keys that a verdict reads: every live one

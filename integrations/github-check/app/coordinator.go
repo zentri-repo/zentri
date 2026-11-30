@@ -50,12 +50,14 @@ type MergeCheckResult struct {
 	Findings   []Finding  `json:"findings"`
 }
 
-// Finding is one broken rule on one path.
+// Finding is one broken rule on one path, or on one decision.
 type Finding struct {
 	Rule      string `json:"rule"`
 	Path      string `json:"path"`
 	SessionID string `json:"session_id"`
 	IntentID  string `json:"intent_id"`
+	// DecisionID is set for the decision rule (ADR-0009, section 4).
+	DecisionID string `json:"decision_id"`
 }
 
 // Coordinator runs the merge check.

@@ -17,6 +17,7 @@ import (
 
 	"zentri.dev/zentri/server/internal/auth"
 	"zentri.dev/zentri/server/internal/claims"
+	"zentri.dev/zentri/server/internal/decisions"
 	"zentri.dev/zentri/server/internal/domain"
 	"zentri.dev/zentri/server/internal/intents"
 	"zentri.dev/zentri/server/internal/mergecheck"
@@ -182,6 +183,73 @@ func TestDuplicateRuleFollowsTheMatchedIntent(t *testing.T) {
 
 // A branch names a session of the check's project only, and a suffix two
 // sessions share names neither.
+// ADR-0009, section 4, against Postgres: a high-risk decision blocks its
+// session's branch until a lead approves it. A rejected one blocks until an
+// accepted decision of the same session supersedes it, and that successor
+// still counts after it is superseded in turn.
+func TestDecisionRuleFollowsReviews(t *testing.T) {
+	w := testdb.NewWorld(t)
+	ctx := testdb.Ctx(t)
+	p := w.Project(t, "web")
+	ben, lea := w.User(t, "ben", domain.RoleEngineer), w.User(t, "lea", domain.RoleLead)
+	s, agent := w.Session(t, ben, p.ID)
+	s2, agent2 := w.Session(t, ben, p.ID)
+	propose := func(who testdb.Caller, session uuid.UUID, title string, supersedes *uuid.UUID) uuid.UUID {
+		t.Helper()
+		d, err := w.Decisions.Propose(ctx, who.P, session, decisions.Input{Title: title, Context: "Why " + title,
+			Decision: title + ".", Consequences: "Some.", Risk: domain.RiskHigh, Supersedes: supersedes})
+		if err != nil || d.Status != domain.DecisionProposed {
+			t.Fatalf("propose %q: %v %+v", title, err, d)
+		}
+		return d.ID
+	}
+	review := func(id uuid.UUID, verdict domain.Verdict) {
+		t.Helper()
+		if _, err := w.Decisions.Review(ctx, lea.P, id, decisions.ReviewInput{Verdict: verdict}); err != nil {
+			t.Fatalf("review: %v", err)
+		}
+	}
+	check := func(want string, blocking ...uuid.UUID) {
+		t.Helper()
+		v := run(t, w, p, request(branch(s.ID)))
+		if got := rules(v); got != want {
+			t.Fatalf("got %q, want %q: %s", got, want, v.Summary)
+		}
+		for i, id := range blocking {
+			if got := v.Findings[i].DecisionID; got == nil || *got != id || *v.Findings[i].SessionID != s.ID {
+				t.Fatalf("finding %d = %+v, want decision %s", i, v.Findings[i], id)
+			}
+		}
+	}
+
+	check("")
+	queue := propose(agent, s.ID, "Use a new job queue", nil)
+	check("decision:-", queue)
+	review(queue, domain.VerdictApproved)
+	check("")
+
+	drop := propose(agent, s.ID, "Drop the audit table", nil)
+	review(drop, domain.VerdictRejected)
+	check("decision:-", drop)
+	// Another session's accepted successor does not clear this session's
+	// rejection.
+	review(propose(agent2, s2.ID, "Archive the audit table", &drop), domain.VerdictApproved)
+	check("decision:-", drop)
+
+	archive := propose(agent, s.ID, "Archive audit rows", &drop)
+	check("decision:- decision:-", drop, archive)
+	review(archive, domain.VerdictApproved)
+	check("")
+	review(propose(agent, s.ID, "Archive audit rows monthly", &archive), domain.VerdictApproved)
+	check("")
+
+	// The other session's branch is checked against its own decisions, and
+	// its successor was accepted.
+	if got := rules(run(t, w, p, request(branch(s2.ID)))); got != "" {
+		t.Fatalf("second session's branch = %q", got)
+	}
+}
+
 func TestSessionMatchIsPerProjectAndUnique(t *testing.T) {
 	w := testdb.NewWorld(t)
 	ana := w.User(t, "ana", domain.RoleEngineer)
