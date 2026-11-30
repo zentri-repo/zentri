@@ -57,6 +57,8 @@ const (
 	IntentsStart           Action = "intents.start"
 	IntentThresholdsRead   Action = "intent_thresholds.read"
 	IntentThresholdsUpdate Action = "intent_thresholds.update"
+	RouterRead             Action = "router.read"
+	RouterUpdate           Action = "router.update"
 	UserNoticesList        Action = "user_notices.list"
 	UserNoticesAck         Action = "user_notices.ack"
 
@@ -170,6 +172,8 @@ var rules = map[Action][]rule{
 	IntentsStart:           {all(resourceOwner, role(domain.RoleEngineer)), role(domain.RoleLead)},
 	IntentThresholdsRead:   {role(domain.RoleViewer)},
 	IntentThresholdsUpdate: {role(domain.RoleLead)},
+	RouterRead:             {role(domain.RoleViewer)},
+	RouterUpdate:           {role(domain.RoleLead)},
 	UserNoticesList:        {human},
 	UserNoticesAck:         {human},
 

@@ -5,6 +5,9 @@
 package router_test
 
 import (
+	"encoding/json"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -205,5 +208,59 @@ func TestRecordShapes(t *testing.T) {
 		Auth: domain.AuthSubscription, Tier: domain.TierCheap, Model: "m", Rule: domain.RuleShortPrompt,
 		Classifier: domain.ClassifierRules}); err == nil {
 		t.Error("a subscription route with a model was stored")
+	}
+}
+
+// A lead turns the router on over the API, and a registration over the API
+// gets its route back.
+func TestRouterOverHTTP(t *testing.T) {
+	w := testdb.NewWorld(t)
+	p := w.Project(t, "web")
+	ben := w.User(t, "ben", domain.RoleEngineer)
+	lena := w.User(t, "lena", domain.RoleLead)
+	path := "/v1/projects/" + p.ID.String() + "/router"
+
+	res := w.Do(t, "GET", path, ben.Token, nil)
+	var v router.View
+	res.JSON(t, &v)
+	if res.Status != http.StatusOK || v.Enabled || v.UpdatedAt != nil || v.LLMAvailable || len(v.Defaults.CheapTerms) == 0 ||
+		!strings.Contains(string(res.Body), `"models":{},"frontier_terms":[],"cheap_terms":[]`) {
+		t.Fatalf("GET = %d %s", res.Status, res.Body)
+	}
+
+	on := map[string]any{"enabled": true, "models": map[string]any{"claude": claude}}
+	for _, c := range []struct {
+		name, token string
+		body        any
+		status      int
+	}{
+		{"engineer", ben.Token, on, http.StatusForbidden},
+		{"bad model", lena.Token, map[string]any{"models": map[string]any{"claude": map[string]string{"cheap": "a b", "frontier": "x"}}}, http.StatusBadRequest},
+		{"unknown agent", lena.Token, map[string]any{"models": map[string]any{"cursor": claude}}, http.StatusBadRequest},
+		{"unknown field", lena.Token, map[string]any{"enabled": true, "proxy": true}, http.StatusBadRequest},
+		{"lead", lena.Token, on, http.StatusOK},
+	} {
+		if res := w.Do(t, "PUT", path, c.token, c.body); res.Status != c.status {
+			t.Errorf("%s: PUT = %d %s, want %d", c.name, res.Status, res.Body, c.status)
+		}
+	}
+	var audited int
+	if err := w.Owner.QueryRow(testdb.Ctx(t), `SELECT count(*) FROM audit_log WHERE action = 'router.update' AND project_id = $1`,
+		p.ID).Scan(&audited); err != nil || audited != 1 {
+		t.Errorf("router.update audited %d times, %v", audited, err)
+	}
+
+	regPath := "/v1/projects/" + p.ID.String() + "/intents"
+	res = w.Do(t, "POST", regPath, ben.Token, map[string]any{
+		"prompt": "Fix the typo in README.md", "route": map[string]string{"agent": "claude", "auth": "api_key"},
+	})
+	var reg struct{ Route json.RawMessage }
+	res.JSON(t, &reg)
+	if want := `{"agent":"claude","auth":"api_key","tier":"cheap","model":"claude-haiku-4-5","rule":"cheap_term","classifier":"rules"}`; res.Status != http.StatusCreated || string(reg.Route) != want {
+		t.Errorf("register = %d %s, want route %s", res.Status, res.Body, want)
+	}
+	res = w.Do(t, "POST", regPath, ben.Token, map[string]any{"prompt": "Add a dark mode", "route": map[string]string{"agent": "aider"}})
+	if res.Status != http.StatusBadRequest {
+		t.Errorf("unknown agent register = %d %s", res.Status, res.Body)
 	}
 }

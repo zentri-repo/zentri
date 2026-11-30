@@ -40,6 +40,8 @@ tags:
     description: An intent's PRD and its revisions (ADR-0009).
   - name: stats
     description: Value metrics computed from the coordinator's rows (ADR-0009).
+  - name: router
+    description: The optional model router that picks a cheap or frontier model per session (ADR-0011).
 paths:
   /healthz:
     get:
@@ -1103,9 +1105,19 @@ paths:
         active registration with no `check`, and `waited_on` names the
         intent it queued behind, if any. The session token shows only in
         this response. An intent that is not `queued` is 409
-        `intent_not_queued`.
+        `intent_not_queued`. A `route` asks the model router (ADR-0011)
+        for a model, classified on the stored raw prompt.
       parameters:
         - $ref: "#/components/parameters/IntentID"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                route: { $ref: "#/components/schemas/RouteRequest" }
       responses:
         "201":
           description: Started.
@@ -1154,6 +1166,50 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/IntentThresholdsView" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/projects/{project_id}/router:
+    get:
+      operationId: getProjectRouter
+      tags: [router]
+      summary: Read a project's model router settings
+      parameters:
+        - $ref: "#/components/parameters/ProjectID"
+      responses:
+        "200":
+          description: The settings, the built-in terms, and whether an LLM is configured for the tiebreak.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RouterView" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+    put:
+      operationId: setProjectRouter
+      tags: [router]
+      summary: Replace a project's model router settings (lead or above)
+      description: |
+        The router is off until a lead enables it. It routes only sessions
+        whose user declares an API key, and the CLI applies the model as
+        the agent's own model flag. Nothing is proxied (ADR-0011).
+      parameters:
+        - $ref: "#/components/parameters/ProjectID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RouterConfig" }
+      responses:
+        "200":
+          description: The settings after the change.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RouterView" }
         "400": { $ref: "#/components/responses/Invalid" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -1977,6 +2033,7 @@ components:
             - $ref: "#/components/schemas/Resolution"
             - { type: string, enum: [""] }
         accept_default: { type: boolean, description: "Use the match's default choice when resolution is empty, as zt start --yes does." }
+        route: { $ref: "#/components/schemas/RouteRequest" }
     Extraction:
       type: object
       required: [normalized_text, summary, touched_areas, ticket_ref, extractor]
@@ -2083,6 +2140,7 @@ components:
             - { type: "null" }
         token: { type: string, description: "The session token, zt_s_. Shown only once." }
         token_info: { $ref: "#/components/schemas/TokenInfo" }
+        route: { $ref: "#/components/schemas/Route" }
     IntentStarted:
       type: object
       required: [registered, intent, session, token, token_info]
@@ -2092,6 +2150,7 @@ components:
         session: { $ref: "#/components/schemas/Session" }
         token: { type: string, description: "The session token, zt_s_. Shown only once." }
         token_info: { $ref: "#/components/schemas/TokenInfo" }
+        route: { $ref: "#/components/schemas/Route" }
         waited_on:
           type: object
           description: The intent this one queued behind. Absent when it queued behind none.
@@ -2298,6 +2357,79 @@ components:
         override: { $ref: "#/components/schemas/IntentThresholdsOverride" }
         embedding_model: { type: string }
         updated_at: { type: [string, "null"], format: date-time }
+    AgentKind: { type: string, enum: [claude, codex, opencode] }
+    RouteRequest:
+      type: object
+      additionalProperties: false
+      required: [agent]
+      description: Asks the model router for a model. Only a registration that starts a session is routed.
+      properties:
+        agent: { $ref: "#/components/schemas/AgentKind" }
+        auth:
+          type: string
+          enum: [api_key, subscription, ""]
+          description: "How the user says the agent authenticates. Empty means subscription, which never gets a model. The coordinator reads no credential."
+    Route:
+      type: object
+      required: [agent, auth]
+      description: |
+        The router's decision. model is set exactly when the route applies
+        one, and the CLI passes it as the agent's model flag. tier, rule,
+        and classifier are absent when the router is off or no prompt was
+        there to classify.
+      properties:
+        agent: { $ref: "#/components/schemas/AgentKind" }
+        auth: { type: string, enum: [api_key, subscription] }
+        tier: { type: string, enum: [cheap, frontier] }
+        model: { type: string }
+        rule: { type: string, enum: [frontier_term, long_prompt, cheap_term, short_prompt, default] }
+        classifier: { type: string, enum: [rules, llm] }
+        skipped: { type: string, enum: [disabled, subscription, no_model, no_prompt] }
+    RouterModels:
+      type: object
+      additionalProperties: false
+      required: [cheap, frontier]
+      properties:
+        cheap: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}$" }
+        frontier: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}$" }
+    RouterTerms:
+      type: array
+      maxItems: 64
+      items: { type: string, maxLength: 40, description: "One word of letters and digits, matched case-insensitively." }
+    RouterConfig:
+      type: object
+      additionalProperties: false
+      properties:
+        enabled: { type: boolean }
+        models:
+          type: object
+          description: The cheap and frontier model per agent. An agent with no entry gets no model.
+          propertyNames: { $ref: "#/components/schemas/AgentKind" }
+          additionalProperties: { $ref: "#/components/schemas/RouterModels" }
+        frontier_terms: { $ref: "#/components/schemas/RouterTerms" }
+        cheap_terms: { $ref: "#/components/schemas/RouterTerms" }
+        llm: { type: boolean, description: "Ask the configured LLM when no rule but the default matched. The prompt goes to that LLM only then." }
+    RouterView:
+      type: object
+      required: [enabled, models, frontier_terms, cheap_terms, llm, defaults, llm_available, updated_at]
+      properties:
+        enabled: { type: boolean }
+        models:
+          type: object
+          propertyNames: { $ref: "#/components/schemas/AgentKind" }
+          additionalProperties: { $ref: "#/components/schemas/RouterModels" }
+        frontier_terms: { $ref: "#/components/schemas/RouterTerms" }
+        cheap_terms: { $ref: "#/components/schemas/RouterTerms" }
+        llm: { type: boolean }
+        defaults:
+          type: object
+          required: [frontier_terms, cheap_terms]
+          description: The built-in terms. The project's terms add to them.
+          properties:
+            frontier_terms: { type: array, items: { type: string } }
+            cheap_terms: { type: array, items: { type: string } }
+        llm_available: { type: boolean, description: "Whether the coordinator has an LLM for the tiebreak." }
+        updated_at: { type: [string, "null"], format: date-time }
     UserRef:
       type: object
       required: [id, handle]
@@ -2490,7 +2622,7 @@ components:
     ProjectStats:
       type: object
       required: [project_id, days, since, until, duplicates_prevented, conflicts_avoided, answers_reused,
-                 time_to_answer, questions, decisions]
+                 time_to_answer, questions, decisions, routing]
       properties:
         project_id: { type: string, format: uuid }
         days: { type: integer }
@@ -2521,3 +2653,11 @@ components:
             approved: { type: integer, minimum: 0 }
             rejected: { type: integer, minimum: 0 }
             auto_accepted: { type: integer, minimum: 0, description: "Low-risk decisions accepted when proposed." }
+        routing:
+          type: object
+          required: [cheap, frontier, skipped]
+          description: Model router routes recorded in the window. cheap and frontier count routes that applied a model.
+          properties:
+            cheap: { type: integer, minimum: 0 }
+            frontier: { type: integer, minimum: 0 }
+            skipped: { type: integer, minimum: 0, description: "Routes that applied no model: subscription, no model for the agent, or no prompt." }

@@ -175,6 +175,8 @@ func TestAuthorizationEveryRoute(t *testing.T) {
 		"startIntent":            "1 1 1 0 0 0 0 0 0 0 0",
 		"getIntentThresholds":    "1 1 1 1 1 1 0 0 0 0 0",
 		"setIntentThresholds":    "1 1 0 0 0 0 0 0 0 0 0",
+		"getProjectRouter":       "1 1 1 1 1 1 0 0 0 0 0",
+		"setProjectRouter":       "1 1 0 0 0 0 0 0 0 0 0",
 		"listUserNotices":        "1 1 1 1 1 1 0 0 0 0 1",
 		"ackUserNotices":         "1 1 1 1 1 1 0 0 0 0 1",
 		"askQuestion":            "0 0 0 0 0 0 1 0 0 0 0",
@@ -310,6 +312,7 @@ func TestOtherOrgsSeeNothing(t *testing.T) {
 		"/v1/sessions/" + c.session.String() + "/diff",
 		"/v1/projects/" + c.project.String() + "/intents",
 		"/v1/projects/" + c.project.String() + "/intent-thresholds",
+		"/v1/projects/" + c.project.String() + "/router",
 		"/v1/intents/" + c.intent.String(),
 	} {
 		if res := c.w.Do(t, "GET", path, f, nil); res.Status != http.StatusNotFound {

@@ -119,7 +119,7 @@ func (w *World) UseModels(t testing.TB, cfg intents.Config) {
 		DB: w.App, Auth: w.Auth, Projects: w.Projects, Sessions: w.Sessions, Claims: w.Claims,
 		Notices: w.Notices, Intents: w.Intents, Plans: w.Plans, MergeCheck: w.MergeCheck,
 		Questions: w.Questions, Decisions: w.Decisions, PRD: w.PRD, Stats: w.Stats,
-		Metrics: w.Metrics, Log: w.log, Clock: w.Clock,
+		Router: w.Router, Metrics: w.Metrics, Log: w.log, Clock: w.Clock,
 	})
 }
 

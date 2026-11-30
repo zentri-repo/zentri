@@ -36,6 +36,7 @@ import (
 	"zentri.dev/zentri/server/internal/projects"
 	"zentri.dev/zentri/server/internal/questions"
 	"zentri.dev/zentri/server/internal/ratelimit"
+	"zentri.dev/zentri/server/internal/router"
 	"zentri.dev/zentri/server/internal/sessions"
 	"zentri.dev/zentri/server/internal/stats"
 	"zentri.dev/zentri/server/internal/telemetry"
@@ -73,7 +74,9 @@ type Deps struct {
 	Decisions *decisions.Service
 	PRD       *prd.Service
 	Stats     *stats.Service
-	Metrics   *telemetry.Metrics
+	// Router serves ADR-0011.
+	Router  *router.Service
+	Metrics *telemetry.Metrics
 	// EmbedderModel names the intent embedder, for GET /v1/server.
 	EmbedderModel string
 	// MetricsPublic serves /metrics without a token. Set it only when the

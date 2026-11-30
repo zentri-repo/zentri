@@ -63,7 +63,8 @@ func TestModelsFromEnvDefaultsToOffline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Embedder.Model() != intents.HashModel || cfg.LLM != nil || cfg.Sealer != nil || cfg.Timeout != 0 {
+	if cfg.Embedder.Model() != intents.HashModel || cfg.LLM != nil || cfg.Sealer != nil || cfg.Timeout != 0 ||
+		cfg.Tiebreaker != nil {
 		t.Fatalf("defaults = %+v", cfg)
 	}
 }
@@ -109,7 +110,7 @@ func TestModelsFromEnvReadsKeysFromFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Sealer == nil || cfg.LLM == nil || cfg.Judge == nil || cfg.Timeout != 2*time.Second {
+	if cfg.Sealer == nil || cfg.LLM == nil || cfg.Judge == nil || cfg.Tiebreaker == nil || cfg.Timeout != 2*time.Second {
 		t.Fatalf("cfg = %+v", cfg)
 	}
 	if cfg.LLM.Model() != "openai/small" || cfg.Embedder.Model() != "openai/text-embedding-3-small@768" {

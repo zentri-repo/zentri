@@ -96,6 +96,8 @@ var expected = map[Action]string{
 	IntentsStart:            "FFFF........",
 	IntentThresholdsRead:    "FFFFFFF.....",
 	IntentThresholdsUpdate:  "FFF.........",
+	RouterRead:              "FFFFFFF.....",
+	RouterUpdate:            "FFF.........",
 	UserNoticesList:         "FFFFFFF.....",
 	UserNoticesAck:          "FFFFFFF.....",
 	MCPConnect:              ".......F....",

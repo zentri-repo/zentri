@@ -13,6 +13,7 @@ import (
 	"zentri.dev/zentri/server/internal/intents"
 	"zentri.dev/zentri/server/internal/modelclient"
 	"zentri.dev/zentri/server/internal/questions"
+	"zentri.dev/zentri/server/internal/router"
 )
 
 // Environment variables for the intent pipeline's models (ADR-0006).
@@ -53,6 +54,9 @@ type modelSet struct {
 	// Phraser is nil unless the phrase step is on. Questions then use the
 	// template alone.
 	Phraser questions.Phraser
+	// Tiebreaker is the LLM whenever one is configured. The model router
+	// asks it only for a project that turned llm on (ADR-0011).
+	Tiebreaker router.Tiebreaker
 }
 
 // modelsFromEnv builds the pipeline's models. withSealer loads the raw-prompt
@@ -109,6 +113,7 @@ func modelsFromEnvCached(getenv func(string) string, withSealer bool, cache mode
 		if steps.phrase {
 			cfg.Phraser = llm
 		}
+		cfg.Tiebreaker = llm
 	} else {
 		for _, k := range []string{envLLMModel, envLLMSteps, envLLMReasoning} {
 			if getenv(k) != "" {

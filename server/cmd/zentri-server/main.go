@@ -33,6 +33,7 @@ import (
 	"zentri.dev/zentri/server/internal/prd"
 	"zentri.dev/zentri/server/internal/projects"
 	"zentri.dev/zentri/server/internal/questions"
+	"zentri.dev/zentri/server/internal/router"
 	"zentri.dev/zentri/server/internal/sessions"
 	"zentri.dev/zentri/server/internal/stats"
 	"zentri.dev/zentri/server/internal/store"
@@ -191,6 +192,8 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 			log.Warn("the LLM judge is off", "reason", "it reads raw prompts, and "+envDataKeyFile+" is unset")
 		}
 	}
+	routerSvc := router.NewService(pool, clk, models.Tiebreaker)
+	models.Router = routerSvc
 	intentSvc := intents.NewService(pool, clk, models.Config, metrics, log)
 	// Slice A registers no external channel: the in-app notices are the
 	// record (ADR-0009, section 7). A Slack channel plugs in here.
@@ -220,6 +223,7 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 			Decisions:  decisionSvc,
 			PRD:        prd.NewService(pool, clk),
 			Stats:      stats.NewService(pool, clk),
+			Router:     routerSvc,
 			Metrics:    metrics,
 			// Beyond loopback, /metrics needs a token (ADR-0008).
 			MetricsPublic: api.LoopbackAddr(cfg.addr),

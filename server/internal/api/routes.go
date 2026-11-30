@@ -74,6 +74,8 @@ var routes = []Route{
 	{Method: "POST", Pattern: "/v1/intents/{intent_id}/start", OperationID: "startIntent", Action: auth.IntentsStart, h: startIntent},
 	{Method: "GET", Pattern: "/v1/projects/{project_id}/intent-thresholds", OperationID: "getIntentThresholds", Action: auth.IntentThresholdsRead, h: getIntentThresholds},
 	{Method: "PUT", Pattern: "/v1/projects/{project_id}/intent-thresholds", OperationID: "setIntentThresholds", Action: auth.IntentThresholdsUpdate, h: setIntentThresholds},
+	{Method: "GET", Pattern: "/v1/projects/{project_id}/router", OperationID: "getProjectRouter", Action: auth.RouterRead, h: getProjectRouter},
+	{Method: "PUT", Pattern: "/v1/projects/{project_id}/router", OperationID: "setProjectRouter", Action: auth.RouterUpdate, h: setProjectRouter},
 	{Method: "GET", Pattern: "/v1/me/notices", OperationID: "listUserNotices", Action: auth.UserNoticesList, h: listUserNotices},
 	{Method: "POST", Pattern: "/v1/me/notices/ack", OperationID: "ackUserNotices", Action: auth.UserNoticesAck, h: ackUserNotices},
 
