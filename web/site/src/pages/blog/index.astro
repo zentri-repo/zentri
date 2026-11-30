@@ -1,0 +1,36 @@
+---
+// SPDX-License-Identifier: Apache-2.0
+import Base from '../../layouts/Base.astro';
+import { allPosts, formatDate, postPath } from '../../lib/blog';
+import { pages } from '../../lib/pages';
+
+const posts = await allPosts();
+---
+
+<Base page={pages.blog}>
+  <section class="wrap py-14 sm:py-20" aria-labelledby="blog-title">
+    <h1 id="blog-title" class="text-4xl sm:text-5xl">
+      Blog
+    </h1>
+    <p class="mt-6 max-w-2xl text-lg sm:text-xl">
+      Notes on running coding agents in parallel, and on building Zentri. Published posts are in the{' '}
+      <a href="/rss.xml">RSS feed</a>.
+    </p>
+    <ol class="mt-12 max-w-3xl border-t border-line">
+      {posts.map((post) => (
+        <li class="border-b border-line py-8">
+          <p class="flex flex-wrap items-center gap-3 text-muted">
+            <time datetime={post.data.pubDate.toISOString().slice(0, 10)}>
+              {formatDate(post.data.pubDate)}
+            </time>
+            {post.data.draft && <span class="tag">Draft</span>}
+          </p>
+          <h2 class="mt-2 text-2xl leading-snug">
+            <a href={postPath(post)}>{post.data.title}</a>
+          </h2>
+          <p class="mt-3">{post.data.description}</p>
+        </li>
+      ))}
+    </ol>
+  </section>
+</Base>
