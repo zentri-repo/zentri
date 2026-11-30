@@ -191,12 +191,82 @@ func (d Deps) status(ctx context.Context, arg string, asJSON bool) error {
 	return nil
 }
 
-// noticePayload is what the coordinator puts in intent notices.
+// noticePayload is what the coordinator puts in intent, question, and
+// decision notices.
 type noticePayload struct {
 	IntentID        string `json:"intent_id"`
 	MatchedIntentID string `json:"matched_intent_id"`
 	By              string `json:"by"`
 	Class           string `json:"class"`
+	// QuestionID, Question, Answer, and Source describe a question. To is
+	// the person it was asked of. Reminder marks a second notice.
+	QuestionID string `json:"question_id"`
+	Question   string `json:"question"`
+	Answer     string `json:"answer"`
+	Source     string `json:"source"`
+	To         string `json:"to"`
+	Reminder   bool   `json:"reminder"`
+	// DecisionID, Title, and Verdict describe a decision.
+	DecisionID string `json:"decision_id"`
+	Title      string `json:"title"`
+	Verdict    string `json:"verdict"`
+}
+
+// questionNotice says a question notice, with the command that acts on
+// it. It is empty when the payload names no question.
+func questionNotice(kind string, p noticePayload, by string) string {
+	if !uuidPattern.MatchString(p.QuestionID) {
+		return ""
+	}
+	id, text := short(p.QuestionID), truncate(p.Question, 80)
+	switch kind {
+	case client.NoticeQuestionAsked:
+		return fmt.Sprintf("%s%s's agent asks you question %s (zt questions answer %s): %s",
+			reminder(p), by, id, p.QuestionID, text)
+	case client.NoticeQuestionEscalated:
+		to := "its recipient"
+		if p.To != "" {
+			to = "@" + client.Clean(p.To)
+		}
+		return fmt.Sprintf("Question %s to %s is still unanswered (zt questions answer %s): %s", id, to, p.QuestionID, text)
+	case client.NoticeQuestionAnswered:
+		from := by + " answered"
+		if p.Source == client.AnswerReuse {
+			from = "An earlier answer fits"
+		}
+		return fmt.Sprintf("%s question %s (zt questions show %s): %s", from, id, p.QuestionID, truncate(p.Answer, 80))
+	case client.NoticeQuestionExpired:
+		return fmt.Sprintf("Nobody answered question %s in time (zt questions show %s): %s", id, p.QuestionID, text)
+	}
+	return ""
+}
+
+// decisionNotice says a decision notice, with the command that acts on
+// it. It is empty when the payload names no decision.
+func decisionNotice(kind string, p noticePayload, by string) string {
+	if !uuidPattern.MatchString(p.DecisionID) {
+		return ""
+	}
+	id, title := short(p.DecisionID), truncate(p.Title, 80)
+	switch kind {
+	case client.NoticeDecisionPending:
+		return fmt.Sprintf("%sDecision %s from %s's agent needs a review (zt decisions show %s, then approve or reject): %s",
+			reminder(p), id, by, p.DecisionID, title)
+	case client.NoticeDecisionDecided:
+		verdict := "reviewed"
+		if p.Verdict == client.VerdictApproved || p.Verdict == client.VerdictRejected {
+			verdict = p.Verdict
+		}
+		return fmt.Sprintf("%s %s decision %s (zt decisions show %s): %s", by, verdict, id, p.DecisionID, title)
+	}
+	return ""
+}
+
+func reminder(p noticePayload) string {
+	if p.Reminder {
+		return "Reminder: "
+	}
+	return ""
 }
 
 // noticeText says a notice in plain words.
@@ -218,6 +288,14 @@ func noticeText(n client.UserNotice) string {
 		if json.Unmarshal(n.Payload, &u) == nil && uuidPattern.MatchString(u.IntentID) {
 			return fmt.Sprintf("Your queued intent %s can start: intent %s is %s. Run: zt start --queued %s",
 				short(u.IntentID), short(u.WaitedOn), client.Clean(u.WaitedOnStatus), u.IntentID)
+		}
+	case client.NoticeQuestionAsked, client.NoticeQuestionEscalated, client.NoticeQuestionAnswered, client.NoticeQuestionExpired:
+		if s := questionNotice(n.Kind, p, by); s != "" {
+			return s
+		}
+	case client.NoticeDecisionPending, client.NoticeDecisionDecided:
+		if s := decisionNotice(n.Kind, p, by); s != "" {
+			return s
 		}
 	}
 	return fmt.Sprintf("%s notice from %s.", client.Clean(n.Kind), by)

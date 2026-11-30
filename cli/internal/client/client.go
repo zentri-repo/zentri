@@ -422,3 +422,81 @@ func (c *Client) UserNotices(ctx context.Context, unacked bool) ([]UserNotice, e
 	}
 	return out.Notices, c.do(ctx, http.MethodGet, "/v1/me/notices", q, nil, &out)
 }
+
+// Questions lists a project's questions, newest first.
+func (c *Client) Questions(ctx context.Context, projectID string, f QuestionQuery) ([]Question, error) {
+	q := url.Values{}
+	if len(f.Statuses) > 0 {
+		q.Set("status", strings.Join(f.Statuses, ","))
+	}
+	if f.Answerable {
+		q.Set("answerable", "true")
+	}
+	if f.Mine {
+		q.Set("mine", "true")
+	}
+	if f.Limit > 0 {
+		q.Set("limit", strconv.Itoa(f.Limit))
+	}
+	var out struct {
+		Questions []Question `json:"questions"`
+	}
+	return out.Questions, c.do(ctx, http.MethodGet, "/v1/projects/"+url.PathEscape(projectID)+"/questions", q, nil, &out)
+}
+
+// Question reads one question.
+func (c *Client) Question(ctx context.Context, id string) (Question, error) {
+	var out Question
+	return out, c.do(ctx, http.MethodGet, "/v1/questions/"+url.PathEscape(id), nil, nil, &out)
+}
+
+// AnswerQuestion answers an open question and returns it answered. A 409
+// with code CodeQuestionClosed means it is no longer open.
+func (c *Client) AnswerQuestion(ctx context.Context, id string, in AnswerInput) (Question, error) {
+	var out Question
+	return out, c.do(ctx, http.MethodPost, "/v1/questions/"+url.PathEscape(id)+"/answer", nil, in, &out)
+}
+
+// Decisions lists a project's decisions: newest first, or by similarity to
+// a non-empty Q.
+func (c *Client) Decisions(ctx context.Context, projectID string, f DecisionQuery) ([]Decision, error) {
+	q := url.Values{}
+	if f.Q != "" {
+		q.Set("q", f.Q)
+	}
+	if len(f.Statuses) > 0 {
+		q.Set("status", strings.Join(f.Statuses, ","))
+	}
+	if f.Limit > 0 {
+		q.Set("limit", strconv.Itoa(f.Limit))
+	}
+	var out struct {
+		Decisions []Decision `json:"decisions"`
+	}
+	return out.Decisions, c.do(ctx, http.MethodGet, "/v1/projects/"+url.PathEscape(projectID)+"/decisions", q, nil, &out)
+}
+
+// Decision reads one decision.
+func (c *Client) Decision(ctx context.Context, id string) (Decision, error) {
+	var out Decision
+	return out, c.do(ctx, http.MethodGet, "/v1/decisions/"+url.PathEscape(id), nil, nil, &out)
+}
+
+// ReviewDecision approves or rejects a proposed decision and returns it
+// decided. A 409 with code CodeDecisionNotProposed means it is no longer
+// proposed. A 403 means the caller may not review it.
+func (c *Client) ReviewDecision(ctx context.Context, id string, in ReviewInput) (Decision, error) {
+	var out Decision
+	return out, c.do(ctx, http.MethodPost, "/v1/decisions/"+url.PathEscape(id)+"/review", nil, in, &out)
+}
+
+// ProjectStats reads a project's value metrics over the last days days. Zero
+// days means the server's default.
+func (c *Client) ProjectStats(ctx context.Context, projectID string, days int) (ProjectStats, error) {
+	q := url.Values{}
+	if days > 0 {
+		q.Set("days", strconv.Itoa(days))
+	}
+	var out ProjectStats
+	return out, c.do(ctx, http.MethodGet, "/v1/projects/"+url.PathEscape(projectID)+"/stats", q, nil, &out)
+}

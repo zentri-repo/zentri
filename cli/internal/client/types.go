@@ -43,6 +43,13 @@ const (
 	NoticeOverlapPlan         = "overlap_plan"
 	NoticeOverlapSymbol       = "overlap_symbol"
 	NoticeSymbolNearDuplicate = "symbol_near_duplicate"
+	// Questions and decisions (ADR-0009).
+	NoticeQuestionAsked     = "question_asked"
+	NoticeQuestionEscalated = "question_escalated"
+	NoticeQuestionAnswered  = "question_answered"
+	NoticeQuestionExpired   = "question_expired"
+	NoticeDecisionPending   = "decision_pending"
+	NoticeDecisionDecided   = "decision_decided"
 )
 
 // TokenInfo describes a token. The CLI keeps no display prefix: it is the
@@ -342,4 +349,211 @@ type SnapshotResult struct {
 	Redacted   bool      `json:"redacted"`
 	Overlaps   []Overlap `json:"overlaps"`
 	Digest     string    `json:"digest,omitempty"`
+}
+
+// The question, decision, and stats types hold every field of their schema:
+// `--json` prints them back whole.
+
+// UserRef names a user.
+type UserRef struct {
+	ID     string `json:"id"`
+	Handle string `json:"handle"`
+}
+
+// Question statuses.
+const (
+	QuestionOpen     = "open"
+	QuestionAnswered = "answered"
+	QuestionExpired  = "expired"
+)
+
+// QuestionStatuses lists every question status.
+var QuestionStatuses = []string{QuestionOpen, QuestionAnswered, QuestionExpired}
+
+// AnswerReuse is the Source of an answer copied from an earlier answer a
+// person gave.
+const AnswerReuse = "reuse"
+
+// Error codes of answering and reviewing.
+const (
+	CodeQuestionClosed      = "question_closed"
+	CodeDecisionNotProposed = "decision_not_proposed"
+	CodeForbidden           = "forbidden"
+)
+
+// ReusedFrom is the person's answer a reused answer copies.
+type ReusedFrom struct {
+	AnswerID   string  `json:"answer_id"`
+	QuestionID string  `json:"question_id"`
+	Similarity float64 `json:"similarity"`
+}
+
+// Answer is the one answer a question takes. Option counts from 1 and is 0
+// for free text. Text holds the free text or the chosen option's text.
+type Answer struct {
+	ID         string      `json:"id"`
+	Source     string      `json:"source"`
+	AnsweredBy *UserRef    `json:"answered_by,omitempty"`
+	Option     int         `json:"option,omitempty"`
+	Text       string      `json:"text"`
+	Redacted   bool        `json:"redacted"`
+	ReusedFrom *ReusedFrom `json:"reused_from,omitempty"`
+	CreatedAt  time.Time   `json:"created_at"`
+}
+
+// Question is a question an agent asked a person. Text is the agent's words
+// and the record. PhrasedText is what the recipient reads first.
+type Question struct {
+	ID          string     `json:"id"`
+	ProjectID   string     `json:"project_id"`
+	SessionID   string     `json:"session_id"`
+	IntentID    *string    `json:"intent_id"`
+	Kind        string     `json:"kind"`
+	Status      string     `json:"status"`
+	Blocking    bool       `json:"blocking"`
+	Text        string     `json:"text"`
+	Context     string     `json:"context,omitempty"`
+	Options     []string   `json:"options"`
+	PhrasedText string     `json:"phrased_text"`
+	PhrasedFor  string     `json:"phrased_for"`
+	PhrasedBy   string     `json:"phrased_by"`
+	Redacted    bool       `json:"redacted"`
+	AskedBy     UserRef    `json:"asked_by"`
+	Recipient   UserRef    `json:"recipient"`
+	AnswerFloor string     `json:"answer_floor"`
+	CreatedAt   time.Time  `json:"created_at"`
+	RemindAt    time.Time  `json:"remind_at"`
+	EscalateAt  time.Time  `json:"escalate_at"`
+	ExpireAt    time.Time  `json:"expire_at"`
+	ClosedAt    *time.Time `json:"closed_at,omitempty"`
+	Answer      *Answer    `json:"answer,omitempty"`
+}
+
+// QuestionQuery filters a project's questions. Empty Statuses means the
+// server's default, open. Zero Limit means its default.
+type QuestionQuery struct {
+	Statuses   []string
+	Answerable bool // only questions the caller's role may answer
+	Mine       bool // only questions sent to the caller
+	Limit      int
+}
+
+// MaxQuestionList is the most questions one list returns.
+const MaxQuestionList = 200
+
+// AnswerInput is an answer: an Option counted from 1, or free Text.
+type AnswerInput struct {
+	Option int    `json:"option,omitempty"`
+	Text   string `json:"text,omitempty"`
+}
+
+// Decision statuses.
+const (
+	DecisionProposed   = "proposed"
+	DecisionAccepted   = "accepted"
+	DecisionRejected   = "rejected"
+	DecisionSuperseded = "superseded"
+)
+
+// DecisionStatuses lists every decision status.
+var DecisionStatuses = []string{DecisionProposed, DecisionAccepted, DecisionRejected, DecisionSuperseded}
+
+// Review verdicts.
+const (
+	VerdictApproved = "approved"
+	VerdictRejected = "rejected"
+)
+
+// Review is the one review a decision takes.
+type Review struct {
+	ID        string    `json:"id"`
+	Reviewer  UserRef   `json:"reviewer"`
+	Verdict   string    `json:"verdict"`
+	Comment   string    `json:"comment,omitempty"`
+	Redacted  bool      `json:"redacted"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// Decision is a decision record an agent proposed. RiskReason says why the
+// server raised RiskStated to Risk, and is empty when it kept it.
+type Decision struct {
+	ID           string     `json:"id"`
+	ProjectID    string     `json:"project_id"`
+	SessionID    string     `json:"session_id"`
+	IntentID     *string    `json:"intent_id"`
+	ProposedBy   UserRef    `json:"proposed_by"`
+	Title        string     `json:"title"`
+	Context      string     `json:"context"`
+	Decision     string     `json:"decision"`
+	Consequences string     `json:"consequences"`
+	Alternatives string     `json:"alternatives,omitempty"`
+	Risk         string     `json:"risk"`
+	RiskStated   string     `json:"risk_stated"`
+	RiskReason   string     `json:"risk_reason,omitempty"`
+	Status       string     `json:"status"`
+	Supersedes   *string    `json:"supersedes"`
+	Redacted     bool       `json:"redacted"`
+	CreatedAt    time.Time  `json:"created_at"`
+	DecidedAt    *time.Time `json:"decided_at,omitempty"`
+	Review       *Review    `json:"review,omitempty"`
+	Score        *float64   `json:"score,omitempty"`
+}
+
+// DecisionQuery filters a project's decisions. Q ranks them by similarity.
+// Empty Statuses means the server's default, accepted and proposed. Zero
+// Limit means its default.
+type DecisionQuery struct {
+	Q        string
+	Statuses []string
+	Limit    int
+}
+
+// MaxDecisionList is the most decisions one list returns.
+const MaxDecisionList = 50
+
+// ReviewInput is a verdict and an optional comment.
+type ReviewInput struct {
+	Verdict string `json:"verdict"`
+	Comment string `json:"comment,omitempty"`
+}
+
+// MaxReviewComment is the longest review comment, in bytes.
+const MaxReviewComment = 1024
+
+// TimeToAnswer is the time people took to answer, over the answers in the
+// window. The seconds are absent when Count is 0.
+type TimeToAnswer struct {
+	Count         int      `json:"count"`
+	MedianSeconds *float64 `json:"median_seconds,omitempty"`
+	P90Seconds    *float64 `json:"p90_seconds,omitempty"`
+}
+
+// QuestionCounts counts questions by status.
+type QuestionCounts struct {
+	Open     int `json:"open"`
+	Answered int `json:"answered"`
+	Expired  int `json:"expired"`
+}
+
+// DecisionCounts counts decisions by outcome. AutoAccepted counts low-risk
+// decisions accepted when proposed.
+type DecisionCounts struct {
+	Pending      int `json:"pending"`
+	Approved     int `json:"approved"`
+	Rejected     int `json:"rejected"`
+	AutoAccepted int `json:"auto_accepted"`
+}
+
+// ProjectStats is a project's value metrics over the window [Since, Until).
+type ProjectStats struct {
+	ProjectID           string         `json:"project_id"`
+	Days                int            `json:"days"`
+	Since               time.Time      `json:"since"`
+	Until               time.Time      `json:"until"`
+	DuplicatesPrevented int            `json:"duplicates_prevented"`
+	ConflictsAvoided    int            `json:"conflicts_avoided"`
+	AnswersReused       int            `json:"answers_reused"`
+	TimeToAnswer        TimeToAnswer   `json:"time_to_answer"`
+	Questions           QuestionCounts `json:"questions"`
+	Decisions           DecisionCounts `json:"decisions"`
 }

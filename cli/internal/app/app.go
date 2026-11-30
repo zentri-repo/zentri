@@ -150,6 +150,9 @@ func NewRoot(name string, d Deps) *cobra.Command {
 		newAttachCmd(d),
 		newStatusCmd(d),
 		newDoneCmd(d),
+		newQuestionsCmd(d),
+		newDecisionsCmd(d),
+		newStatsCmd(d),
 		newUploadCmd(d),
 		newMCPCmd(d),
 		newHookCmd(d),
@@ -242,12 +245,12 @@ var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]
 // short is the display form of an ID: its last 8 hex characters. Server IDs
 // are UUIDv7, whose leading characters are a timestamp and collide for
 // objects made together; the tail is random. The launcher names tmux
-// sessions and branches the same way.
+// sessions and branches the same way. It is safe to print.
 func short(id string) string {
 	if len(id) < 8 {
-		return id
+		return client.Clean(id)
 	}
-	return strings.ToLower(id[len(id)-8:])
+	return strings.ToLower(client.Clean(id[len(id)-8:]))
 }
 
 func shortPtr(id *string) string {
