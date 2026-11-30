@@ -21,10 +21,10 @@ Questions and decisions arrive as direct messages from the app. The coordinator 
 
 Never paste a token into chat or commit it. Put each value in its own file with mode `0600`.
 
-1. At <https://api.slack.com/apps>, choose **Create New App**, then **From a manifest**. Pick your workspace and paste [`manifest.yaml`](manifest.yaml). For HTTP mode, first change the three lines that its comments name.
+1. Give the bot a public HTTPS origin, such as `https://zentri-bot.example.com`, that reaches its `PORT`. At <https://api.slack.com/apps>, choose **Create New App**, then **From a manifest**. Pick your workspace and paste [`manifest.yaml`](manifest.yaml) with `https://bot.example.com` replaced by that origin in both URLs. For Socket Mode, change instead the three lines that its comments name.
 2. Install the app to the workspace. Save the **Bot User OAuth Token** (`xoxb-`) to a file such as `~/.zentri/slack/bot-token`.
-3. For Socket Mode, the default, open **Basic Information**, then **App-Level Tokens**. Generate a token with the scope `connections:write` and save it (`xapp-`) to `~/.zentri/slack/app-token`.
-4. For HTTP mode, save the **Signing Secret** from **Basic Information** to `~/.zentri/slack/signing-secret`. Give the bot a public HTTPS URL that ends in `/slack/events`.
+3. For HTTP mode, the default, save the **Signing Secret** from **Basic Information** to `~/.zentri/slack/signing-secret`.
+4. For Socket Mode, open **Basic Information**, then **App-Level Tokens**. Generate a token with the scope `connections:write` and save it (`xapp-`) to `~/.zentri/slack/app-token`. Socket Mode has not yet run against real Slack, so it stays opt-in with `SLACK_MODE=socket`.
 5. Read the team ID, the bot user ID, and the bot ID with `auth.test`. The header file keeps the token out of your shell history and out of `ps`.
 
    ```sh
@@ -52,7 +52,7 @@ pnpm --dir integrations/slack-bot install --frozen-lockfile
 pnpm --dir integrations/slack-bot build
 SLACK_TEAM_ID=T0123ABCD SLACK_BOT_ID=B0123ABCD SLACK_BOT_USER_ID=U0123ABCD \
 	SLACK_BOT_TOKEN_FILE=~/.zentri/slack/bot-token \
-	SLACK_APP_TOKEN_FILE=~/.zentri/slack/app-token \
+	SLACK_SIGNING_SECRET_FILE=~/.zentri/slack/signing-secret PORT=3000 \
 	ZENTRI_URL=https://zentri.example.com ZENTRI_TOKEN_FILE=~/.zentri/slack/zentri-token \
 	node integrations/slack-bot/dist/main.js
 ```
@@ -65,7 +65,7 @@ Each secret is read from its variable or from the file that `<NAME>_FILE` names.
 
 | Variable | Required | Default | Meaning |
 | --- | --- | --- | --- |
-| `SLACK_MODE` | no | `socket` | `socket` or `http`. |
+| `SLACK_MODE` | no | `http` | `http` or `socket`. |
 | `SLACK_BOT_TOKEN` | yes | | The bot token, `xoxb-`. |
 | `SLACK_APP_TOKEN` | in Socket Mode | | The app-level token, `xapp-`. |
 | `SLACK_SIGNING_SECRET` | in HTTP mode | | Verifies each request from Slack. |
@@ -100,7 +100,7 @@ node integrations/slack-bot/dist/fake/send.js command --text 'request web Add a 
 curl -sS http://127.0.0.1:3999/_calls | jq .
 ```
 
-Run the bot with `SLACK_MODE=http` and `SLACK_API_URL=http://127.0.0.1:3999/api/` for this. `send.js action --action-id ID --value V` clicks a button, and `send.js view --metadata JSON --value TEXT` submits the answer form.
+Run the bot in HTTP mode with `SLACK_API_URL=http://127.0.0.1:3999/api/` for this. `send.js action --action-id ID --value V` clicks a button, and `send.js view --metadata JSON --value TEXT` submits the answer form.
 
 ## Develop
 

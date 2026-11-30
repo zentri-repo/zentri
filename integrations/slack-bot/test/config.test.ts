@@ -8,7 +8,6 @@ const secretValue = () => randomBytes(24).toString('hex');
 
 function baseEnv(): Env {
   return {
-    SLACK_MODE: 'http',
     SLACK_SIGNING_SECRET: secretValue(),
     SLACK_BOT_TOKEN: `xoxb-${secretValue()}`,
     SLACK_TEAM_ID: 'T0TEAM0001',
@@ -88,9 +87,30 @@ describe('loadConfig', () => {
     expect(configError(env).message).toBe('set ZENTRI_TOKEN or ZENTRI_TOKEN_FILE, not both');
   });
 
-  it('requires the app-level token in Socket Mode, which is the default', () => {
-    const env = { ...baseEnv(), SLACK_MODE: undefined };
+  it('runs in HTTP mode by default and requires its signing secret', () => {
+    const env = baseEnv();
+    expect(loadConfig({ env, readFile: noFiles }).transport).toMatchObject({
+      mode: 'http',
+      port: 3000,
+    });
+    expect(configError({ ...env, SLACK_SIGNING_SECRET: undefined }).message).toBe(
+      'SLACK_SIGNING_SECRET or SLACK_SIGNING_SECRET_FILE is required',
+    );
+  });
+
+  it('requires the app-level token when Socket Mode is chosen', () => {
+    const env = { ...baseEnv(), SLACK_MODE: 'socket', SLACK_SIGNING_SECRET: undefined };
     expect(configError(env).message).toBe('SLACK_APP_TOKEN or SLACK_APP_TOKEN_FILE is required');
+    const token = `xapp-${secretValue()}`;
+    expect(
+      loadConfig({ env: { ...env, SLACK_APP_TOKEN: token }, readFile: noFiles }).transport.mode,
+    ).toBe('socket');
+  });
+
+  it('rejects an unknown mode', () => {
+    expect(configError({ ...baseEnv(), SLACK_MODE: 'websocket' }).message).toBe(
+      'SLACK_MODE must be socket or http',
+    );
   });
 
   it('rejects malformed IDs and numbers without echoing them', () => {

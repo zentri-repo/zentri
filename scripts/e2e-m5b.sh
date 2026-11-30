@@ -336,8 +336,9 @@ fake_pid=$!
 for _ in $(seq 1 50); do [[ -s $tmp/slack/fake.out ]] && break; sleep 0.1; done
 fake=$(jq -r .url "$tmp/slack/fake.out" 2>/dev/null) || fail "the fake Slack did not start: $(cat "$tmp/slack/fake.out")"
 bot_url="http://127.0.0.1:$bot_port/slack/events"
+# No SLACK_MODE: HTTP mode is the default.
 env -i PATH="$PATH" HOME="$HOME" NODE_ENV=production \
-  SLACK_MODE=http PORT="$bot_port" \
+  PORT="$bot_port" \
   SLACK_SIGNING_SECRET_FILE="$tmp/slack/signing-secret" \
   SLACK_BOT_TOKEN_FILE="$tmp/slack/bot-token" \
   SLACK_TEAM_ID="$team" SLACK_BOT_ID=B0FAKEBOT0 SLACK_BOT_USER_ID=U0FAKEBOT0 \
@@ -348,9 +349,10 @@ env -i PATH="$PATH" HOME="$HOME" NODE_ENV=production \
 bot_pid=$!
 for _ in $(seq 1 50); do grep -q '"event":"started"' "$tmp/slack/bot.log" 2>/dev/null && break; sleep 0.2; done
 grep -q '"event":"started"' "$tmp/slack/bot.log" || fail "the bot did not start"
+grep '"event":"started"' "$tmp/slack/bot.log" | jq -e '.mode == "http"' >/dev/null || fail "the bot did not start in HTTP mode by default"
 unsigned=$(curl -sS -o /dev/null -w '%{http_code}' -X POST --data 'payload={}' "$bot_url")
 [[ $unsigned == 401 ]] || fail "the bot answered an unsigned request with $unsigned"
-echo "the bot runs in HTTP mode with a slack:act-as-verified-user token and refuses an unsigned request as malformed"
+echo "the bot runs in HTTP mode, the default, with a slack:act-as-verified-user token and refuses an unsigned request as malformed"
 
 # --- 1. linking ---------------------------------------------------------------
 
