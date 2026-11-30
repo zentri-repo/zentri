@@ -5,13 +5,16 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/spf13/cobra"
 
 	"zentri.dev/zentri/cli/internal/client"
 	"zentri.dev/zentri/cli/internal/local"
+	"zentri.dev/zentri/pkg/launcher"
 )
 
 func optionalArg(args []string) string {
@@ -221,12 +224,12 @@ func noticeText(n client.UserNotice) string {
 }
 
 func newDoneCmd(d Deps) *cobra.Command {
-	return &cobra.Command{
+	var o doneOptions
+	cmd := &cobra.Command{
 		Use:   "done [SESSION]",
 		Short: "Mark a session done and stop its agent, keeping its branch",
 		Long: `Mark a session done, stop its agent, and delete its session token. The
-worktree and the branch stay, so you can push them. Zentri does not push
-or open a pull request.
+worktree and the branch stay.
 
 zt done refuses, and changes nothing, while the session's worktree or
 sandbox holds work that no commit holds: modified, staged or untracked
@@ -235,15 +238,36 @@ files that .gitignore does not ignore. It lists them, and exits 3.
 For an openshell session, zt first brings the sandbox's branch home: it
 bundles the branch in the sandbox, downloads the bundle and fast-forwards
 the host branch to it. Then it deletes the sandbox. When the branch cannot
-come home, zt keeps the sandbox and the session, so you can rerun zt done.`,
+come home, zt keeps the sandbox and the session, so you can rerun zt done.
+
+zt done pushes nothing unless you ask. With --push, it then pushes the
+branch to the remote (origin unless --remote names another) with your own
+git and its credentials, setting the branch's upstream. It never forces a
+push. With --pr, it also opens a pull request into the branch the session
+started from, or the default branch, through the forge that serves the
+remote. On GitHub that is your gh login, or else GH_TOKEN or GITHUB_TOKEN
+with the REST API; the token goes to GitHub and never to the coordinator.
+When a push or the pull request fails after the session is done, rerun zt
+done with the same flags and the session ID.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return d.done(cmd.Context(), optionalArg(args))
+			o.push = o.push || o.pr
+			if cmd.Flags().Changed("remote") && !o.push {
+				return errors.New("--remote names where --push or --pr pushes; give one of them")
+			}
+			if o.remote == "" || strings.HasPrefix(o.remote, "-") {
+				return fmt.Errorf("--remote %q is not the name of a git remote", o.remote)
+			}
+			return d.done(cmd.Context(), optionalArg(args), o)
 		},
 	}
+	cmd.Flags().BoolVar(&o.push, "push", false, "push the branch to the remote once the session is done")
+	cmd.Flags().StringVar(&o.remote, "remote", "origin", "the git remote that --push pushes to")
+	cmd.Flags().BoolVar(&o.pr, "pr", false, "push, then open a pull request (implies --push)")
+	return cmd
 }
 
-func (d Deps) done(ctx context.Context, arg string) error {
+func (d Deps) done(ctx context.Context, arg string, o doneOptions) error {
 	c, err := d.connect()
 	if err != nil {
 		return err
@@ -261,14 +285,44 @@ func (d Deps) done(ctx context.Context, arg string) error {
 		return err
 	}
 	id := short(rec.SessionID)
-	l, err := d.launcherFor(rec.Launcher)
-	if err != nil {
+	// A session that is already done has only its push left, which an
+	// earlier zt done --push could not finish.
+	ended := rec.State == local.StateDone
+	var l launcher.Launcher
+	if !ended {
+		if l, err = d.launcherFor(rec.Launcher); err != nil {
+			return err
+		}
+		if err := refuseUncommitted(ctx, l, rec); err != nil {
+			return err
+		}
+	}
+	var remoteURL string
+	if o.push {
+		if remoteURL, err = pushURL(ctx, rec.Launcher.Worktree, o.remote); err != nil {
+			return fmt.Errorf("session %s: zt done changed nothing: %w", id, err)
+		}
+	}
+	w := d.Stdout
+	if ended {
+		fmt.Fprintf(w, "Session %s was already done.\n", id)
+	} else if err := d.end(ctx, c, store, l, rec); err != nil {
 		return err
 	}
-	if err := refuseUncommitted(ctx, l, rec); err != nil {
-		return err
+	fmt.Fprintln(w, "zt kept the branch and the worktree:")
+	fmt.Fprintf(w, "  branch    %s\n  worktree  %s\n", rec.Launcher.Branch, rec.Launcher.Worktree)
+	if !o.push {
+		fmt.Fprintf(w, "zt pushed nothing. zt done --push %s pushes the branch to origin, and --pr also opens a pull request.\n", id)
+		return nil
 	}
-	_, err = c.api.SetSessionStatus(ctx, rec.SessionID, client.SessionDone)
+	return d.publish(ctx, rec, o, remoteURL)
+}
+
+// end marks the session done on the coordinator, stops its agent, deletes
+// its token and records it done here.
+func (d Deps) end(ctx context.Context, c connection, store local.Store, l launcher.Launcher, rec local.Record) error {
+	id := short(rec.SessionID)
+	_, err := c.api.SetSessionStatus(ctx, rec.SessionID, client.SessionDone)
 	switch {
 	case client.HasStatus(err, http.StatusConflict):
 		fmt.Fprintf(d.Stderr, "The coordinator had already ended session %s (%v); cleaning up here.\n", id, err)
@@ -286,14 +340,9 @@ func (d Deps) done(ctx context.Context, arg string) error {
 	if err := store.Save(rec); err != nil {
 		return err
 	}
-
-	w := d.Stdout
-	fmt.Fprintf(w, "Session %s is done and its agent is stopped.\n", id)
+	fmt.Fprintf(d.Stdout, "Session %s is done and its agent is stopped.\n", id)
 	if sandboxed(l) {
-		fmt.Fprintf(w, "zt brought the branch home from sandbox %s and deleted the sandbox.\n", rec.Launcher.Name)
+		fmt.Fprintf(d.Stdout, "zt brought the branch home from sandbox %s and deleted the sandbox.\n", rec.Launcher.Name)
 	}
-	fmt.Fprintln(w, "Zentri does not push or open a pull request. zt kept the branch and the worktree:")
-	fmt.Fprintf(w, "  branch    %s\n  worktree  %s\n", rec.Launcher.Branch, rec.Launcher.Worktree)
-	fmt.Fprintf(w, "Push it yourself: git -C %s push -u origin %s\n", rec.Launcher.Worktree, rec.Launcher.Branch)
 	return nil
 }

@@ -6,9 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"zentri.dev/zentri/cli/internal/forge"
 	"zentri.dev/zentri/cli/internal/local"
 	"zentri.dev/zentri/pkg/launcher"
 )
@@ -130,4 +134,225 @@ func TestDoneRefusesUncommittedWorkInASandbox(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 	requireUntouched(t, h, h.shell.fakeLauncher)
+}
+
+const branch = "zentri/task-0000bb01"
+
+// pushRepo makes a repository whose origin is a bare repository on disk,
+// and a linked worktree on the session's branch with one commit more than
+// main. It returns the worktree, the bare repository and the branch's
+// commit.
+func pushRepo(t *testing.T) (wt, bare, head string) {
+	t.Helper()
+	isolateGit(t)
+	for k, v := range map[string]string{"GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.invalid", "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.invalid"} {
+		t.Setenv(k, v)
+	}
+	dir := t.TempDir()
+	repo, bare := filepath.Join(dir, "repo"), filepath.Join(dir, "origin.git")
+	wt = filepath.Join(dir, "trees", "task-0000bb01")
+	runGitT(t, "-c", "init.defaultBranch=main", "init", "-q", repo)
+	runGitT(t, "-C", repo, "commit", "-q", "--allow-empty", "-m", "init")
+	runGitT(t, "init", "-q", "--bare", bare)
+	runGitT(t, "-C", repo, "remote", "add", "origin", bare)
+	runGitT(t, "-C", repo, "push", "-q", "origin", "main")
+	runGitT(t, "-C", repo, "worktree", "add", "-q", "-b", branch, wt, "HEAD")
+	runGitT(t, "-C", wt, "commit", "-q", "--allow-empty", "-m", "the agent's work")
+	return wt, bare, runGitT(t, "-C", wt, "rev-parse", "HEAD")
+}
+
+// remoteHead returns the commit of the branch in the bare repository, or ""
+// when it has none.
+func remoteHead(t *testing.T, bare string) string {
+	t.Helper()
+	out, err := exec.Command("git", "-C", bare, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch).Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// startPushable starts a session whose fake worktree is a real one with an
+// origin.
+func startPushable(t *testing.T) (h *harness, wt, bare, head string) {
+	t.Helper()
+	wt, bare, head = pushRepo(t)
+	h = newHarness(t)
+	h.login()
+	h.serveNewTask()
+	h.launch.worktree, h.launch.base = wt, "main"
+	if _, _, err := h.run("start", prompt); err != nil {
+		t.Fatal(err)
+	}
+	return h, wt, bare, head
+}
+
+func TestDonePushesTheBranch(t *testing.T) {
+	h, wt, bare, head := startPushable(t)
+	out, _, err := h.run("done", "--push")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := remoteHead(t, bare); got != head {
+		t.Fatalf("origin has %s at %q, want %s", branch, got, head)
+	}
+	if got := runGitT(t, "-C", wt, "rev-parse", "--abbrev-ref", branch+"@{upstream}"); got != "origin/"+branch {
+		t.Fatalf("upstream = %q", got)
+	}
+	if !strings.HasSuffix(out, "  worktree  "+wt+"\nzt pushed branch "+branch+" to origin.\n") {
+		t.Fatalf("stdout =\n%s", out)
+	}
+	if len(h.launch.stopped) != 1 || len(h.forge.remotes) != 0 {
+		t.Fatalf("stopped = %+v, forge calls = %q", h.launch.stopped, h.forge.remotes)
+	}
+}
+
+func TestDonePushNeverForces(t *testing.T) {
+	h, wt, bare, head := startPushable(t)
+	// Someone else pushed the branch first, from a commit the session's
+	// branch does not hold.
+	theirs := runGitT(t, "-C", wt, "commit-tree", "-p", "main", "-m", "their work", "main^{tree}")
+	runGitT(t, "-C", wt, "push", "-q", "origin", theirs+":refs/heads/"+branch)
+
+	_, stderr, err := h.run("done", "--push")
+	want := "session 0000bb01 is done, but pushing branch " + branch + " to origin failed; rerun zt done --push 0000bb01: "
+	if err == nil || !strings.HasPrefix(err.Error(), want) {
+		t.Fatalf("err = %v", err)
+	}
+	if !strings.Contains(stderr, "rejected") {
+		t.Fatalf("git's own account of the push is missing:\n%s", stderr)
+	}
+	if got := remoteHead(t, bare); got != theirs {
+		t.Fatalf("origin's %s moved to %s", branch, got)
+	}
+	if len(h.launch.stopped) != 1 {
+		t.Fatalf("stopped = %+v", h.launch.stopped)
+	}
+
+	// Once the remote branch is out of the way, the rerun only pushes.
+	runGitT(t, "-C", bare, "update-ref", "-d", "refs/heads/"+branch)
+	out, _, err := h.run("done", "--push", "0000bb01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := remoteHead(t, bare); got != head {
+		t.Fatalf("origin has %s at %q, want %s", branch, got, head)
+	}
+	if !strings.HasPrefix(out, "Session 0000bb01 was already done.\n") {
+		t.Fatalf("stdout =\n%s", out)
+	}
+	if st := h.api.find("POST", "/v1/sessions/"+sessionID+"/status"); len(st) != 2 || len(h.launch.stopped) != 1 {
+		t.Fatalf("the rerun ended the session again: status calls = %d, stopped = %d", len(st), len(h.launch.stopped))
+	}
+}
+
+func TestDoneWithoutTheRemoteChangesNothing(t *testing.T) {
+	h, _, bare, _ := startPushable(t)
+	_, _, err := h.run("done", "--push", "--remote", "upstream")
+	if err == nil || !strings.HasPrefix(err.Error(), "session 0000bb01: zt done changed nothing: find git remote upstream: ") {
+		t.Fatalf("err = %v", err)
+	}
+	requireUntouched(t, h, h.launch)
+	if got := remoteHead(t, bare); got != "" {
+		t.Fatalf("origin has %s at %s", branch, got)
+	}
+}
+
+func TestDoneRefusesBadPushFlags(t *testing.T) {
+	for _, args := range [][]string{
+		{"done", "--remote", "origin"},
+		{"done", "--push", "--remote="},
+		{"done", "--pr", "--remote=--force"},
+	} {
+		h := newHarness(t)
+		h.login()
+		h.serveNewTask()
+		if _, _, err := h.run("start", prompt); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := h.run(args...); err == nil || !strings.Contains(err.Error(), "--remote") {
+			t.Fatalf("zt %q: err = %v", args, err)
+		}
+		requireUntouched(t, h, h.launch)
+	}
+}
+
+func TestDoneOpensAPullRequest(t *testing.T) {
+	h, _, bare, head := startPushable(t)
+	out, _, err := h.run("done", "--pr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := remoteHead(t, bare); got != head {
+		t.Fatalf("origin has %s at %q, want %s", branch, got, head)
+	}
+	if !slices.Equal(h.forge.remotes, []string{bare}) {
+		t.Fatalf("forge remotes = %q", h.forge.remotes)
+	}
+	want := forge.PR{
+		Head: branch, Base: "main", Title: "Add CSV export to the reports page", // the intent's summary
+		Body: "Zentri session " + sessionID + " made this branch, for intent " + intentID + ".",
+	}
+	if len(h.forge.opened) != 1 || h.forge.opened[0] != want {
+		t.Fatalf("opened = %+v, want %+v", h.forge.opened, want)
+	}
+	if !strings.HasSuffix(out, "zt pushed branch "+branch+" to origin.\n"+
+		"zt opened a pull request on acme/app on FakeHub: https://fakehub.example/acme/app/pull/9\n") {
+		t.Fatalf("stdout =\n%s", out)
+	}
+}
+
+func TestDonePullRequestOnAnUnknownForge(t *testing.T) {
+	h, _, bare, head := startPushable(t)
+	_, h.forge.forErr = forge.For(bare, forge.Env{})
+	_, _, err := h.run("done", "--pr")
+	if err == nil || err.Error() != "session 0000bb01 is done and branch "+branch+" is pushed, but zt cannot open a pull request: "+
+		"zt opens pull requests only on GitHub (github.com), and the remote is at a local path" {
+		t.Fatalf("err = %v", err)
+	}
+	if got := remoteHead(t, bare); got != head {
+		t.Fatalf("origin has %s at %q, want %s", branch, got, head)
+	}
+}
+
+func TestDonePullRequestFailing(t *testing.T) {
+	h, _, _, _ := startPushable(t)
+	h.forge.openErr = errors.New("GitHub POST /repos/acme/app/pulls: 422 Unprocessable Entity: Validation Failed")
+	_, _, err := h.run("done", "--pr")
+	if err == nil || !strings.HasPrefix(err.Error(), "session 0000bb01 is done and branch "+branch+" is pushed, "+
+		"but opening a pull request on acme/app on FakeHub failed; rerun zt done --pr 0000bb01: GitHub POST") {
+		t.Fatalf("err = %v", err)
+	}
+
+	// The rerun pushes again, which changes nothing, and opens it.
+	h.forge.openErr = nil
+	out, _, err := h.run("done", "--pr", "0000bb01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(h.forge.opened) != 2 || !strings.Contains(out, "zt opened a pull request") {
+		t.Fatalf("opened = %+v, stdout =\n%s", h.forge.opened, out)
+	}
+}
+
+func TestDoneOnADoneSessionWithoutPush(t *testing.T) {
+	h := newHarness(t)
+	h.login()
+	h.serveNewTask()
+	if _, _, err := h.run("start", prompt); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := h.run("done"); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := h.run("done", "0000bb01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(out, "Session 0000bb01 was already done.\n") || !strings.Contains(out, "zt pushed nothing.") {
+		t.Fatalf("stdout =\n%s", out)
+	}
+	if len(h.launch.stopped) != 1 {
+		t.Fatalf("stopped = %+v", h.launch.stopped)
+	}
 }

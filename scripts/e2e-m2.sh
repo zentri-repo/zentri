@@ -302,10 +302,20 @@ echo "--- zt attach, zt done"
 zt_as ana attach-ana attach
 want_code 0 attach-ana
 grep -q "^attach-session -t =" "$tmp/ana/tmux/calls.log" || fail "zt attach did not attach: $(cat "$tmp/ana/tmux/calls.log")"
+ana_wt=$(sed -n 's/^pwd=//p' <<<"$agent")
+printf 'notes\n' >"$ana_wt/left over.txt"
+zt_as ana done-dirty "done"
+want_code 3 done-dirty
+show done-dirty
+grep -qx '  ?? left over.txt' "$tmp/out/done-dirty.err" || fail "zt done did not list the untracked file: $(out done-dirty)"
+if grep -q '^kill-session ' "$tmp/ana/tmux/calls.log"; then fail "zt done stopped tmux though it refused"; fi
+[[ -f $token_file ]] || fail "zt done deleted the session token though it refused"
+rm "$ana_wt/left over.txt"
+echo "done refuses with exit 3, and changes nothing, while the worktree holds an untracked file"
 zt_as ana done-ana "done"
 want_code 0 done-ana
 show done-ana
-grep -q 'does not push' "$tmp/out/done-ana.out" || fail "zt done does not say that Zentri does not push: $(out done-ana)"
+grep -q 'zt pushed nothing' "$tmp/out/done-ana.out" || fail "zt done does not say that it pushed nothing: $(out done-ana)"
 grep -q '^kill-session -t =' "$tmp/ana/tmux/calls.log" || fail "zt done did not stop the tmux session"
 [[ ! -e $token_file ]] || fail "zt done left the session token file"
 ls -d "$tmp/ana/worktrees"/*/* >/dev/null 2>&1 || fail "zt done removed the worktree"
@@ -313,7 +323,7 @@ intent=$(expect 200 GET "/v1/intents/$ana_intent" "$admin")
 jq -e '.status == "done" and .ended_at != null and .session_id == null' <<<"$intent" >/dev/null || fail "ana's intent after done: $intent"
 session=$(expect 200 GET "/v1/sessions/$ana_session" "$admin")
 jq -e '.status == "done"' <<<"$session" >/dev/null || fail "ana's session after done: $session"
-echo "done ends the session and the intent, stops tmux, keeps the worktree, and leaves push and PR to M4"
+echo "done ends the session and the intent, stops tmux, keeps the worktree, and pushes nothing without --push"
 
 echo "--- ben starts it once more"
 zt_as ben again-ben start "$task"

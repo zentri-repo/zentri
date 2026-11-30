@@ -6,9 +6,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"os/exec"
 	"strconv"
 	"strings"
 
+	"zentri.dev/zentri/cli/internal/forge"
 	"zentri.dev/zentri/cli/internal/local"
 	"zentri.dev/zentri/pkg/launcher"
 )
@@ -60,6 +63,82 @@ func refuseUncommitted(ctx context.Context, l launcher.Launcher, rec local.Recor
 func agentExited(ctx context.Context, l launcher.Launcher, h launcher.Handle) bool {
 	alive, err := l.Alive(ctx, h)
 	return err == nil && !alive
+}
+
+// doneOptions are the flags of zt done that publish the branch.
+type doneOptions struct {
+	push   bool   // push the branch once the session is done
+	remote string // the git remote that push pushes to
+	pr     bool   // also open a pull request; implies push
+}
+
+// rerun is the zt done command that retries a failed push or pull request.
+func (o doneOptions) rerun(id string) string {
+	cmd := "zt done --push"
+	if o.pr {
+		cmd = "zt done --pr"
+	}
+	if o.remote != "origin" {
+		cmd += " --remote " + o.remote
+	}
+	return cmd + " " + id
+}
+
+// pushURL returns the URL that git pushes the worktree's remote to. It
+// changes nothing, so zt done can learn before it ends the session that
+// the remote exists. The URL can hold a password, so it is never printed.
+func pushURL(ctx context.Context, worktree, remote string) (string, error) {
+	out, err := runCommand(ctx, "git", "-C", worktree, "remote", "get-url", "--push", remote)
+	if err != nil {
+		return "", fmt.Errorf("find git remote %s: %w", remote, err)
+	}
+	return strings.TrimSpace(out), nil
+}
+
+// publish pushes the session's branch to the remote and, for --pr, opens
+// a pull request. The session is done by now, so each error says how to
+// retry.
+func (d Deps) publish(ctx context.Context, rec local.Record, o doneOptions, remoteURL string) error {
+	id, h := short(rec.SessionID), rec.Launcher
+	if err := pushBranch(ctx, d.Stderr, h.Worktree, o.remote, h.Branch); err != nil {
+		return fmt.Errorf("session %s is done, but pushing branch %s to %s failed; rerun %s: %w",
+			id, h.Branch, o.remote, o.rerun(id), err)
+	}
+	fmt.Fprintf(d.Stdout, "zt pushed branch %s to %s.\n", h.Branch, o.remote)
+	if !o.pr {
+		return nil
+	}
+	f, err := d.Forge(remoteURL)
+	if err != nil {
+		return fmt.Errorf("session %s is done and branch %s is pushed, but zt cannot open a pull request: %w", id, h.Branch, err)
+	}
+	title := truncate(rec.Summary, 120)
+	if title == "" {
+		title = h.Branch
+	}
+	body := "Zentri session " + rec.SessionID + " made this branch"
+	if rec.IntentID != "" {
+		body += ", for intent " + rec.IntentID
+	}
+	addr, err := f.Open(ctx, forge.PR{Head: h.Branch, Base: h.Base, Title: title, Body: body + "."})
+	if err != nil {
+		return fmt.Errorf("session %s is done and branch %s is pushed, but opening a pull request on %s failed; rerun %s: %w",
+			id, h.Branch, f.Repo(), o.rerun(id), err)
+	}
+	fmt.Fprintf(d.Stdout, "zt opened a pull request on %s: %s\n", f.Repo(), addr)
+	return nil
+}
+
+// pushBranch pushes branch from the worktree to the same branch on remote
+// with the user's own git and credentials, and makes it the branch's
+// upstream. It never forces: the refspec has no "+", and there is no
+// --force, so the remote takes only a fast-forward. git's progress goes to
+// progress.
+func pushBranch(ctx context.Context, progress io.Writer, worktree, remote, branch string) error {
+	ref := "refs/heads/" + branch
+	cmd := exec.CommandContext(ctx, "git", "-C", worktree, "push", "--set-upstream", remote, ref+":"+ref) //nolint:gosec // G204: the user's git, and no shell.
+	cmd.Stdout, cmd.Stderr = progress, progress
+	return cmd.Run()
 }
 
 // quoteName prints a file name as it is, or quoted in Go syntax when it

@@ -518,10 +518,13 @@ func TestDoneStopsKeepsBranchAndRemovesToken(t *testing.T) {
 			t.Fatalf("%s still exists: %v", p, err)
 		}
 	}
-	for _, s := range []string{"does not push", "zentri/task-0000bb01", "/work/trees/repo/task-0000bb01", "push"} {
-		if !strings.Contains(out, s) {
-			t.Fatalf("done output lacks %q:\n%s", s, out)
-		}
+	wantOut := "Session 0000bb01 is done and its agent is stopped.\n" +
+		"zt kept the branch and the worktree:\n" +
+		"  branch    zentri/task-0000bb01\n" +
+		"  worktree  /work/trees/repo/task-0000bb01\n" +
+		"zt pushed nothing. zt done --push 0000bb01 pushes the branch to origin, and --pr also opens a pull request.\n"
+	if out != wantOut {
+		t.Fatalf("done output =\n%s\nwant\n%s", out, wantOut)
 	}
 	recs, _ := h.store().List()
 	if len(recs) != 1 || recs[0].State != local.StateDone {

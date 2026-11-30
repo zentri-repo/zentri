@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"zentri.dev/zentri/cli/internal/forge"
 	"zentri.dev/zentri/cli/internal/hook"
 	"zentri.dev/zentri/cli/internal/local"
 	"zentri.dev/zentri/cli/internal/sandbox"
@@ -221,6 +222,7 @@ type fakeLauncher struct {
 	tokenAtLaunch string
 	modeAtLaunch  fs.FileMode
 	worktree      string
+	base          string // the Handle's Base
 	prepEnv       map[string]string
 	prepArgs      []string
 	// uncommitted and uncommittedErr are what Uncommitted gives.
@@ -258,7 +260,7 @@ func (f *fakeLauncher) Launch(ctx context.Context, s launcher.Spec) (launcher.Ha
 		f.prepEnv, f.prepArgs = env, args
 	}
 	f.alive = true
-	return launcher.Handle{Launcher: "fake", Name: "zentri-" + id, Worktree: wt, Branch: "zentri/task-" + id}, nil
+	return launcher.Handle{Launcher: "fake", Name: "zentri-" + id, Worktree: wt, Branch: "zentri/task-" + id, Base: f.base}, nil
 }
 
 func (f *fakeLauncher) Attach(_ context.Context, h launcher.Handle) error {
@@ -355,6 +357,25 @@ type harness struct {
 	// tools is what Command gives for each program. A program missing
 	// here is not on PATH.
 	tools map[string]fakeTool
+	forge *fakeForge
+}
+
+// fakeForge records the pull requests that zt opens.
+type fakeForge struct {
+	remotes []string // the remote URL of each Deps.Forge call
+	forErr  error    // what Deps.Forge fails with
+	opened  []forge.PR
+	openErr error
+}
+
+func (f *fakeForge) Repo() string { return "acme/app on FakeHub" }
+
+func (f *fakeForge) Open(_ context.Context, pr forge.PR) (string, error) {
+	f.opened = append(f.opened, pr)
+	if f.openErr != nil {
+		return "", f.openErr
+	}
+	return "https://fakehub.example/acme/app/pull/9", nil
 }
 
 // fakeTool is what one program prints, or how it fails.
@@ -380,6 +401,7 @@ func newHarness(t *testing.T) *harness {
 			"XDG_STATE_HOME": filepath.Join(dir, "state"),
 		},
 		repo:    repo,
+		forge:   &fakeForge{},
 		now:     time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC),
 		version: "2.1.332 (Claude Code)\n",
 	}
@@ -445,6 +467,13 @@ func (h *harness) run(args ...string) (stdout, stderr string, err error) {
 		},
 		Sandbox:     h.sandbox,
 		HookTimings: h.hookTimings,
+		Forge: func(remoteURL string) (forge.Forge, error) {
+			h.forge.remotes = append(h.forge.remotes, remoteURL)
+			if h.forge.forErr != nil {
+				return nil, h.forge.forErr
+			}
+			return h.forge, nil
+		},
 	}
 	root := NewRoot("zt", d)
 	root.SetArgs(args)

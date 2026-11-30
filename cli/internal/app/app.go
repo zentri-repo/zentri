@@ -22,6 +22,7 @@ import (
 	"golang.org/x/term"
 
 	"zentri.dev/zentri/cli/internal/client"
+	"zentri.dev/zentri/cli/internal/forge"
 	"zentri.dev/zentri/cli/internal/hook"
 	"zentri.dev/zentri/cli/internal/local"
 	"zentri.dev/zentri/cli/internal/sandbox"
@@ -61,6 +62,9 @@ type Deps struct {
 	Command func(ctx context.Context, program string, args ...string) (string, error)
 	// Sandbox finds the sandbox marker; the zero value finds none.
 	Sandbox sandbox.Marker
+	// Forge returns the forge that serves a git remote URL, for zt done
+	// --pr.
+	Forge func(remoteURL string) (forge.Forge, error)
 }
 
 // SystemDeps returns the real outside world.
@@ -82,6 +86,9 @@ func SystemDeps() Deps {
 		AgentVersion:      agentVersion,
 		Command:           runCommand,
 		Sandbox:           sandbox.System(),
+		Forge: func(remoteURL string) (forge.Forge, error) {
+			return forge.For(remoteURL, forge.Env{Getenv: os.Getenv, LookPath: exec.LookPath})
+		},
 	}
 }
 

@@ -19,9 +19,8 @@ import (
 	"zentri.dev/zentri/cli/internal/local"
 )
 
-// kitWorktree makes a repository and a linked worktree for the fake
-// launcher to prepare. git in this test reads none of the person's config.
-func kitWorktree(t *testing.T) string {
+// isolateGit makes git in this test read none of the person's config.
+func isolateGit(t *testing.T) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -31,6 +30,13 @@ func kitWorktree(t *testing.T) string {
 		t.Setenv(k, "")
 		_ = os.Unsetenv(k)
 	}
+}
+
+// kitWorktree makes a repository and a linked worktree for the fake
+// launcher to prepare. git in this test reads none of the person's config.
+func kitWorktree(t *testing.T) string {
+	t.Helper()
+	isolateGit(t)
 	repo := filepath.Join(t.TempDir(), "repo")
 	wt := filepath.Join(filepath.Dir(repo), "trees", "task")
 	for _, args := range [][]string{
