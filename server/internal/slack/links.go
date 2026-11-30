@@ -193,10 +193,14 @@ func (s *Service) Link(ctx context.Context, p auth.Principal, who Identity, code
 		}
 		out.User.Role = domain.Role(role)
 
+		// There is no row lock, because zentri_app may not update
+		// slack_links. Two redemptions that race for one Slack user meet at
+		// the unique key on insert instead, and the loser gets
+		// errLinkedElsewhere.
 		var holder uuid.UUID
 		err = tx.QueryRow(ctx, `
-			SELECT user_id FROM slack_links WHERE org_id = $1 AND slack_team_id = $2 AND slack_user_id = $3
-			FOR UPDATE`, p.OrgID, who.TeamID, who.UserID).Scan(&holder)
+			SELECT user_id FROM slack_links WHERE org_id = $1 AND slack_team_id = $2 AND slack_user_id = $3`,
+			p.OrgID, who.TeamID, who.UserID).Scan(&holder)
 		switch {
 		case err == nil && holder == out.User.ID:
 			// Already linked this way. The code is spent, and nothing else
