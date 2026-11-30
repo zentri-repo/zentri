@@ -592,7 +592,8 @@ func (o *OpenShell) Uncommitted(ctx context.Context, h Handle) ([]Change, error)
 		}
 		out = []byte(s)
 	} else if out, err = o.download(ctx, h.Name, SandboxHomeStatus, maxStatus); err != nil {
-		return nil, fmt.Errorf("launcher: cannot tell whether sandbox %s holds uncommitted work: %w", h.Name, err)
+		return nil, fmt.Errorf("launcher: cannot tell whether sandbox %s holds uncommitted work. "+
+			"To drop its work, run openshell sandbox delete %s: %w", h.Name, h.Name, err)
 	}
 	changes, err := parseStatus(out)
 	if err != nil {

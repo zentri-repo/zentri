@@ -228,11 +228,14 @@ func newDoneCmd(d Deps) *cobra.Command {
 worktree and the branch stay, so you can push them. Zentri does not push
 or open a pull request.
 
+zt done refuses, and changes nothing, while the session's worktree or
+sandbox holds work that no commit holds: modified, staged or untracked
+files that .gitignore does not ignore. It lists them, and exits 3.
+
 For an openshell session, zt first brings the sandbox's branch home: it
 bundles the branch in the sandbox, downloads the bundle and fast-forwards
-the host branch to it. Then it deletes the sandbox. Work the agent did not
-commit stays in the sandbox and is lost. When the branch cannot come home,
-zt keeps the sandbox and the session, so you can rerun zt done.`,
+the host branch to it. Then it deletes the sandbox. When the branch cannot
+come home, zt keeps the sandbox and the session, so you can rerun zt done.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return d.done(cmd.Context(), optionalArg(args))
@@ -260,6 +263,9 @@ func (d Deps) done(ctx context.Context, arg string) error {
 	id := short(rec.SessionID)
 	l, err := d.launcherFor(rec.Launcher)
 	if err != nil {
+		return err
+	}
+	if err := refuseUncommitted(ctx, l, rec); err != nil {
 		return err
 	}
 	_, err = c.api.SetSessionStatus(ctx, rec.SessionID, client.SessionDone)

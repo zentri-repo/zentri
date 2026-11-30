@@ -34,6 +34,9 @@ const (
 	ExitOK       = 0
 	ExitError    = 1
 	ExitDecision = 2 // the coordinator needs a choice the command could not make
+	// ExitUncommitted is zt done refusing a session whose checkout holds
+	// work that no commit holds.
+	ExitUncommitted = 3
 )
 
 // Deps is everything a command takes from the outside world.
