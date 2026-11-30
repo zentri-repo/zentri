@@ -11,3 +11,7 @@ RATE_LIMIT_SECRET=replace-with-a-random-string
 ADMIN_EMAIL=admin@example.com
 # Leave empty: development prints email to the terminal instead of sending it.
 RESEND_API_KEY=
+# Optional. Leave empty to keep GitHub sign-in and the Paddle webhook off.
+GITHUB_CLIENT_ID=
+GITHUB_CLIENT_SECRET=
+PADDLE_WEBHOOK_SECRET=

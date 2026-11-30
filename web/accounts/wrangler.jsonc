@@ -15,12 +15,12 @@
       "migrations_dir": "migrations",
     },
   ],
+  // A Workers custom domain: Cloudflare makes the DNS record and certificate on deploy.
+  "routes": [{ "pattern": "accounts.zentri.dev", "custom_domain": true }],
   "triggers": { "crons": ["17 3 * * *"] },
   "vars": {
     "PUBLIC_URL": "https://accounts.zentri.dev",
     "ENVIRONMENT": "production",
-    "TURNSTILE_SITE_KEY": "",
-    "GITHUB_CLIENT_ID": "",
     "EMAIL_FROM": "Zentri <accounts@zentri.dev>",
     "TERMS_URL": "https://zentri.dev/terms",
     "TERMS_VERSION": "2026-11-30",
@@ -29,11 +29,13 @@
     "DOCS_URL": "https://zentri.dev/docs",
     "LICENSE_VALIDITY_DAYS": "365",
   },
-  // GITHUB_CLIENT_SECRET and PADDLE_WEBHOOK_SECRET are optional: set them with
-  // `wrangler secret put` to turn on GitHub sign-in and the Paddle webhook.
+  // Set per deploy, not in this file (README, "Vars and secrets"). TURNSTILE_SITE_KEY is
+  // public, but it differs per site, so it is set the same way. Optional: GITHUB_CLIENT_ID
+  // with GITHUB_CLIENT_SECRET turn on GitHub sign-in, PADDLE_WEBHOOK_SECRET the webhook.
   "secrets": {
     "required": [
       "LICENSE_SIGNING_KEY",
+      "TURNSTILE_SITE_KEY",
       "TURNSTILE_SECRET_KEY",
       "RATE_LIMIT_SECRET",
       "ADMIN_EMAIL",
