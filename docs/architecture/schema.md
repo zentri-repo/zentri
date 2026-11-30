@@ -2,7 +2,7 @@
 
 # Coordinator schema
 
-The coordinator's Postgres schema as of M5 slice A. The source of truth is the migrations: [`00001_coordinator_core.sql`](../../server/migrations/00001_coordinator_core.sql), [`00002_intents.sql`](../../server/migrations/00002_intents.sql), [`00003_judge_cosine.sql`](../../server/migrations/00003_judge_cosine.sql), [`00004_mcp_notices.sql`](../../server/migrations/00004_mcp_notices.sql), [`00005_plans_snapshots.sql`](../../server/migrations/00005_plans_snapshots.sql), and [`00006_questions_decisions.sql`](../../server/migrations/00006_questions_decisions.sql). The design is in [ADR-0005](../adr/0005-coordinator-persistence-claims-audit.md), [ADR-0006](../adr/0006-intent-pipeline.md), [ADR-0007](../adr/0007-mcp-and-agent-adapters.md), and [ADR-0009](../adr/0009-questions-decisions-approvals.md).
+The coordinator's Postgres schema as of M5 slice A and the model router. The source of truth is the migrations: [`00001_coordinator_core.sql`](../../server/migrations/00001_coordinator_core.sql), [`00002_intents.sql`](../../server/migrations/00002_intents.sql), [`00003_judge_cosine.sql`](../../server/migrations/00003_judge_cosine.sql), [`00004_mcp_notices.sql`](../../server/migrations/00004_mcp_notices.sql), [`00005_plans_snapshots.sql`](../../server/migrations/00005_plans_snapshots.sql), [`00006_questions_decisions.sql`](../../server/migrations/00006_questions_decisions.sql), and [`00008_model_router.sql`](../../server/migrations/00008_model_router.sql). The design is in [ADR-0005](../adr/0005-coordinator-persistence-claims-audit.md), [ADR-0006](../adr/0006-intent-pipeline.md), [ADR-0007](../adr/0007-mcp-and-agent-adapters.md), [ADR-0009](../adr/0009-questions-decisions-approvals.md), and [ADR-0011](../adr/0011-model-router.md).
 
 ## Entity relationships
 
@@ -44,6 +44,10 @@ erDiagram
     decisions ||--o{ decisions : supersedes
     intents ||--o{ prd_revisions : "PRD of"
     sessions ||--o{ prd_revisions : writes
+    projects ||--o| project_routers : "routes with"
+    users ||--o{ project_routers : "set by"
+    sessions ||--o| session_routes : "started on"
+    projects ||--o{ session_routes : counts
 
     orgs {
         uuid id PK
@@ -289,6 +293,25 @@ erDiagram
         boolean redacted
         timestamptz created_at
     }
+    project_routers {
+        uuid project_id PK, FK
+        boolean enabled "no row means off"
+        jsonb config "models per agent, extra terms, llm"
+        timestamptz updated_at
+        uuid updated_by FK
+    }
+    session_routes {
+        uuid session_id PK, FK
+        uuid project_id FK
+        text agent "claude, codex, opencode"
+        text auth "api_key or subscription"
+        text tier "cheap or frontier, nullable"
+        text model "set exactly when not skipped"
+        text rule "nullable"
+        text classifier "rules or llm, nullable"
+        text skipped "subscription, no_model, no_prompt, nullable"
+        timestamptz created_at
+    }
     audit_log {
         bigint seq PK
         timestamptz at
@@ -340,10 +363,14 @@ erDiagram
 | A decision has at most one review | `decision_reviews_decision_unique` |
 | Nobody reviews a decision they proposed. The review carries the proposer through the composite foreign key `(decision_id, proposed_by)` to `decisions (id, proposed_by)`, so the check cannot be fed a wrong proposer | `decision_reviews_decision_fk`, `decision_reviews_not_proposer`, `decisions_id_proposer_unique` |
 | A PRD revision number is positive and unique per intent | `prd_revisions_revision_positive`, `prd_revisions_intent_revision_unique` |
+| A route has a tier, a rule, and a classifier together or none of them, and none only when it had no prompt to read | `session_routes_classified`, `session_routes_unclassified_no_prompt` |
+| A route names a model exactly when it was not skipped, and a subscription route is always skipped | `session_routes_model_applied`, `session_routes_subscription_skipped` |
 
 `plans`, `session_snapshots`, and `session_symbols` are insert-only. The newest row by `(created_at, id)` is a session's current plan or snapshot, and a symbol belongs to the snapshot that listed it.
 
 `answers`, `decision_reviews`, and `prd_revisions` are insert-only too. The newest revision of an intent is its PRD. `questions` and `decisions` change only in the columns their state changes write, and every such `UPDATE` names the state it leaves in its `WHERE`. An answer moves a question from `open` to `answered`, a review moves a decision from `proposed` to `accepted` or `rejected` with `proposed_by <> reviewer` in the same `WHERE`, and the sweep moves an open question to `expired`. A second answer or review finds no row in the state it leaves and is refused.
+
+`session_routes` is insert-only too, one row for each session that started with the router on, written in the transaction that created the session. `project_routers` holds one row a project, which each `PUT` replaces.
 
 No column defaults to `now()`. Every timestamp comes from the coordinator's injected clock, so tests can move time.
 
@@ -352,7 +379,7 @@ No column defaults to `now()`. Every timestamp comes from the coordinator's inje
 | Role | Login | Used by | Privileges |
 | --- | --- | --- | --- |
 | Database owner (`POSTGRES_USER` in Compose) | yes | `zentri-server migrate up` | Owns every table. Runs migrations. |
-| `zentri_app` | no | A group role, created by the migration | `SELECT, INSERT` on `orgs`, `projects`, `users`, `user_profiles`, `audit_log`, `plans`, `session_snapshots`, `session_symbols`, `questions`, `answers`, `decisions`, `decision_reviews`, `prd_revisions`. `UPDATE` on `projects` only for `edits_fail_open`, on `users` only for `skill_level`, on `questions` only for `status`, `reminded_at`, `escalated_at`, `closed_at`, and on `decisions` only for `status`, `reminded_at`, `decided_at`. `SELECT, INSERT, UPDATE` on `invites`, `sessions`, `tokens`, `file_claims`, `notices`, `intents`, `intent_thresholds`. No `DELETE`, `TRUNCATE`, or DDL anywhere. |
+| `zentri_app` | no | A group role, created by the migration | `SELECT, INSERT` on `orgs`, `projects`, `users`, `user_profiles`, `audit_log`, `plans`, `session_snapshots`, `session_symbols`, `questions`, `answers`, `decisions`, `decision_reviews`, `prd_revisions`, `session_routes`. `UPDATE` on `projects` only for `edits_fail_open`, on `users` only for `skill_level`, on `questions` only for `status`, `reminded_at`, `escalated_at`, `closed_at`, and on `decisions` only for `status`, `reminded_at`, `decided_at`. `SELECT, INSERT, UPDATE` on `invites`, `sessions`, `tokens`, `file_claims`, `notices`, `intents`, `intent_thresholds`, `project_routers`. No `DELETE`, `TRUNCATE`, or DDL anywhere. |
 | `zentri_coordinator` | yes | `zentri-server serve --no-migrate` in Compose | Member of `zentri_app`. Created by `deploy/postgres/init/002-coordinator-role.sh`. |
 
 The coordinator never deletes rows. Claims, sessions, and tokens end by setting `released_at`, `ended_at`, or `revoked_at`. A database superuser can still bypass the grants, which is why `zentri-server audit verify` exists.
@@ -380,3 +407,5 @@ Writers take locks in one order, so no two transactions wait on each other in a 
 | `decisions.pending` | Decisions created in the window and still `proposed`. |
 | `decisions.approved`, `decisions.rejected` | Reviews created in the window, by verdict. |
 | `decisions.auto_accepted` | Decisions created in the window with risk `low`. They were accepted when proposed. |
+| `routing.cheap`, `routing.frontier` | Routes created in the window that gave the session that tier's model. |
+| `routing.skipped` | Routes created in the window that gave no model: `subscription`, `no_model`, or `no_prompt`. A session started with the project's router off records no route and is not counted. |

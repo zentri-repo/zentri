@@ -139,6 +139,14 @@ zt users set-skill ana plain                # your own level, or anyone's as an 
 
 The agent records what it decides with `zentri_propose_decision` and finds earlier decisions with `zentri_search_decisions`. The coordinator never lowers the risk the agent states, and raises a low one that names a risky area such as a schema migration, authentication, or payments. A low-risk decision is accepted at once. A high-risk one fails its session's branch in the merge check until a lead or admin other than its proposer approves it, and a session token can never approve. The agent keeps the task's PRD with `zentri_update_prd`, and the `zentri-prd` and `zentri-adr` skills in each kit give the templates. Each command takes `--json`, and prompts only on a terminal. [ADR-0009](docs/adr/0009-questions-decisions-approvals.md) has the design, and [the schema doc](docs/architecture/schema.md#value-metrics) defines each `zt stats` number.
 
+A project that pays per token for its agents can route each task to a cheap or a frontier model. The router is off until a lead turns it on, and it routes only a session you start with `--credential api-key` (or `ZENTRI_CREDENTIAL=api-key`), never a subscription. Rules on the prompt pick the tier. A frontier term such as `security` or `migration`, or a long prompt, gets the frontier model, and a cheap term such as `typo` or `docs`, or a short prompt, gets the cheap one. Anything else gets frontier, unless the project lets the coordinator's LLM break the tie. `zt start` passes the model as the agent's own setting, `--model` for Claude Code and Codex and the config's `model` for OpenCode, and prints which model and why. Zentri never sees the agent's model traffic or its credentials, and `zt stats` counts the routes. [ADR-0011](docs/adr/0011-model-router.md) has the design.
+
+```sh
+zt router set --file router.json    # leads only; zt router set --help shows the file
+zt router show
+zt start --credential api-key "Fix the typo in the install docs"
+```
+
 To run the agent in an OpenShell sandbox instead, run an OpenShell v0.1.10 gateway and point the `openshell` CLI at it. On native Linux, keep the gateway's default host networking for its supervisor, so the sandbox reaches a coordinator on loopback. Then build the image for your agent once and start with `--launcher openshell`, or set `ZENTRI_LAUNCHER=openshell`.
 
 ```sh

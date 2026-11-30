@@ -57,5 +57,66 @@ Checked on 2026-11-29.
 | Component | Version or shape | Source |
 | --- | --- | --- |
 | Claude Code | 2.1.332. `--model <model>` picks the session's model. | `claude --help` |
-| Codex, OpenCode | The model flag each takes is checked against the versions in ADR-0009 when the kit is built, and recorded in this ADR's As built. | ADR-0009, Versions targeted |
+| Codex | 0.172.0. `--model <MODEL>` (or `-m`) picks the session's model. It is a shared option flattened into the interactive command, so it goes before the prompt like `--model` for Claude Code. | `codex-rs/utils/cli/src/shared_options.rs` lines 21-23 and `codex-rs/tui/src/cli.rs` lines 66-67 and 106, at `rust-v0.172.0` (`3d86e43b`) |
+| OpenCode | v2.4.2. The root command, the one the kit launches, takes no model flag. Only `opencode run` and `opencode mini` do. The config key `model` takes `provider/model`, and an `OPENCODE_CONFIG_CONTENT` document outranks the user's and the project's config. Only managed config under `/etc/opencode` outranks it. | `packages/cli/src/commands/commands.ts` lines 72-93, `packages/schema/src/config.ts` line 33, and `packages/core/src/config.ts` lines 300-315 and 382-390, at `v2.4.2` (`fc31a485`) |
 | LLM endpoint | Unchanged from ADR-0006: an OpenAI-compatible chat endpoint the operator configures. | ADR-0006 |
+
+## As built
+
+Built on 2026-11-29 on branch `m5b/router`, from `c33f1a5` to the commit that adds this entry. Nothing is pushed, so CI has not run it.
+
+### What was built
+
+- **Schema** (`028dcec`). Migration `00008_model_router.sql` adds `project_routers`, one row a project, and `session_routes`, one insert-only row a routed session. Their enums are mirrored in `server/internal/domain`. `zentri_app` gets `SELECT, INSERT, UPDATE` on `project_routers` and `SELECT, INSERT` on `session_routes`, and no `DELETE`.
+- **The prose path detector moved** (`ad752ad`). Rule 2 counts the file paths a prompt names the way intent extraction does, so `intents.pathToken` moved unchanged to `paths.Token` in `pkg/paths`.
+- **The rules and the decision** (`4fc3df9`). `router.Classify` is the table of Decision 3. `router.Config.Validate` checks the models and lowercases, sorts, and deduplicates at most 64 terms of one word each. `Service.SetConfig` writes the row and a `router.update` audit entry with the switches, the agents, and the terms, never the models. `Service.Decide` reads the config and decides. `router.Record` stores the route in the caller's transaction.
+- **The tiebreak** (`60a4adc`). `modelclient.Tier` asks the coordinator's LLM for `cheap` or `frontier` under a strict schema, with the prompt in `<task>` tags, and errors on any other answer.
+- **Routing at registration and at a queued start** (`0592c71`). The coordinator decides the route before the transaction, since the tiebreak may call the model, and records it in the transaction that creates the session. A queued start classifies the stored raw prompt. Project stats gain `routing`.
+- **REST** (`cd082d3`). `GET` and `PUT /v1/projects/{project_id}/router`, through `router.read` (viewer) and `router.update` (lead), and the spec. The coordinator hands its LLM to the router whenever one is configured.
+- **The kit** (`9a6064a`). `kit.ModelArgs` gives `--model MODEL` for Claude Code and Codex, next to `kit.PromptArgs`. `kit.OpenCodeModel` puts the model in the `OPENCODE_CONFIG_CONTENT` document. `kit.ValidModel` repeats the coordinator's model name check.
+- **The CLI** (`4db3e03`). `zt start --credential api-key|subscription`, `ZENTRI_CREDENTIAL`, the `model` line, `zt router show [--json]`, `zt router set --file FILE`, and the routing line in `zt stats`.
+- **Docs** (the commit that adds this entry). The threat model (T17, T21, and the new T47), the changelog, the README, the schema doc, and `deploy/.env.example`.
+
+The request and the answer, as built:
+
+```json
+{"route": {"agent": "claude", "auth": "api_key"}}
+
+{"route": {"agent": "claude", "auth": "api_key", "tier": "cheap",
+           "model": "claude-haiku-4-5", "rule": "cheap_term", "classifier": "rules"}}
+```
+
+### Deviations
+
+1. **The field is `auth`, not `credential`.** `TestSpecHasNoCredentialFields` refuses an API field named like a credential (T17), and `auth` with the values `api_key` and `subscription` says the same thing. The CLI flag stays `--credential`.
+2. **OpenCode gets its model through its config.** Its root command has no model flag (Versions targeted). On the host the kit merges `model` into the `OPENCODE_CONFIG_CONTENT` document it already writes. In a sandbox the launcher passes `{"model": MODEL}` as that variable, and the managed kit under `/etc/opencode` supplies the rest.
+3. **Four skip reasons, not one.** `disabled` means the project's router is off. That route is returned, so `zt start` can say so, but not recorded, so stats count only what a project's router decided. `no_model` means the config names no models for the agent. `no_prompt` means a queued start found no raw prompt it could read. `subscription` is Decision 2's. A `subscription` or `no_model` route still records the tier and the rule the prompt got.
+4. **The model breaks a tie only when its answer can change a model.** Decision 4 asks it on any rule 5 prompt with `llm: true`. As built it is asked only when the route will also apply a model, an `api_key` session of an agent with models, so a prompt leaves for the model no more often than it must.
+5. **A model on the command line wins.** `zt start` asks for no route when the agent command already has `--model`, `-m`, or `--model=`, so it never passes two model flags.
+6. **`zt start` prints the model line whenever a route comes back**, the router off included, so a person who declared `api-key` sees why the agent keeps its own model.
+7. **The CLI checks the model name again.** A routed name that fails the check is not passed. `zt start` warns on stderr and launches the agent on its own model.
+
+### Known limits
+
+- A session created through `POST /v1/projects/{project_id}/sessions` is not routed, as Consequences says.
+- The route is decided before the registration knows its class, so with `llm: true` a prompt can reach the model for a registration that ends up asking the person to resolve a duplicate.
+- A lead's change made between the decision and the transaction applies from the next start.
+- An agent-level `model` in OpenCode's config, or a `model` in managed config under `/etc/opencode`, outranks the routed one.
+- OpenCode names its models `provider/model`. The coordinator checks only the name's characters, so a lead can set a name OpenCode refuses.
+- The tiebreak uses the LLM at `ZENTRI_LLM_BASE_URL` whatever `ZENTRI_LLM_STEPS` says. A project reaches it only with `llm: true`.
+- The default terms are English words. A prompt in another language falls to the word counts and rule 5, unless the project adds its own terms.
+
+### Verified
+
+Run locally on macOS with Docker Desktop on 2026-11-29, before CI.
+
+- `make build test lint` passed, and `make test-integration` passed against pgvector/pgvector:pg16 in 3 min 26 s. One earlier integration run failed `TestPreCommitClaimsTheStagedFilesAndWarnsAboutHeldOnes` in `cli/internal/hook`, which this slice does not change, while another worktree's gates ran on the same machine. Its 400 ms pre-commit deadline passed ten runs out of ten alone.
+- `scripts/e2e-m5.sh` passed in 16 s after `make build`.
+- A throwaway script outside the repository ran the real `zt` against the coordinator image in Compose, with a fake tmux and a fake `claude`. The router showed off. An engineer's `zt router set` got the lead-only message. A lead set it. An `api-key` typo task launched `claude` with `--model claude-haiku-4-5`, a billing task with `--model claude-opus-4-1`, and a subscription task with no `--model`. `zt stats` said 1 cheap, 1 frontier, 1 on the agent's own model, and `session_routes` held the three rows.
+
+### Not yet verified
+
+- No real agent has started on a routed model. The Codex flag and the OpenCode config key were read in each project's source at the tags above, not run.
+- The tiebreak ran against a fake model only.
+- The sandbox path is tested in Go only. `make e2e-openshell` has not run with a routed model.
+- CI has not run the slice. It is local until the owner pushes.
