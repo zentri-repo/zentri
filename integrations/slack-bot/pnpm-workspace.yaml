@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
+# Refuse to install on a Node older than package.json engines. undici 8, under
+# @slack/bolt, needs Node 22.19 or later and fails at import on older ones.
+engineStrict: true
