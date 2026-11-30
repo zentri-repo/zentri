@@ -21,6 +21,7 @@ import (
 	"zentri.dev/zentri/server/internal/domain"
 	"zentri.dev/zentri/server/internal/oneline"
 	"zentri.dev/zentri/server/internal/plans"
+	"zentri.dev/zentri/server/internal/questions"
 	"zentri.dev/zentri/server/internal/sessions"
 )
 
@@ -63,7 +64,7 @@ func TestInstructionsFitCodexAndSayTheRules(t *testing.T) {
 		t.Fatalf("instructions are %d bytes, want under 512", n)
 	}
 	for _, want := range []string{"Hooks claim", "another session holds the file", "do not write it another way",
-		"end of tool results", "zentri_check_inbox", "zentri_claim_file"} {
+		"end of tool results", "zentri_check_inbox", "zentri_claim_file", "zentri_ask", "zentri_propose_decision"} {
 		if !strings.Contains(Instructions, want) {
 			t.Errorf("instructions do not say %q", want)
 		}
@@ -106,9 +107,9 @@ func TestToolsList(t *testing.T) {
 		}
 	}
 	slices.Sort(names)
-	want := []string{"zentri_check_inbox", "zentri_claim_file", "zentri_context", "zentri_get_session_diff",
-		"zentri_heartbeat", "zentri_list_active_sessions", "zentri_post_note", "zentri_release_file",
-		"zentri_submit_plan"}
+	want := []string{"zentri_ask", "zentri_check_inbox", "zentri_claim_file", "zentri_context", "zentri_get_session_diff",
+		"zentri_heartbeat", "zentri_list_active_sessions", "zentri_post_note", "zentri_propose_decision",
+		"zentri_release_file", "zentri_search_decisions", "zentri_submit_plan", "zentri_update_prd"}
 	if !slices.Equal(names, want) {
 		t.Errorf("tools = %v, want %v", names, want)
 	}
@@ -118,8 +119,9 @@ func TestToolsList(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("tools/list result: %d bytes", len(b))
-	if len(b) > 6<<10 {
-		t.Errorf("tools/list result is %d bytes, over the 6 KiB budget", len(b))
+	// Nine tools took 4.8 KiB. The four of ADR-0009 add about 2.9 KiB.
+	if len(b) > 8<<10 {
+		t.Errorf("tools/list result is %d bytes, over the 8 KiB budget", len(b))
 	}
 }
 
@@ -148,6 +150,16 @@ func TestSchemasRefuseBadArguments(t *testing.T) {
 		{"zentri_post_note", map[string]any{"paths": []string{"a.go"}}},
 		{"zentri_post_note", map[string]any{"text": ""}},
 		{"zentri_context", map[string]any{"session_id": uuid.NewString()}},
+		{"zentri_ask", map[string]any{"text": "Which?", "kind": "legal"}},
+		{"zentri_ask", map[string]any{"text": strings.Repeat("q", questions.MaxTextBytes+1), "kind": "product"}},
+		{"zentri_ask", map[string]any{"text": "Which?", "kind": "product", "options": many(questions.MaxOptions + 1)}},
+		{"zentri_ask", map[string]any{"question_id": "not-a-uuid"}},
+		{"zentri_search_decisions", map[string]any{"limit": maxSearchResults + 1}},
+		{"zentri_search_decisions", map[string]any{"status": []string{"maybe"}}},
+		{"zentri_propose_decision", map[string]any{"title": "T", "context": "C", "decision": "D"}},
+		{"zentri_propose_decision", map[string]any{"title": "T", "context": "C", "decision": "D", "consequences": "E", "risk": "medium"}},
+		{"zentri_update_prd", map[string]any{"title": "T", "body": "B"}},
+		{"zentri_update_prd", map[string]any{"title": "T", "body": "B", "base_revision": -1}},
 	} {
 		res, err := cs.CallTool(context.Background(), &sdk.CallToolParams{Name: tc.tool, Arguments: tc.args})
 		if err != nil {

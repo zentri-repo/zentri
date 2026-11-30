@@ -12,9 +12,12 @@ import (
 	"zentri.dev/zentri/pkg/version"
 	"zentri.dev/zentri/server/internal/auth"
 	"zentri.dev/zentri/server/internal/claims"
+	"zentri.dev/zentri/server/internal/decisions"
 	"zentri.dev/zentri/server/internal/intents"
 	"zentri.dev/zentri/server/internal/notices"
 	"zentri.dev/zentri/server/internal/plans"
+	"zentri.dev/zentri/server/internal/prd"
+	"zentri.dev/zentri/server/internal/questions"
 	"zentri.dev/zentri/server/internal/sessions"
 )
 
@@ -24,7 +27,8 @@ const Instructions = "Zentri coordinates coding sessions that share a repo. " +
 	"Hooks claim each file for you before every edit. " +
 	"A denial means another session holds the file, so do not write it another way, such as from a shell command. " +
 	"Notices arrive at the end of tool results. Call zentri_check_inbox to read and ack them. " +
-	"Use zentri_claim_file only if your agent has no hooks, or to claim files up front."
+	"Use zentri_claim_file only if your agent has no hooks, or to claim files up front. " +
+	"Ask a person with zentri_ask instead of guessing, and record design choices with zentri_propose_decision."
 
 // Deps are the services the tools call.
 type Deps struct {
@@ -33,7 +37,11 @@ type Deps struct {
 	Notices  *notices.Service
 	Intents  *intents.Service
 	Plans    *plans.Service
-	Log      *slog.Logger
+	// Questions, Decisions, and PRD serve the ADR-0009 tools.
+	Questions *questions.Service
+	Decisions *decisions.Service
+	PRD       *prd.Service
+	Log       *slog.Logger
 	// MaxBodyBytes bounds a request body. Zero keeps the SDK's default.
 	MaxBodyBytes int64
 }

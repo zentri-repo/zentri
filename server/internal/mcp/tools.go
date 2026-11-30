@@ -16,9 +16,13 @@ import (
 	"zentri.dev/zentri/pkg/symbols"
 	"zentri.dev/zentri/server/internal/auth"
 	"zentri.dev/zentri/server/internal/claims"
+	"zentri.dev/zentri/server/internal/decisions"
+	"zentri.dev/zentri/server/internal/domain"
 	"zentri.dev/zentri/server/internal/notices"
 	"zentri.dev/zentri/server/internal/oneline"
 	"zentri.dev/zentri/server/internal/plans"
+	"zentri.dev/zentri/server/internal/prd"
+	"zentri.dev/zentri/server/internal/questions"
 	"zentri.dev/zentri/server/internal/sessions"
 )
 
@@ -57,8 +61,8 @@ func newTool[In any](def *sdk.Tool, actions []auth.Action, run func(context.Cont
 	}}
 }
 
-// tools is every tool the coordinator serves. Decision tools come later,
-// and the table holds no stubs for them (ADR-0007 section 4).
+// tools is every tool the coordinator serves (ADR-0007 section 4 and
+// ADR-0009).
 var tools = []tool{
 	newTool(&sdk.Tool{
 		Name: "zentri_claim_file",
@@ -133,7 +137,7 @@ var tools = []tool{
 			"files": {Type: "array", MaxItems: ptr(plans.MaxFiles), Items: &jsonschema.Schema{Type: "string", MinLength: ptr(1)}},
 			"symbols": {Type: "array", MaxItems: ptr(plans.MaxPlanSymbols), Description: "Public symbols you will add or change.",
 				Items: object(props{
-					"kind": {Type: "string", Enum: symbolKinds()},
+					"kind": {Type: "string", Enum: enum(symbols.Kinds)},
 					"name": {Type: "string", MinLength: ptr(1), MaxLength: ptr(symbols.MaxName)},
 				}, "kind", "name")},
 		}, "summary"),
@@ -150,12 +154,71 @@ var tools = []tool{
 		}, "session_id"),
 		Annotations: readHints(),
 	}, []auth.Action{auth.SessionDiffRead}, getSessionDiff),
+
+	newTool(&sdk.Tool{
+		Name: "zentri_ask",
+		Description: "Ask a person when the task leaves a gap, instead of guessing. kind product is what to build, " +
+			"technical is how. The result is pending, or answered from an earlier answer. " +
+			"To check later, send only question_id.",
+		InputSchema: object(props{
+			"question_id": {Type: "string", Format: "uuid"},
+			"text":        {Type: "string", MinLength: ptr(1), MaxLength: ptr(questions.MaxTextBytes)},
+			"kind":        {Type: "string", Enum: enum(domain.QuestionKinds)},
+			"context":     {Type: "string", MaxLength: ptr(questions.MaxContextBytes)},
+			"options": {Type: "array", MaxItems: ptr(questions.MaxOptions),
+				Items: &jsonschema.Schema{Type: "string", MinLength: ptr(1), MaxLength: ptr(questions.MaxOptionBytes)}},
+			"blocking": {Type: "boolean", Description: "You cannot go on without the answer."},
+			"fresh":    {Type: "boolean", Description: "Skip reusing an earlier answer."},
+		}),
+		Annotations: writeHints(false),
+	}, []auth.Action{auth.QuestionsCreate, auth.QuestionsRead}, ask),
+
+	newTool(&sdk.Tool{
+		Name:        "zentri_search_decisions",
+		Description: "Search this project's decision records before you make a design choice. Lists accepted and proposed ones by default.",
+		InputSchema: object(props{
+			"query":  {Type: "string", MaxLength: ptr(decisions.MaxQueryBytes)},
+			"status": {Type: "array", Items: &jsonschema.Schema{Type: "string", Enum: enum(domain.DecisionStatuses)}},
+			"limit": {Type: "integer", Description: fmt.Sprintf("Default %d.", decisions.DefaultSearchLimit),
+				Minimum: ptr(1.0), Maximum: ptr(float64(maxSearchResults))},
+		}),
+		Annotations: readHints(),
+	}, []auth.Action{auth.DecisionsList}, searchDecisions),
+
+	newTool(&sdk.Tool{
+		Name: "zentri_propose_decision",
+		Description: "Record a design decision as an ADR. Low risk is accepted at once. " +
+			"High risk, or one that touches security, auth, secrets, migrations, deletes, payments, or a public API, waits for a lead.",
+		InputSchema: object(props{
+			"title":        {Type: "string", MinLength: ptr(1), MaxLength: ptr(decisions.MaxTitleBytes)},
+			"context":      {Type: "string", MinLength: ptr(1), MaxLength: ptr(decisions.MaxFieldBytes)},
+			"decision":     {Type: "string", MinLength: ptr(1), MaxLength: ptr(decisions.MaxFieldBytes)},
+			"consequences": {Type: "string", MinLength: ptr(1), MaxLength: ptr(decisions.MaxFieldBytes)},
+			"alternatives": {Type: "string", MaxLength: ptr(decisions.MaxFieldBytes)},
+			"risk":         {Type: "string", Enum: enum(domain.Risks)},
+			"supersedes":   {Type: "string", Format: "uuid"},
+		}, "title", "context", "decision", "consequences"),
+		Annotations: writeHints(false),
+	}, []auth.Action{auth.DecisionsPropose}, proposeDecision),
+
+	newTool(&sdk.Tool{
+		Name: "zentri_update_prd",
+		Description: "Store a new revision of your intent's PRD in Markdown. base_revision is the revision you edited, " +
+			"0 for the first. A stale base is refused.",
+		InputSchema: object(props{
+			"title":         {Type: "string", MinLength: ptr(1), MaxLength: ptr(prd.MaxTitleBytes)},
+			"body":          {Type: "string", MinLength: ptr(1), MaxLength: ptr(prd.MaxBodyBytes)},
+			"base_revision": {Type: "integer", Minimum: ptr(0.0)},
+		}, "title", "body", "base_revision"),
+		Annotations: writeHints(false),
+	}, []auth.Action{auth.PRDUpdate}, updatePRD),
 }
 
-func symbolKinds() []any {
-	out := make([]any, len(symbols.Kinds))
-	for i, k := range symbols.Kinds {
-		out[i] = string(k)
+// enum lists a domain enum's values for a schema.
+func enum[T ~string](vs []T) []any {
+	out := make([]any, len(vs))
+	for i, v := range vs {
+		out[i] = string(v)
 	}
 	return out
 }

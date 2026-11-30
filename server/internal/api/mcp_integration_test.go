@@ -104,8 +104,8 @@ func TestMCPOverHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tools.Tools) != 9 {
-		t.Errorf("listed %d tools, want 9", len(tools.Tools))
+	if len(tools.Tools) != 13 {
+		t.Errorf("listed %d tools, want 13", len(tools.Tools))
 	}
 
 	text, _ := agentA.call("zentri_claim_file", map[string]any{"paths": []string{"app/main.go"}})

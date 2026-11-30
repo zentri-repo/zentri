@@ -114,7 +114,7 @@ func newServer(d Deps, table []Route) *Server {
 		userLimit:    ratelimit.New(ratelimit.UserToken, d.Clock),
 		anonLimit:    ratelimit.New(ratelimit.Anonymous, d.Clock),
 		mcp: mcp.NewHandler(mcp.Deps{Sessions: d.Sessions, Claims: d.Claims, Notices: d.Notices, Intents: d.Intents,
-			Plans: d.Plans, Log: d.Log, MaxBodyBytes: MaxBodyBytes}),
+			Plans: d.Plans, Questions: d.Questions, Decisions: d.Decisions, PRD: d.PRD, Log: d.Log, MaxBodyBytes: MaxBodyBytes}),
 		mcpOrigin: http.NewCrossOriginProtection(),
 	}
 	mux := http.NewServeMux()

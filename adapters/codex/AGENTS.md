@@ -9,6 +9,13 @@ session, a coordinator gives each file to one session at a time.
   when the plan changes. For each overlap in the result, read that session's
   work with `zentri_get_session_diff`, then send it a note with
   `zentri_post_note` saying what you plan and asking how to split the work.
+- When the task leaves a gap, ask a person with `zentri_ask` instead of
+  guessing. The result is pending or answered. Check a pending question by
+  calling `zentri_ask` with only its `question_id`, or wait for the
+  `question_answered` notice. Before a design choice, search with
+  `zentri_search_decisions`, and record yours with
+  `zentri_propose_decision`. The `zentri-prd` and `zentri-adr` skills show
+  how, when they are installed.
 - Zentri claims a file before each patch. A denial names the session that
   holds the file. Do not write that file another way, such as a shell
   redirect, `sed -i`, or a copy over it. Work on something else and retry
