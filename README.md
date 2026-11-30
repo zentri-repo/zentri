@@ -189,6 +189,18 @@ make e2e-openshell         # a stub agent in a real OpenShell sandbox; not part 
 
 `integrations/slack-bot` lets people who never open a terminal link their account, ask for work, answer agents' questions, and review decisions from Slack. The coordinator still decides every request. Work asked for in Slack waits in the queue until a lead, or its owner when an engineer, starts it with `zt start --queued <intent>`. [Its README](integrations/slack-bot/README.md) covers setup, [ADR-0010](docs/adr/0010-slack-bot.md) the design, and [NEEDS.md](docs/plan/NEEDS.md#slack) what the owner must provide. Its tests use a fake Slack and a fake coordinator, and `scripts/e2e-m5b.sh` runs it between a fake Slack and the real coordinator. No real Slack workspace has run it.
 
+## Website and docs
+
+`web/site` is the marketing site for zentri.dev, and `web/docs` is the documentation for docs.zentri.dev. Both are static Astro sites, and neither is deployed ([ADR-0012](docs/adr/0012-website-and-docs.md)). They need Node 22.23.4 or later and pnpm through corepack, and their browser tests use the installed Google Chrome.
+
+```sh
+make build-web test-web lint-web   # also part of make build, make test, and make lint
+make lighthouse                    # Lighthouse CI, 95 or more in every category
+make docs-gen                      # rewrite the generated reference pages
+```
+
+The docs' pages for the `zt` and `zentri-server` commands, the MCP tools, configuration, environment variables, and metrics are generated from the code. `go test` fails when one is stale, and `make docs-gen` rewrites them. The HTTP API pages are built from `server/internal/api/openapi.yaml`.
+
 ## Repository layout
 
 | Path | What lives there |
