@@ -24,6 +24,7 @@ type Metrics struct {
 	rateLimited  *prometheus.CounterVec
 	intents      *prometheus.CounterVec
 	degraded     *prometheus.CounterVec
+	deliveries   *prometheus.CounterVec
 }
 
 // NewMetrics registers the coordinator's metrics plus the Go runtime and
@@ -60,12 +61,17 @@ func NewMetrics() *Metrics {
 			Name: "zentri_intent_degraded_total",
 			Help: "Intent checks that fell back because a model step failed, by step.",
 		}, []string{"step"}),
+		deliveries: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "zentri_slack_deliveries_total",
+			Help: "Slack delivery acknowledgements and expiries: delivered, retried, dead.",
+		}, []string{"outcome"}),
 	}
 	m.reg.MustRegister(
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 		m.httpRequests, m.httpDuration, m.claims, m.abandoned, m.rateLimited, m.intents, m.degraded,
 	)
+	m.reg.MustRegister(m.deliveries)
 	return m
 }
 
@@ -128,4 +134,12 @@ func (m *Metrics) IntentDegraded(step string) {
 		return
 	}
 	m.degraded.WithLabelValues(step).Inc()
+}
+
+// SlackDelivery counts n Slack deliveries that reached an outcome.
+func (m *Metrics) SlackDelivery(outcome string, n int) {
+	if m == nil || n == 0 {
+		return
+	}
+	m.deliveries.WithLabelValues(outcome).Add(float64(n))
 }
