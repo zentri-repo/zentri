@@ -22,36 +22,55 @@ export GOFLAGS += -tags=$(GO_TAGS)
 
 SHELL_SCRIPTS := $(wildcard scripts/*.sh deploy/install/*.sh deploy/postgres/init/*.sh sandbox/openshell/images/*.sh) integrations/terminal/zt-paste integrations/terminal/test.sh integrations/github-check/check.sh
 COMPOSE := docker compose -f deploy/docker-compose.yml
+SLACK_BOT := pnpm --dir integrations/slack-bot
 
 # The kit that make sandbox-image builds an image for.
 AGENT ?= stub
 
 .DEFAULT_GOAL := help
-.PHONY: help build test test-integration lint dev e2e e2e-openshell sandbox-image release-dry-run demo clean
+.PHONY: help build build-go build-slack-bot test test-go test-slack-bot test-integration lint lint-go lint-slack-bot slack-bot-install dev e2e e2e-openshell sandbox-image release-dry-run demo clean
 
 help: ## List targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-build: ## Build bin/zentri, bin/zentri-server and the bin/zt symlink, and check they need no cgo
+build: build-go build-slack-bot ## Build the Go binaries and the Slack bot
+
+build-go: ## Build bin/zentri, bin/zentri-server and the bin/zt symlink, and check they need no cgo
 	$(GOBUILD) -o bin/zentri ./cli/cmd/zentri
 	$(GOBUILD) -o bin/zentri-server ./server/cmd/zentri-server
 	ln -sf zentri bin/zt
 	scripts/check-cgo.sh
 
-test: ## Run unit tests with the race detector, and the terminal kit's smoke test
+build-slack-bot: slack-bot-install ## Build the Slack bot into integrations/slack-bot/dist
+	$(SLACK_BOT) build
+
+test: test-go test-slack-bot ## Run the Go and Slack bot unit tests
+
+test-go: ## Run the Go unit tests with the race detector, and the terminal kit's smoke test
 	go test -race ./...
 	sh integrations/terminal/test.sh
+
+test-slack-bot: slack-bot-install ## Run the Slack bot's Vitest suite
+	$(SLACK_BOT) test
 
 test-integration: ## Run integration tests on ZENTRI_TEST_DATABASE_URL, or on a throwaway Postgres container
 	scripts/test-integration.sh
 
-lint: ## Run golangci-lint, shellcheck, the license-header check and the OpenShell policy check
+lint: lint-go lint-slack-bot ## Run every linter
+
+lint-go: ## Run golangci-lint, shellcheck, the license-header check and the OpenShell policy check
 	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run ./...
 ifneq ($(SHELL_SCRIPTS),)
 	shellcheck $(SHELL_SCRIPTS)
 endif
 	scripts/check-license-headers.sh
 	scripts/check-openshell-policies.sh
+
+lint-slack-bot: slack-bot-install ## Run ESLint, tsc and Prettier on the Slack bot
+	$(SLACK_BOT) lint
+
+slack-bot-install: ## Install the Slack bot's pinned dependencies (needs Node 22.19 or later and pnpm)
+	$(SLACK_BOT) install --frozen-lockfile
 
 dev: ## Run Postgres and the coordinator with Docker Compose
 	$(COMPOSE) up --build
@@ -64,17 +83,17 @@ e2e: ## Run the end-to-end tests (needs make build, Docker, git, curl, jq, opens
 	scripts/e2e-m4.sh
 	scripts/e2e-m5.sh
 
-e2e-openshell: build ## Run the stub agent in a real OpenShell sandbox (needs Docker, Go, git, curl, jq and openssl; not part of e2e)
+e2e-openshell: build-go ## Run the stub agent in a real OpenShell sandbox (needs Docker, Go, git, curl, jq and openssl; not part of e2e)
 	LDFLAGS='$(LDFLAGS)' scripts/e2e-openshell.sh
 
-sandbox-image: build ## Build the local OpenShell image for AGENT (claude-code, codex, opencode or stub; default stub)
+sandbox-image: build-go ## Build the local OpenShell image for AGENT (claude-code, codex, opencode or stub; default stub)
 	LDFLAGS='$(LDFLAGS)' scripts/build-sandbox-image.sh $(AGENT)
 
 release-dry-run: ## Build a GoReleaser snapshot into dist/ without publishing
 	go run github.com/goreleaser/goreleaser/v2@$(GORELEASER_VERSION) release --snapshot --clean
 
-demo: build ## Run the M4 collision scenario: two agents, one file, and the merge check
+demo: build-go ## Run the M4 collision scenario: two agents, one file, and the merge check
 	scripts/e2e-m4.sh
 
 clean: ## Remove build output
-	rm -rf bin dist
+	rm -rf bin dist integrations/slack-bot/dist

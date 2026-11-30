@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - run: make test build
+      - run: make test-go build-go
 
   lint:
     runs-on: ubuntu-latest
@@ -36,7 +36,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - run: make lint
+      - run: make lint-go
 
   integration:
     runs-on: ubuntu-latest
@@ -107,6 +107,19 @@ jobs:
             echo "Sign off with: git rebase --signoff $BASE && git push --force-with-lease"
             exit 1
           fi
+
+  slack-bot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      # corepack installs the pnpm that package.json pins in packageManager.
+      - run: corepack enable
+      - run: make lint-slack-bot test-slack-bot build-slack-bot
 
   # Web jobs land in M6. Until each package.json exists, the steps skip.
   # hashFiles() works only at step level, so the guard sits on each step.

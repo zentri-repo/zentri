@@ -1,6 +1,7 @@
 # Build output
 /bin/
 /dist/
+/integrations/slack-bot/dist/
 
 # Go
 *.test
@@ -16,7 +17,7 @@ coverage.*
 **/.env.*
 !**/.env.example
 
-# Node (web/ from M6)
+# Node (integrations/slack-bot, and web/ from M6)
 node_modules/
 
 # Editors and OS
