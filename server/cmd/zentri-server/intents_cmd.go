@@ -66,7 +66,7 @@ reads.`,
 				return err
 			}
 			defer pool.Close()
-			svc := intents.NewService(pool, clock.Real{}, models, telemetry.NewMetrics(), log)
+			svc := intents.NewService(pool, clock.Real{}, models.Config, telemetry.NewMetrics(), log)
 			st, err := svc.Reembed(cmd.Context(), all)
 			fmt.Fprintf(cmd.OutOrStdout(), "re-embedded %d intents with %s, %d failed\n", st.Embedded, svc.EmbeddingModel(), st.Failed)
 			if err != nil {

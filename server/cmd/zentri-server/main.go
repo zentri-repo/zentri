@@ -186,7 +186,7 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 			log.Warn("the LLM judge is off", "reason", "it reads raw prompts, and "+envDataKeyFile+" is unset")
 		}
 	}
-	intentSvc := intents.NewService(pool, clk, models, metrics, log)
+	intentSvc := intents.NewService(pool, clk, models.Config, metrics, log)
 
 	if _, err := authSvc.Bootstrap(ctx, os.Getenv(envAdminToken), stdout); err != nil {
 		return err

@@ -47,24 +47,33 @@ type User struct {
 	Role        domain.Role `json:"role"`
 	DisplayName string      `json:"display_name"`
 	Email       *string     `json:"email,omitempty"`
-	CreatedAt   time.Time   `json:"created_at"`
+	// SkillLevel is how questions read for the user. Nil means the role
+	// decides (ADR-0009, section 2).
+	SkillLevel *domain.SkillLevel `json:"skill_level,omitempty"`
+	CreatedAt  time.Time          `json:"created_at"`
 }
 
 // NewUser is the input to CreateUser.
 type NewUser struct {
-	Handle      string      `json:"handle"`
-	Role        domain.Role `json:"role"`
-	DisplayName string      `json:"display_name,omitempty"`
-	Email       *string     `json:"email,omitempty"`
+	Handle      string             `json:"handle"`
+	Role        domain.Role        `json:"role"`
+	DisplayName string             `json:"display_name,omitempty"`
+	Email       *string            `json:"email,omitempty"`
+	SkillLevel  *domain.SkillLevel `json:"skill_level,omitempty"`
 }
 
-const userColumns = `u.id, u.org_id, u.handle, u.role, p.display_name, p.email, u.created_at`
+const userColumns = `u.id, u.org_id, u.handle, u.role, p.display_name, p.email, u.skill_level, u.created_at`
 
 func scanUser(row pgx.Row) (User, error) {
 	var u User
 	var role string
-	err := row.Scan(&u.ID, &u.OrgID, &u.Handle, &role, &u.DisplayName, &u.Email, &u.CreatedAt)
+	var skill *string
+	err := row.Scan(&u.ID, &u.OrgID, &u.Handle, &role, &u.DisplayName, &u.Email, &skill, &u.CreatedAt)
 	u.Role = domain.Role(role)
+	if skill != nil {
+		l := domain.SkillLevel(*skill)
+		u.SkillLevel = &l
+	}
 	return u, err
 }
 
@@ -85,6 +94,9 @@ func (s *Service) CreateUser(ctx context.Context, p Principal, in NewUser) (User
 	if in.Email != nil && (len(*in.Email) > 320 || !strings.Contains(*in.Email, "@")) {
 		return User{}, apperr.Invalid("email is not an email address")
 	}
+	if in.SkillLevel != nil && !in.SkillLevel.Valid() {
+		return User{}, apperr.Invalid(fmt.Sprintf("skill_level must be one of %v", domain.SkillLevels))
+	}
 	var u User
 	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
 		var l audit.Log
@@ -100,9 +112,14 @@ func (s *Service) CreateUser(ctx context.Context, p Principal, in NewUser) (User
 
 func insertUser(ctx context.Context, tx pgx.Tx, l *audit.Log, actor audit.Actor, now time.Time, orgID uuid.UUID, in NewUser) (User, error) {
 	u := User{ID: store.NewID(), OrgID: orgID, Handle: in.Handle, Role: in.Role,
-		DisplayName: in.DisplayName, Email: in.Email, CreatedAt: now}
-	_, err := tx.Exec(ctx, `INSERT INTO users (id, org_id, handle, role, created_at) VALUES ($1, $2, $3, $4, $5)`,
-		u.ID, u.OrgID, u.Handle, string(u.Role), now)
+		DisplayName: in.DisplayName, Email: in.Email, SkillLevel: in.SkillLevel, CreatedAt: now}
+	var skill *string
+	if in.SkillLevel != nil {
+		v := string(*in.SkillLevel)
+		skill = &v
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO users (id, org_id, handle, role, skill_level, created_at) VALUES ($1, $2, $3, $4, $5, $6)`,
+		u.ID, u.OrgID, u.Handle, string(u.Role), skill, now)
 	if store.UniqueViolation(err, "users_handle_unique") {
 		return User{}, apperr.Conflict("handle_taken", "a user with that handle already exists")
 	}

@@ -12,6 +12,7 @@ import (
 
 	"zentri.dev/zentri/server/internal/intents"
 	"zentri.dev/zentri/server/internal/modelclient"
+	"zentri.dev/zentri/server/internal/questions"
 )
 
 // Environment variables for the intent pipeline's models (ADR-0006).
@@ -36,22 +37,34 @@ const (
   ZENTRI_LLM_MODEL                   Chat model for the LLM steps (required with ZENTRI_LLM_BASE_URL)
   ZENTRI_LLM_API_KEY_FILE            File holding the LLM's API key (optional)
   ZENTRI_LLM_RESPONSE_FORMAT         json_schema (default) or json_object
-  ZENTRI_LLM_STEPS                   Comma list of extract and judge (default judge)
+  ZENTRI_LLM_STEPS                   Comma list of extract, judge, and phrase (default judge)
   ZENTRI_LLM_REASONING_EFFORT        Sent as reasoning_effort when set; "none" turns off a model's thinking
   ZENTRI_DATA_KEY_FILE               32-byte key that encrypts raw prompts. Without it, raw prompts are not kept.
   ZENTRI_MODEL_TIMEOUT               Per-call model timeout (default 5s)`
 )
 
+// stepPhrase is the LLM step that rewrites questions for plain readers
+// (ADR-0009). It is off unless ZENTRI_LLM_STEPS names it.
+const stepPhrase = "phrase"
+
+// modelSet is the intent pipeline's models and the question phraser.
+type modelSet struct {
+	intents.Config
+	// Phraser is nil unless the phrase step is on. Questions then use the
+	// template alone.
+	Phraser questions.Phraser
+}
+
 // modelsFromEnv builds the pipeline's models. withSealer loads the raw-prompt
 // key, which only the commands that write intents need.
-func modelsFromEnv(getenv func(string) string, withSealer bool) (intents.Config, error) {
+func modelsFromEnv(getenv func(string) string, withSealer bool) (modelSet, error) {
 	return modelsFromEnvCached(getenv, withSealer, nil)
 }
 
 // modelsFromEnvCached is modelsFromEnv with a response cache on every model
 // client. Only calibration passes one.
-func modelsFromEnvCached(getenv func(string) string, withSealer bool, cache modelclient.Cache) (intents.Config, error) {
-	var cfg intents.Config
+func modelsFromEnvCached(getenv func(string) string, withSealer bool, cache modelclient.Cache) (modelSet, error) {
+	var cfg modelSet
 	if v := getenv(envModelTimeout); v != "" {
 		d, err := time.ParseDuration(v)
 		if err != nil || d <= 0 || d > time.Minute {
@@ -75,7 +88,7 @@ func modelsFromEnvCached(getenv func(string) string, withSealer bool, cache mode
 		if err != nil {
 			return cfg, err
 		}
-		extract, judge, err := llmSteps(getenv(envLLMSteps))
+		steps, err := llmSteps(getenv(envLLMSteps))
 		if err != nil {
 			return cfg, err
 		}
@@ -87,11 +100,14 @@ func modelsFromEnvCached(getenv func(string) string, withSealer bool, cache mode
 		if err != nil {
 			return cfg, err
 		}
-		if extract {
+		if steps.extract {
 			cfg.LLM = intents.ModelLLM{LLM: llm}
 		}
-		if judge {
+		if steps.judge {
 			cfg.Judge = intents.ModelLLM{LLM: llm}
+		}
+		if steps.phrase {
+			cfg.Phraser = llm
 		}
 	} else {
 		for _, k := range []string{envLLMModel, envLLMSteps, envLLMReasoning} {
@@ -115,22 +131,28 @@ func modelsFromEnvCached(getenv func(string) string, withSealer bool, cache mode
 // unset. The judge always does (ADR-0006).
 const defaultExtract = false
 
+// llmStepSet is which LLM steps run.
+type llmStepSet struct{ extract, judge, phrase bool }
+
 // llmSteps parses ZENTRI_LLM_STEPS.
-func llmSteps(v string) (extract, judge bool, err error) {
+func llmSteps(v string) (llmStepSet, error) {
 	if strings.TrimSpace(v) == "" {
-		return defaultExtract, true, nil
+		return llmStepSet{extract: defaultExtract, judge: true}, nil
 	}
+	var s llmStepSet
 	for _, step := range strings.Split(v, ",") {
 		switch strings.TrimSpace(strings.ToLower(step)) {
 		case intents.StepExtract:
-			extract = true
+			s.extract = true
 		case intents.StepJudge:
-			judge = true
+			s.judge = true
+		case stepPhrase:
+			s.phrase = true
 		default:
-			return false, false, fmt.Errorf("%s must list extract or judge, not %q", envLLMSteps, step)
+			return llmStepSet{}, fmt.Errorf("%s must list extract, judge, or phrase, not %q", envLLMSteps, step)
 		}
 	}
-	return extract, judge, nil
+	return s, nil
 }
 
 func embedderFromEnv(getenv func(string) string, timeout time.Duration, cache modelclient.Cache) (intents.Embedder, error) {

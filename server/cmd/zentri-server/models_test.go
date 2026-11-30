@@ -130,12 +130,14 @@ func TestModelsFromEnvReadsKeysFromFiles(t *testing.T) {
 
 func TestModelsFromEnvLLMSteps(t *testing.T) {
 	base := map[string]string{envLLMBaseURL: "http://127.0.0.1:1/v1", envLLMModel: "small"}
-	for steps, want := range map[string]struct{ extract, judge bool }{
+	for steps, want := range map[string]struct{ extract, judge, phrase bool }{
 		"":                  {extract: defaultExtract, judge: true},
 		"judge":             {judge: true},
 		"extract":           {extract: true},
 		"extract,judge":     {extract: true, judge: true},
 		" Judge , EXTRACT ": {extract: true, judge: true},
+		"judge,phrase":      {judge: true, phrase: true},
+		"phrase":            {phrase: true},
 	} {
 		m := maps.Clone(base)
 		m[envLLMSteps] = steps
@@ -143,8 +145,9 @@ func TestModelsFromEnvLLMSteps(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%q: %v", steps, err)
 		}
-		if (cfg.LLM != nil) != want.extract || (cfg.Judge != nil) != want.judge {
-			t.Errorf("%q: extractor %v, judge %v, want %v, %v", steps, cfg.LLM != nil, cfg.Judge != nil, want.extract, want.judge)
+		if (cfg.LLM != nil) != want.extract || (cfg.Judge != nil) != want.judge || (cfg.Phraser != nil) != want.phrase {
+			t.Errorf("%q: extractor %v, judge %v, phraser %v, want %+v", steps, cfg.LLM != nil, cfg.Judge != nil,
+				cfg.Phraser != nil, want)
 		}
 	}
 	for name, m := range map[string]map[string]string{
