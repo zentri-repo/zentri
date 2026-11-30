@@ -19,4 +19,19 @@ for (const path of pages) {
       expect(results.violations).toEqual([]);
     });
   }
+
+  // The site loads nothing from another host. Analytics, when the owner
+  // turns it on, is the one exception (src/lib/analytics.ts), and it is off
+  // in this build.
+  test(`${path} requests nothing from another host`, async ({ page, baseURL }) => {
+    const elsewhere: string[] = [];
+    page.on('request', (req) => {
+      const url = new URL(req.url());
+      if (url.protocol !== 'data:' && url.host !== new URL(baseURL ?? '').host) {
+        elsewhere.push(req.url());
+      }
+    });
+    await page.goto(path, { waitUntil: 'networkidle' });
+    expect(elsewhere).toEqual([]);
+  });
 }
