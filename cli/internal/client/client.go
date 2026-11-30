@@ -141,11 +141,19 @@ type errorEnvelope struct {
 	} `json:"error"`
 }
 
+// rawBody is a request body sent as it is, not marshaled, such as a license
+// file whose bytes must reach the coordinator unchanged.
+type rawBody []byte
+
 // send makes one request and returns the status, headers, and body. Only
 // transport failures are errors here.
 func (c *Client) send(ctx context.Context, method, path string, query url.Values, in any) (int, http.Header, []byte, error) {
 	var body io.Reader
-	if in != nil {
+	switch in := in.(type) {
+	case nil:
+	case rawBody:
+		body = bytes.NewReader(in)
+	default:
 		b, err := json.Marshal(in)
 		if err != nil {
 			return 0, nil, nil, fmt.Errorf("%s %s: %w", method, path, err)
