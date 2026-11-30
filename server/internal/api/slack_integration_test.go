@@ -6,14 +6,17 @@ package api_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"zentri.dev/zentri/server/internal/auth"
 	"zentri.dev/zentri/server/internal/decisions"
@@ -831,5 +834,109 @@ func TestUnlinkDropsPendingDeliveries(t *testing.T) {
 	}
 	if actorKind != "user" || actor != o.ben.P.UserID.String() || dropped != "1" {
 		t.Fatalf("unlink audit = %s %s dropped %s", actorKind, actor, dropped)
+	}
+}
+
+// The prune deletes deliveries created more than 30 days ago by the
+// database clock, whatever their status, and keeps younger ones. It counts
+// what it deleted.
+func TestPruneDeletesDeliveriesOlderThan30Days(t *testing.T) {
+	o := newOutboxWorld(t)
+	w := o.w
+	ctx := testdb.Ctx(t)
+	pending, dead, young := o.ask(t, "Should the cache key include the locale?"),
+		o.ask(t, "Should the retry budget be per tenant?"), o.ask(t, "Which region should the bucket live in?")
+	for _, row := range []struct {
+		question uuid.UUID
+		days     int
+		status   string
+	}{{pending, 31, "pending"}, {dead, 45, "dead"}, {young, 29, "pending"}} {
+		if _, err := w.Owner.Exec(ctx, `UPDATE slack_deliveries SET created_at = now() - make_interval(days => $2), status = $3
+			WHERE payload->>'question_id' = $1`, row.question.String(), row.days, row.status); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	n, err := w.Slack.Prune(ctx)
+	if err != nil || n != 2 {
+		t.Fatalf("prune = %d %v, want 2", n, err)
+	}
+	var left []string
+	rows, err := w.Owner.Query(ctx, `SELECT payload->>'question_id' FROM slack_deliveries`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		left = append(left, id)
+	}
+	if rows.Err() != nil || len(left) != 1 || left[0] != young.String() {
+		t.Fatalf("left after the prune = %v %v, want only the 29-day-old row", left, rows.Err())
+	}
+	if n, err := w.Slack.Prune(ctx); err != nil || n != 0 {
+		t.Fatalf("second prune = %d %v, want 0", n, err)
+	}
+	rec := httptest.NewRecorder()
+	w.Metrics.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if !strings.Contains(rec.Body.String(), "zentri_slack_deliveries_pruned_total 2\n") {
+		t.Fatalf("metrics lack the pruned count: %s", grepLines(rec.Body.String(), "pruned"))
+	}
+}
+
+// The app role still cannot delete from the outbox, and is not a member of
+// the role that can. It, and not PUBLIC, may run the prune, which runs as
+// zentri_retention with a pinned search_path. zentri_retention can do
+// nothing else. A second database in the cluster migrates past the role the
+// first one made.
+func TestPruneRoleIsScoped(t *testing.T) {
+	o := newOutboxWorld(t)
+	w := o.w
+	ctx := testdb.Ctx(t)
+	o.ask(t, "Should the cache key include the locale?")
+
+	_, err := w.App.Exec(ctx, `DELETE FROM slack_deliveries`)
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "42501" {
+		t.Fatalf("DELETE as zentri_app: %v, want permission denied", err)
+	}
+	if n := count(t, w, `SELECT count(*) FROM slack_deliveries`); n != 1 {
+		t.Fatalf("%d deliveries after a refused DELETE, want 1", n)
+	}
+
+	var appDeletes, appIsRetention, publicRuns, appRuns, definer, retentionLogs, retentionExtra bool
+	var owner string
+	var config []string
+	if err := w.Owner.QueryRow(ctx, `SELECT
+		has_table_privilege('zentri_app', 'slack_deliveries', 'DELETE'),
+		pg_has_role('zentri_app', 'zentri_retention', 'MEMBER'),
+		has_function_privilege('public', 'prune_slack_deliveries()', 'EXECUTE'),
+		has_function_privilege('zentri_app', 'prune_slack_deliveries()', 'EXECUTE'),
+		p.prosecdef, pg_get_userbyid(p.proowner), p.proconfig,
+		(SELECT rolcanlogin FROM pg_roles WHERE rolname = 'zentri_retention'),
+		has_table_privilege('zentri_retention', 'slack_deliveries', 'INSERT, UPDATE, TRUNCATE')
+			OR has_column_privilege('zentri_retention', 'slack_deliveries', 'text', 'SELECT')
+			OR has_table_privilege('zentri_retention', 'notices', 'SELECT, DELETE')
+		FROM pg_proc p WHERE p.proname = 'prune_slack_deliveries'`).Scan(
+		&appDeletes, &appIsRetention, &publicRuns, &appRuns, &definer, &owner, &config, &retentionLogs, &retentionExtra); err != nil {
+		t.Fatal(err)
+	}
+	if appDeletes || appIsRetention || publicRuns || !appRuns {
+		t.Errorf("zentri_app deletes %v, is zentri_retention %v; PUBLIC runs the prune %v, zentri_app %v",
+			appDeletes, appIsRetention, publicRuns, appRuns)
+	}
+	if !definer || owner != "zentri_retention" || len(config) != 1 || config[0] != "search_path=pg_catalog, pg_temp" {
+		t.Errorf("prune function: security definer %v, owner %s, config %v", definer, owner, config)
+	}
+	if retentionLogs || retentionExtra {
+		t.Errorf("zentri_retention can log in %v, or holds more than the prune needs %v", retentionLogs, retentionExtra)
+	}
+
+	second := testdb.New(t)
+	var roles int
+	if err := second.Owner.QueryRow(ctx, `SELECT count(*) FROM pg_roles WHERE rolname = 'zentri_retention'`).Scan(&roles); err != nil || roles != 1 {
+		t.Fatalf("zentri_retention roles after a second migration = %d %v", roles, err)
 	}
 }

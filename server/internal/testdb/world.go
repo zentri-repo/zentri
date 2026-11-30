@@ -182,7 +182,7 @@ func NewWorld(t testing.TB) *World {
 	w.PRD = prd.NewService(db.App, w.Clock)
 	w.Stats = stats.NewService(db.App, w.Clock)
 	w.Router = router.NewService(db.App, w.Clock, nil)
-	w.Slack = slack.NewService(db.App, w.Clock, w.Metrics, slack.DefaultRetryBase)
+	w.Slack = slack.NewService(db.App, w.Clock, w.Metrics, nil, slack.DefaultRetryBase)
 	w.Channel = &Recorder{}
 	w.Notifier = notify.New(log, w.Channel)
 	w.log = log

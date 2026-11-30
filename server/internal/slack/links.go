@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"strings"
 	"time"
@@ -101,6 +102,7 @@ type Service struct {
 	db        store.DB
 	clock     clock.Clock
 	metrics   *telemetry.Metrics
+	log       *slog.Logger
 	retryBase time.Duration
 }
 
@@ -108,12 +110,15 @@ type Service struct {
 const DefaultRetryBase = 10 * time.Second
 
 // NewService returns a Slack service. A retryBase of zero means
-// DefaultRetryBase.
-func NewService(db store.DB, c clock.Clock, m *telemetry.Metrics, retryBase time.Duration) *Service {
+// DefaultRetryBase, and a nil log discards.
+func NewService(db store.DB, c clock.Clock, m *telemetry.Metrics, log *slog.Logger, retryBase time.Duration) *Service {
 	if retryBase <= 0 {
 		retryBase = DefaultRetryBase
 	}
-	return &Service{db: db, clock: c, metrics: m, retryBase: retryBase}
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	return &Service{db: db, clock: c, metrics: m, log: log, retryBase: retryBase}
 }
 
 // LinkCode is a freshly minted code. Code is shown once and never stored.
