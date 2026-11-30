@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Slack app manifest for the Zentri bot in Socket Mode (ADR-0010 section 9).
+# Create the app from this file at https://api.slack.com/apps.
+#
+# HTTP mode changes three lines, each marked "HTTP mode" below:
+#   1. features.slash_commands[0].url gets https://<your host>/slack/events.
+#   2. settings.interactivity.request_url gets https://<your host>/slack/events.
+#   3. settings.socket_mode_enabled becomes false.
+_metadata:
+  major_version: 2
+  minor_version: 1
+display_information:
+  name: Zentri
+  description: Ask for work, answer agents' questions, and review decisions.
+  background_color: '#1f2937'
+features:
+  app_home:
+    home_tab_enabled: false
+    messages_tab_enabled: true
+    messages_tab_read_only_enabled: true
+  bot_user:
+    display_name: Zentri
+    always_online: false
+  slash_commands:
+    - command: /zentri
+      description: Link your account, ask for work, or get help
+      usage_hint: link <code> | request <project> <what you need> | unlink | help
+      should_escape: false
+      # HTTP mode: url: https://<your host>/slack/events
+oauth_config:
+  scopes:
+    bot:
+      - commands
+      - chat:write
+settings:
+  interactivity:
+    is_enabled: true
+    # HTTP mode: request_url: https://<your host>/slack/events
+  org_deploy_enabled: false
+  # HTTP mode: socket_mode_enabled: false
+  socket_mode_enabled: true
+  token_rotation_enabled: false

@@ -27,10 +27,10 @@ flowchart TB
 
 ## Quickstart (development)
 
-You need Go 1.26 or later, Docker with Compose v2, `make`, `git`, `curl`, and `jq`. `zt start` also needs tmux 3.2 or later and an agent CLI. The agent defaults to `claude`. Pass `--agent "codex"`, or any command, to use another one. `zt` passes the task as the agent's last argument.
+You need Go 1.26 or later, Docker with Compose v2, `make`, `git`, `curl`, and `jq`. `zt start` also needs tmux 3.2 or later and an agent CLI. The agent defaults to `claude`. Pass `--agent "codex"`, or any command, to use another one. `zt` passes the task as the agent's last argument. `make build`, `make test`, and `make lint` also cover the Slack bot, which needs Node 22.19 or later and pnpm, from `corepack enable`.
 
 ```sh
-make build                 # builds bin/zentri, bin/zt, bin/zentri-server
+make build-go              # builds bin/zentri, bin/zt, bin/zentri-server
 export PATH=$PWD/bin:$PATH
 make dev                   # Postgres 16 + pgvector, migrations, then the coordinator
 ```
@@ -176,6 +176,10 @@ make e2e-openshell         # a stub agent in a real OpenShell sandbox; not part 
 `make e2e` runs one script per milestone. `scripts/e2e-m3.sh` starts two sessions and plays both agents through the real `zentri mcp` shim, kit hooks, and `/mcp`: a refused edit, a shell write caught afterwards, overlapping plans, the same and similar symbols committed in each session, a diff read, an upload, a queued intent that unblocks and starts, and an outage. When `claude` is installed it also runs `claude plugin validate --strict` on the kit. `scripts/e2e-m4.sh`, which `make demo` runs alone, plays two engineers who start overlapping work. One agent is refused a file and writes it through the shell anyway, and the merge check, run through the Action's script against a fake GitHub API, fails that branch until the other session ends. It uses the `local-dev` launcher and a stub agent, and needs Docker, `git`, `curl`, `jq`, `openssl`, and `python3`. `scripts/e2e-m5.sh` has an agent ask over MCP and a person answer with `zt questions`, then a second agent's similar question answered from reuse. A high-risk decision fails its branch until another lead approves it, and its proposer, an engineer, and the session token are refused. `zt done` refuses a worktree with uncommitted files. It also verifies the audit chain and checks that the coordinator's role cannot delete M5 rows or rewrite what a person or an agent wrote.
 
 `ZENTRI_TEST_DATABASE_URL` must name a role that can create databases and roles. Each test creates its own database and drops it afterwards.
+
+## Slack bot
+
+`integrations/slack-bot` lets people who never open a terminal link their account, ask for work, answer agents' questions, and review decisions from Slack. The coordinator still decides every request. [Its README](integrations/slack-bot/README.md) covers setup, [ADR-0010](docs/adr/0010-slack-bot.md) the design, and [NEEDS.md](docs/plan/NEEDS.md#slack) what the owner must provide. It is tested against a fake Slack and a fake coordinator only.
 
 ## Repository layout
 
