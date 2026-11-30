@@ -122,7 +122,7 @@ Any delegated call that names an unlinked Slack user
 
 ### 12. Tables
 
-Migration `00007` adds `slack_links`, `slack_link_codes`, and `slack_deliveries`. The app role gets `SELECT`, `INSERT`, and `UPDATE` on them, and `DELETE` on `slack_links` only, since unlinking removes the row. The audit chain records every link, replacement, and unlink.
+Migration `00010` adds `slack_links`, `slack_link_codes`, and `slack_deliveries`. The app role gets `SELECT`, `INSERT`, and `UPDATE` on them, and `DELETE` on `slack_links` only, since unlinking removes the row. The audit chain records every link, replacement, and unlink.
 
 ## As built
 
@@ -130,7 +130,7 @@ This entry covers the coordinator side, built on 2026-11-29 on the branch `m5b/s
 
 ### What the coordinator side built
 
-- **Tables** (`cc99b9d`). Migration `00007_slack.sql`, and the delivery enums in `server/internal/domain`.
+- **Tables** (`cc99b9d`). Migration `00010_slack.sql` (numbered `00007` until the router and the skill level grant took `00008` and `00009` first), and the delivery enums in `server/internal/domain`.
 - **Links and the outbox** (`0e9a4e0`, `2be8974`, `2087be7`). `server/internal/slack` mints, redeems, and removes links, resolves a Slack user to a Zentri user, and leases and acknowledges deliveries.
 - **Notify** (`ec706c0`). `Batch.Commit` writes a delivery row for each user notice whose recipient has a link, in the notice's own transaction.
 - **Authorization** (`f4c1eff`). The actions of section 10, the scope `slack:act-as-verified-user`, and the allowlist of section 3.4. A delegated registration is stored as `queued` and mints no session token.
