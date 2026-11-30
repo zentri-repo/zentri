@@ -106,6 +106,7 @@ const ErrorBody = z.union([
 
 export type CoordinatorError =
   | { readonly kind: 'not_linked' }
+  | { readonly kind: 'rate_limited'; readonly retryAfterSeconds: number }
   | {
       readonly kind: 'refused';
       readonly status: number;
@@ -114,7 +115,7 @@ export type CoordinatorError =
     }
   | {
       readonly kind: 'unavailable';
-      readonly reason: 'network' | 'timeout' | 'server_error' | 'rate_limited' | 'bad_response';
+      readonly reason: 'network' | 'timeout' | 'server_error' | 'bad_response';
     };
 
 export type CoordinatorResult<T> =
@@ -122,7 +123,12 @@ export type CoordinatorResult<T> =
   | { readonly ok: false; readonly error: CoordinatorError };
 
 type Sent =
-  | { readonly ok: true; readonly status: number; readonly json: unknown }
+  | {
+      readonly ok: true;
+      readonly status: number;
+      readonly json: unknown;
+      readonly retryAfter: string | null;
+    }
   | { readonly ok: false; readonly error: CoordinatorError };
 
 interface Call {
@@ -303,7 +309,7 @@ export class Coordinator {
   }
 
   #failure(route: string, sent: Sent): { ok: false; error: CoordinatorError } {
-    const error = sent.ok ? errorFrom(sent.status, sent.json) : sent.error;
+    const error = sent.ok ? errorFrom(sent) : sent.error;
     const fields = { route, status: sent.ok ? sent.status : undefined };
     switch (error.kind) {
       case 'unavailable':
@@ -314,6 +320,12 @@ export class Coordinator {
         break;
       case 'not_linked':
         this.#log.info('coordinator_refused', { ...fields, code: 'slack_user_not_linked' });
+        break;
+      case 'rate_limited':
+        this.#log.warn('coordinator_rate_limited', {
+          ...fields,
+          retry_after_seconds: error.retryAfterSeconds,
+        });
         break;
     }
     return { ok: false, error };
@@ -342,13 +354,15 @@ export class Coordinator {
     } catch (error) {
       return unavailable(isTimeout(error) ? 'timeout' : 'network');
     }
+    const retryAfter = response.headers.get('retry-after');
     try {
       const text = await response.text();
-      return { ok: true, status: response.status, json: text === '' ? null : JSON.parse(text) };
+      const json: unknown = text === '' ? null : JSON.parse(text);
+      return { ok: true, status: response.status, json, retryAfter };
     } catch (error) {
       return isTimeout(error)
         ? unavailable('timeout')
-        : { ok: true, status: response.status, json: undefined };
+        : { ok: true, status: response.status, json: undefined, retryAfter };
     }
   }
 }
@@ -361,12 +375,23 @@ function isTimeout(error: unknown): boolean {
   return error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
 }
 
-function errorFrom(status: number, json: unknown): CoordinatorError {
+// MAX_RETRY_AFTER_SECONDS caps the wait the bot shows a person, whatever the
+// header says.
+const MAX_RETRY_AFTER_SECONDS = 3600;
+
+// retryAfterSeconds reads a Retry-After header in seconds. The coordinator
+// sends whole seconds. Anything else, such as an HTTP date, reads as 1.
+function retryAfterSeconds(header: string | null): number {
+  const seconds = header !== null && /^\d{1,9}$/.test(header.trim()) ? Number(header.trim()) : 1;
+  return Math.min(MAX_RETRY_AFTER_SECONDS, Math.max(1, seconds));
+}
+
+function errorFrom({ status, json, retryAfter }: Extract<Sent, { ok: true }>): CoordinatorError {
   if (isSuccess(status)) {
     return { kind: 'unavailable', reason: 'bad_response' };
   }
   if (status === 429) {
-    return { kind: 'unavailable', reason: 'rate_limited' };
+    return { kind: 'rate_limited', retryAfterSeconds: retryAfterSeconds(retryAfter) };
   }
   if (status >= 500) {
     return { kind: 'unavailable', reason: 'server_error' };

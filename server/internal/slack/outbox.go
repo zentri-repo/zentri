@@ -41,21 +41,16 @@ const (
 )
 
 // EnqueueUser writes, inside tx, one delivery of a user notice for userID's
-// Slack link. A user with no link gets nothing.
+// Slack link. A user with no link gets nothing. payload is the notice's
+// payload, already a JSON object. notices.InsertUser is its only caller, so
+// a user notice and its delivery are written together.
 func EnqueueUser(ctx context.Context, tx pgx.Tx, now time.Time, userID uuid.UUID, kind domain.NoticeKind, text string,
-	payload map[string]any) error {
-	if payload == nil {
-		payload = map[string]any{}
-	}
-	b, err := json.Marshal(payload)
-	if err != nil {
-		return fmt.Errorf("slack: payload: %w", err)
-	}
+	payload json.RawMessage) error {
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO slack_deliveries (id, org_id, user_id, slack_team_id, slack_user_id, kind, text, payload,
 			status, attempts, next_attempt_at, created_at)
 		SELECT $1, org_id, user_id, slack_team_id, slack_user_id, $3, $4, $5, 'pending', 0, $6, $6
-		FROM slack_links WHERE user_id = $2`, store.NewID(), userID, string(kind), text, b, now); err != nil {
+		FROM slack_links WHERE user_id = $2`, store.NewID(), userID, string(kind), text, []byte(payload), now); err != nil {
 		return fmt.Errorf("slack: enqueue: %w", err)
 	}
 	return nil

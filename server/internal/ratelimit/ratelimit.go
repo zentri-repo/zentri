@@ -27,6 +27,12 @@ var (
 	SessionToken = Limit{PerSecond: 20, Burst: 60}
 	// UserToken limits each user, admin, or integration token.
 	UserToken = Limit{PerSecond: 10, Burst: 30}
+	// SlackUser limits each Slack user the bot acts for, keyed by the
+	// verified <team_id>:<user_id> of the Zentri-Slack-User header. It sits
+	// inside the bot token's own bucket, so one busy Slack user cannot spend
+	// every other's share of it, and it slows link-code guesses made as one
+	// Slack user (ADR-0010).
+	SlackUser = Limit{PerSecond: 1, Burst: 10}
 	// Anonymous limits unauthenticated calls and failed logins per client IP.
 	Anonymous = Limit{PerSecond: 5, Burst: 20}
 	// ClaimRequests limits claim requests per session: 60 a minute.

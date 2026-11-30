@@ -117,6 +117,23 @@ describe('/zentri link', () => {
     expect(reply.response_type).toBe('ephemeral');
     expect(reply.text).toContain('That link code is not valid');
   });
+
+  it('tells a rate-limited Slack user how long to wait', async () => {
+    h.coordinator.route('POST', '/v1/integrations/slack/links', {
+      status: 429,
+      headers: { 'retry-after': '7' },
+      body: { error: { code: 'rate_limited', message: 'too many requests' } },
+    });
+    await command('link ZL-0000-0000-0000').run();
+
+    expect(lastReply()).toMatchObject({
+      response_type: 'ephemeral',
+      replace_original: false,
+      text: 'Too many requests. Try again in 7 s.',
+    });
+    const logged = h.logs.find((line) => line.includes('coordinator_rate_limited'));
+    expect(logged).toContain('"retry_after_seconds":7');
+  });
 });
 
 describe('/zentri request', () => {
@@ -320,6 +337,30 @@ describe('questions', () => {
     );
 
     expect(viewAcks).toEqual(['This question is already closed.']);
+    expect(h.slack.calls()).toEqual([]);
+  });
+
+  it.each([
+    ['no Retry-After', {}, 1],
+    ['an HTTP-date Retry-After', { 'retry-after': 'Wed, 21 Oct 2026 07:28:00 GMT' }, 1],
+    ['a huge Retry-After', { 'retry-after': '999999' }, 3600],
+  ])('keeps the modal open with a wait when rate limited with %s', async (_, headers, seconds) => {
+    h.coordinator.route('POST', '/v1/questions/q1/answer', {
+      status: 429,
+      headers,
+      body: { error: { code: 'rate_limited', message: 'too many requests' } },
+    });
+    const viewAcks: (string | undefined)[] = [];
+    await handleAnswerSubmit(
+      h.deps,
+      { user: ALICE, requestId: 'req-1', questionId: 'q1', message, text: '8080' },
+      (error) => {
+        viewAcks.push(error);
+        return Promise.resolve();
+      },
+    );
+
+    expect(viewAcks).toEqual([`Too many requests. Try again in ${String(seconds)} s.`]);
     expect(h.slack.calls()).toEqual([]);
   });
 });

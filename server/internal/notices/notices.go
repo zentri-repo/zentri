@@ -22,6 +22,7 @@ import (
 	"zentri.dev/zentri/server/internal/clock"
 	"zentri.dev/zentri/server/internal/domain"
 	"zentri.dev/zentri/server/internal/ratelimit"
+	"zentri.dev/zentri/server/internal/slack"
 	"zentri.dev/zentri/server/internal/store"
 )
 
@@ -97,17 +98,24 @@ type UserNotice struct {
 	AckedAt   *time.Time        `json:"acked_at,omitempty"`
 }
 
-// InsertUser adds a notice for a user inside tx.
+// InsertUser adds a notice for a user inside tx. For a user with a Slack
+// link it also writes the notice's delivery to the Slack outbox in tx, so
+// every user notice reaches Slack and none reaches it without its notice
+// (ADR-0010 section 6.1). payload must marshal to a JSON object, and nil
+// stands for an empty one.
 func InsertUser(ctx context.Context, tx pgx.Tx, now time.Time, userID uuid.UUID, kind domain.NoticeKind, payload any) error {
 	b, err := json.Marshal(payload)
 	if err != nil {
 		return fmt.Errorf("notices: payload: %w", err)
 	}
+	if string(b) == "null" {
+		b = []byte("{}")
+	}
 	if _, err := tx.Exec(ctx, `INSERT INTO notices (id, user_id, kind, payload, created_at) VALUES ($1, $2, $3, $4, $5)`,
 		store.NewID(), userID, string(kind), b, now); err != nil {
 		return fmt.Errorf("notices: insert: %w", err)
 	}
-	return nil
+	return slack.EnqueueUser(ctx, tx, now, userID, kind, render(kind, b, MaxDigestLine), b)
 }
 
 // Service reads, acknowledges, and digests notices, and posts notes.
