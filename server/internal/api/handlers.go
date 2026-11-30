@@ -4,6 +4,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"time"
 
@@ -163,6 +164,44 @@ func createInvite(c *call) (int, any, error) {
 		return 0, nil, err
 	}
 	return http.StatusCreated, inv, nil
+}
+
+// skillLevelUpdate is the body of PUT /v1/users/{user_id}/skill-level.
+// skill_level must be present: null clears it, and an empty body is not
+// read as a clear.
+type skillLevelUpdate struct {
+	SkillLevel json.RawMessage `json:"skill_level"`
+}
+
+func setUserSkillLevel(c *call) (int, any, error) {
+	id, err := c.pathID("user_id")
+	if err != nil {
+		return 0, nil, err
+	}
+	// A user in another org reads as missing, the same as one that is.
+	target, err := c.s.d.Auth.GetUser(c.r.Context(), c.p.OrgID, id)
+	if err != nil {
+		return 0, nil, err
+	}
+	if _, err := c.authorize(auth.Resource{OrgID: target.OrgID, OwnerUserID: target.ID}); err != nil {
+		return 0, nil, err
+	}
+	var in skillLevelUpdate
+	if err := c.decode(&in); err != nil {
+		return 0, nil, err
+	}
+	if in.SkillLevel == nil {
+		return 0, nil, apperr.Invalid("skill_level is required; null clears it")
+	}
+	var level *domain.SkillLevel
+	if err := json.Unmarshal(in.SkillLevel, &level); err != nil {
+		return 0, nil, apperr.Invalid("skill_level must be a string or null")
+	}
+	u, err := c.s.d.Auth.SetSkillLevel(c.r.Context(), c.p, id, level)
+	if err != nil {
+		return 0, nil, err
+	}
+	return http.StatusOK, u, nil
 }
 
 func listTokens(c *call) (int, any, error) {

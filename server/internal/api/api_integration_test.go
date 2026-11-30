@@ -142,6 +142,7 @@ func TestAuthorizationEveryRoute(t *testing.T) {
 		"createUser":             "1 0 0 0 0 0 0 0 0 0 1",
 		"listUsers":              "1 1 0 0 0 0 0 0 0 0 1",
 		"createInvite":           "1 0 0 0 0 0 0 0 0 0 0",
+		"setUserSkillLevel":      "1 0 1 0 0 0 0 0 0 0 0",
 		"listTokens":             "1 1 1 1 1 1 0 0 0 0 1",
 		"revokeToken":            "1 0 1 0 0 0 0 0 0 0 0",
 		"createIntegrationToken": "1 0 0 0 0 0 0 0 0 0 1",

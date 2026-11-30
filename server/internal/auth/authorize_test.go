@@ -64,6 +64,7 @@ var expected = map[Action]string{
 	UsersCreate:             "FF..........",
 	UsersList:               "FFF.........",
 	InvitesCreate:           "FF..........",
+	UsersSkillSet:           "FF.F........",
 	TokensList:              "FFFFFFF.....",
 	TokensRevoke:            "FF.F........",
 	IntegrationTokensCreate: "FF..........",
@@ -279,6 +280,36 @@ func TestSessionTokenCannotApprove(t *testing.T) {
 	} {
 		if g := Authorize(tok, c.a, c.r); g != Deny {
 			t.Errorf("session token got %v on %s, want Deny", g, c.a)
+		}
+	}
+}
+
+// A skill level is set by its user or an admin, never by a lead for someone
+// else, and never by a token that is not a person's, even one whose session
+// belongs to the user and carries every scope.
+func TestSkillLevelIsSetBySelfOrAdmin(t *testing.T) {
+	f := newFixture()
+	target := uuid.New()
+	res := Resource{OrgID: f.org, OwnerUserID: target}
+	user := func(r domain.Role, id uuid.UUID) Principal {
+		return Principal{Kind: domain.TokenUser, OrgID: f.org, UserID: id, Role: r, Scopes: []string{userScope(r)}}
+	}
+	for _, c := range []struct {
+		name string
+		p    Principal
+		want Grant
+	}{
+		{"admin", user(domain.RoleAdmin, uuid.New()), Full},
+		{"self", user(domain.RoleViewer, target), Full},
+		{"another user", user(domain.RoleEngineer, uuid.New()), Deny},
+		{"lead on someone else", user(domain.RoleLead, uuid.New()), Deny},
+		{"session token of the user", Principal{Kind: domain.TokenSession, OrgID: f.org, UserID: target, Role: domain.RoleAdmin,
+			SessionID: f.session, ProjectID: f.project, Scopes: []string{ScopeAll}}, Deny},
+		{"integration token", Principal{Kind: domain.TokenIntegration, OrgID: f.org, UserID: target, Role: domain.RoleAdmin,
+			Scopes: []string{ScopeAll}}, Deny},
+	} {
+		if g := Authorize(c.p, UsersSkillSet, res); g != c.want {
+			t.Errorf("%s got %v, want %v", c.name, g, c.want)
 		}
 	}
 }

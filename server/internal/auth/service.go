@@ -145,6 +145,39 @@ func (s *Service) GetUser(ctx context.Context, orgID, id uuid.UUID) (User, error
 	return u, err
 }
 
+// SetSkillLevel sets the skill level of a user in p's org, and audits it in
+// the same transaction. A nil level clears it, so the user's role decides
+// again (domain.SkillFor).
+func (s *Service) SetSkillLevel(ctx context.Context, p Principal, id uuid.UUID, level *domain.SkillLevel) (User, error) {
+	if level != nil && !level.Valid() {
+		return User{}, apperr.Invalid(fmt.Sprintf("skill_level must be one of %v or null", domain.SkillLevels))
+	}
+	var skill *string
+	if level != nil {
+		v := string(*level)
+		skill = &v
+	}
+	var u User
+	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE users SET skill_level = $3 WHERE org_id = $1 AND id = $2`, p.OrgID, id, skill)
+		if err != nil {
+			return fmt.Errorf("auth: set skill level: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return apperr.NotFound("user")
+		}
+		if u, err = scanUser(tx.QueryRow(ctx, `SELECT `+userColumns+`
+			FROM users u JOIN user_profiles p ON p.user_id = u.id WHERE u.id = $1`, id)); err != nil {
+			return err
+		}
+		var l audit.Log
+		l.Add(audit.Entry{At: s.clock.Now(), Actor: p.Actor(), Action: "user.skill_level.set", TargetKind: "user",
+			TargetID: id.String(), Detail: map[string]any{"handle": u.Handle, "skill_level": skill}})
+		return l.Flush(ctx, tx)
+	})
+	return u, err
+}
+
 // ListUsers lists the users of an org by handle.
 func (s *Service) ListUsers(ctx context.Context, orgID uuid.UUID) ([]User, error) {
 	rows, err := s.db.Query(ctx, `SELECT `+userColumns+`

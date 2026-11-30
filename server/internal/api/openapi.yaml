@@ -200,6 +200,38 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "429": { $ref: "#/components/responses/TooMany" }
+  /v1/users/{user_id}/skill-level:
+    put:
+      operationId: setUserSkillLevel
+      tags: [users]
+      summary: Set a user's skill level (admin, or the user for themself)
+      description: A null skill_level clears it, so the user's role decides how questions are phrased again.
+      parameters:
+        - $ref: "#/components/parameters/UserID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [skill_level]
+              properties:
+                skill_level:
+                  anyOf:
+                    - $ref: "#/components/schemas/SkillLevel"
+                    - { type: "null" }
+      responses:
+        "200":
+          description: The user after the change.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
   /v1/tokens:
     get:
       operationId: listTokens

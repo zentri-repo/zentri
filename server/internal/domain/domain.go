@@ -273,8 +273,9 @@ var SkillLevels = []SkillLevel{SkillPlain, SkillTechnical}
 // Valid reports whether l is a known level.
 func (l SkillLevel) Valid() bool { return slices.Contains(SkillLevels, l) }
 
-// SkillFor returns the reading level of a user: the admin's override when
-// set, otherwise plain below engineer and technical from engineer up.
+// SkillFor returns the reading level of a user: the override an admin or
+// the user set, otherwise plain below engineer and technical from engineer
+// up.
 func SkillFor(r Role, override SkillLevel) SkillLevel {
 	if override.Valid() {
 		return override

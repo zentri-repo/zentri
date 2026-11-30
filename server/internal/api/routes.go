@@ -37,6 +37,7 @@ var routes = []Route{
 	{Method: "POST", Pattern: "/v1/users", OperationID: "createUser", Action: auth.UsersCreate, h: createUser},
 	{Method: "GET", Pattern: "/v1/users", OperationID: "listUsers", Action: auth.UsersList, h: listUsers},
 	{Method: "POST", Pattern: "/v1/users/{user_id}/invites", OperationID: "createInvite", Action: auth.InvitesCreate, h: createInvite},
+	{Method: "PUT", Pattern: "/v1/users/{user_id}/skill-level", OperationID: "setUserSkillLevel", Action: auth.UsersSkillSet, h: setUserSkillLevel},
 
 	{Method: "GET", Pattern: "/v1/tokens", OperationID: "listTokens", Action: auth.TokensList, h: listTokens},
 	{Method: "POST", Pattern: "/v1/tokens/{token_id}/revoke", OperationID: "revokeToken", Action: auth.TokensRevoke, h: revokeToken},

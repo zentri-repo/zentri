@@ -20,6 +20,7 @@ const (
 	UsersCreate   Action = "users.create"
 	UsersList     Action = "users.list"
 	InvitesCreate Action = "invites.create"
+	UsersSkillSet Action = "users.skill.set"
 
 	TokensList              Action = "tokens.list"
 	TokensRevoke            Action = "tokens.revoke"
@@ -126,6 +127,8 @@ var rules = map[Action][]rule{
 	UsersCreate:   {role(domain.RoleAdmin)},
 	UsersList:     {role(domain.RoleLead)},
 	InvitesCreate: {role(domain.RoleAdmin)},
+	// A person sets their own skill level, and an admin sets anyone's.
+	UsersSkillSet: {resourceOwner, role(domain.RoleAdmin)},
 
 	TokensList:              {human},
 	TokensRevoke:            {resourceOwner, role(domain.RoleAdmin)},
