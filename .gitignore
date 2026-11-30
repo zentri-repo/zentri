@@ -2,6 +2,7 @@
 /bin/
 /dist/
 /integrations/slack-bot/dist/
+/deploy/cloudflare/*/dist/
 
 # Go
 *.test

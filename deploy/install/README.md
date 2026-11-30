@@ -40,4 +40,10 @@ installed. When `pwsh` is on PATH it runs `install.ps1` through the same
 cases. When it is not, the script says so. CI runs both on Linux.
 
 `scripts/build-get-site.sh` copies both scripts and the Cloudflare Pages
-`_headers` and `_redirects` into `bin/get-site` for the get.zentri.dev deploy.
+`_headers` and `_redirects` from `deploy/cloudflare/get` into
+`deploy/cloudflare/get/dist` for the get.zentri.dev deploy. `/` serves
+`install.sh` as `text/plain`. It refuses while the scripts hold the
+placeholder key.
+
+`make release-dry-run` runs `install.sh` once more, against the real
+GoReleaser snapshot in `dist/`, signed with a throwaway key.

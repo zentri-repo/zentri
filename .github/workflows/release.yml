@@ -1,12 +1,18 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# Publishing is gated by owner approval:
-#   - workflow_dispatch runs a snapshot build only. Nothing is published.
-#   - a v* tag runs the real release, which waits for a reviewer to approve
-#     the `release` environment (Settings > Environments > release > Required
-#     reviewers). The release is created as a draft, and container images,
-#     the Homebrew cask, and signing stay disabled in .goreleaser.yaml until
-#     the owner turns them on.
+# Releases. Nothing publishes until the owner turns it on (docs/plan/DEPLOY.md).
+#   - workflow_dispatch runs make release-dry-run: a signed snapshot, checked
+#     and installed, with a throwaway key. It publishes nothing and holds no
+#     secret.
+#   - a v* tag runs the real release only when the repository variable
+#     ZENTRI_RELEASE_ENABLED is "true", and then waits for a reviewer to
+#     approve the `release` environment. It creates a draft GitHub release,
+#     pushes the multi-arch zentri-server image to GHCR and signs it with
+#     keyless cosign, and updates the Homebrew tap. The owner publishes the
+#     draft by hand.
+#
+# Third-party actions are pinned by commit, with the tag in a comment.
+# ADR-0014 records the choices.
 name: release
 
 on:
@@ -18,51 +24,85 @@ permissions:
   contents: read
 
 jobs:
-  snapshot:
+  dry-run:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       # GoReleaser v2.20.3 itself needs Go 1.27.4 or later. go.mod sets the floor
       # (1.26), and 1.27 builds it. Every other job and the Dockerfile use 1.26.
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.x"
-      - uses: docker/setup-qemu-action@v4
-      - uses: docker/setup-buildx-action@v4
-      - uses: anchore/sbom-action/download-syft@v0
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Without a syft of the Makefile's SYFT_VERSION on PATH, the dry run
+      # builds one with go install.
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          syft-version: v1.57.2
       - run: make release-dry-run
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
-          path: dist/
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/*.sbom.json
+            dist/checksums.txt
+            dist/checksums.txt.sig
+            dist/homebrew/
           retention-days: 7
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') && vars.ZENTRI_RELEASE_ENABLED == 'true'
     runs-on: ubuntu-latest
+    # Required reviewers on this environment approve every release. Its
+    # secrets: ZENTRI_RELEASE_SIGNING_KEY and HOMEBREW_TAP_TOKEN.
     environment: release
     permissions:
-      # Create the draft GitHub release. When the owner enables images and
-      # signing, add `packages: write` and `id-token: write` here.
-      contents: write
+      contents: write # the draft GitHub release
+      packages: write # zentri-server on GHCR
+      id-token: write # keyless cosign for the image
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      # GoReleaser v2.20.3 itself needs Go 1.27.4 or later. go.mod sets the floor
-      # (1.26), and 1.27 builds it. Every other job and the Dockerfile use 1.26.
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.x"
-      - uses: anchore/sbom-action/download-syft@v0
-      - name: GoReleaser (version pinned in Makefile)
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          syft-version: v1.57.2
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+      - name: Write the release signing key, and check both installers trust it
+        env:
+          KEY: ${{ secrets.ZENTRI_RELEASE_SIGNING_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/release-key"
+          scripts/check-release-key.sh "$RUNNER_TEMP/release-key"
+      - name: GoReleaser (version pinned in the Makefile)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
           version=$(sed -n 's/^GORELEASER_VERSION *:= *//p' Makefile)
-          go run "github.com/goreleaser/goreleaser/v2@${version}" release --clean
+          ZENTRI_RELEASE_SIGNING_KEY_FILE="$RUNNER_TEMP/release-key" \
+            go run "github.com/goreleaser/goreleaser/v2@${version}" release --clean
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release-key"
