@@ -17,8 +17,9 @@
 #    refused, and the code they carried still works. A used code links nobody.
 # 2. ben starts ENG-601. pam asks for the same work from Slack, sees that it
 #    duplicates work in progress, and chooses to watch it. The outbox tells ben
-#    in Slack that she watches it. Her new request is queued. A Slack user with no link is refused. ben, an engineer, cannot
-#    start pam's queued work, and lea, a lead, starts it with zt start --queued.
+#    in Slack that she watches it. Her new request is queued. A Slack user
+#    with no link is refused. ben, an engineer, cannot start pam's queued
+#    work, and lea, a lead, starts it with zt start --queued.
 # 3. ben's agent asks him a question. The bot posts it to ben with an Answer
 #    button, ben answers in the modal, and the agent reads his answer. A
 #    stranger and pam, whose role is below the question's floor, cannot.
@@ -30,6 +31,8 @@
 #    typo fix gets the cheap model and the redesign the frontier one. A task
 #    on a subscription gets no model. zt stats counts all three.
 # 6. ben unlinks with zt slack unlink, and the bot no longer acts for him.
+# 7. The first sweep, a minute after the coordinator starts, deletes a
+#    delivery queued 31 days ago and keeps one queued 29 days ago.
 #
 # Everything is removed at the end.
 set -euo pipefail
@@ -294,6 +297,14 @@ admin=$("${compose[@]}" logs --no-color server | grep -oE 'zt_a_[0-9A-Za-z]{43}'
 
 expect 201 POST /v1/projects "$admin" '{"name":"demo"}' >/dev/null
 
+# Two finished deliveries for scenario 7, queued 31 and 29 days ago.
+sql "INSERT INTO slack_deliveries (id, org_id, user_id, slack_team_id, slack_user_id, kind, text, payload,
+       status, attempts, next_attempt_at, created_at, delivered_at)
+     SELECT gen_random_uuid(), u.org_id, u.id, 'T0FAKE0000', 'U0AGED0001', 'e2e_retention', d || ' days old', '{}',
+       'delivered', 1, now() - make_interval(days => d), now() - make_interval(days => d), now() - make_interval(days => d)
+     FROM (SELECT org_id, id FROM users WHERE role = 'admin' ORDER BY created_at LIMIT 1) AS u, (VALUES (31), (29)) AS ages (d)" >/dev/null
+[[ $(sql "SELECT count(*) FROM slack_deliveries WHERE kind = 'e2e_retention'") == 2 ]] || fail "the aged deliveries were not inserted"
+
 git init -q "$tmp/origin"
 printf '# app\n\nInstal it with make.\n' >"$tmp/origin/README.md"
 git -C "$tmp/origin" add -A
@@ -419,7 +430,9 @@ offered=$(jq -c '[.. | objects | select(.action_id? | strings | startswith("zent
 [[ $(sql "SELECT count(*) FROM intents i JOIN users u ON u.id = i.user_id WHERE u.handle = 'pam'") == 0 ]] ||
   fail "the check registered an intent before pam chose"
 key=$(jq -r '.. | objects | select(.action_id? == "zentri_resolve:join_as_watcher") | .value' <<<"$choices")
-res=$(slack "$pam_slack" action --action-id zentri_resolve:join_as_watcher --value "$key")
+# The key is base64url and may start with a dash, which parseArgs takes for
+# an option unless it is joined with =.
+res=$(slack "$pam_slack" action --action-id zentri_resolve:join_as_watcher --value="$key")
 [[ $(status_of "$res") == 200 ]] || fail "pam's choice: $res"
 reply=$(reply_to "$res")
 jq -e '.replace_original == true and (.text | contains("You are watching the matching work"))' <<<"$reply" >/dev/null ||
@@ -614,6 +627,21 @@ wait_outcomes request "choices_shown,registered:queued,not_linked,not_linked"
 echo "after zt slack unlink the bot no longer acts for ben"
 
 # --- no secret leaks ----------------------------------------------------------
+
+echo "--- 7. the sweep prunes deliveries queued more than 30 days ago"
+for _ in $(seq 1 90); do
+  [[ $(sql "SELECT count(*) FROM slack_deliveries WHERE kind = 'e2e_retention' AND text = '31 days old'") == 0 ]] && break
+  sleep 1
+done
+aged=$(sql "SELECT string_agg(text, ',') FROM slack_deliveries WHERE kind = 'e2e_retention'")
+[[ $aged == "29 days old" ]] || fail "the aged deliveries after the sweep: $aged"
+metrics=$(expect 200 GET /metrics "$admin")
+grep -qx 'zentri_slack_deliveries_pruned_total 1' <<<"$metrics" || fail "the pruned counter: $(grep zentri_slack_deliveries_pruned <<<"$metrics")"
+prunes=$("${compose[@]}" logs --no-color server | grep -F '"msg":"slack: prune deliveries"' || true)
+if ! grep -qF '"pruned":1' <<<"$prunes" || grep -qF '"error"' <<<"$prunes"; then
+  fail "the server log of the prune: $prunes"
+fi
+echo "the coordinator, as zentri_app, deleted the 31-day-old delivery through prune_slack_deliveries and kept the 29-day-old one"
 
 echo "--- no secret leaks"
 bot_token=$(cat "$tmp/slack/bot-token") signing_secret=$(cat "$tmp/slack/signing-secret") zentri_token=$(cat "$tmp/slack/zentri-token")
