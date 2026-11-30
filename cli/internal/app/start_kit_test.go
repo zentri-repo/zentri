@@ -3,8 +3,10 @@
 package app
 
 import (
+	"bytes"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"zentri.dev/zentri/adapters"
 	"zentri.dev/zentri/cli/internal/kit"
 	"zentri.dev/zentri/cli/internal/local"
 )
@@ -40,6 +43,42 @@ func kitWorktree(t *testing.T) string {
 		}
 	}
 	return wt
+}
+
+// assertTemplateSkills fails unless dir holds every template skill, byte
+// for byte, and nothing else.
+func assertTemplateSkills(t *testing.T, dir string) {
+	t.Helper()
+	skills, err := adapters.TemplateSkills()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]byte{}
+	for _, f := range skills {
+		want[f.Path] = f.Data
+	}
+	if len(want) == 0 {
+		t.Fatal("there are no template skills")
+	}
+	got := map[string][]byte{}
+	err = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(dir, p)
+		got[filepath.ToSlash(rel)] = b
+		return err
+	})
+	if err != nil {
+		t.Fatalf("read the template skills in %s: %v", dir, err)
+	}
+	if !maps.EqualFunc(got, want, bytes.Equal) {
+		t.Fatalf("%s holds %q, want the template skills %q, byte for byte", dir, slices.Sorted(maps.Keys(got)), slices.Sorted(maps.Keys(want)))
+	}
 }
 
 // assertNoToken fails when a file under dir holds the session token.
@@ -116,6 +155,11 @@ func TestStartPreparesTheClaudeCodeKitWithTheProjectsFailOpen(t *testing.T) {
 			}
 			if _, err := os.Stat(filepath.Join(root, "settings.json")); err != nil {
 				t.Fatalf("the Claude Code kit is missing: %v", err)
+			}
+			for _, f := range []string{"zentri-adr", "zentri-prd"} {
+				if _, err := os.Stat(filepath.Join(root, "skills", f, "SKILL.md")); err != nil {
+					t.Fatalf("the Claude Code plugin lacks the %s skill: %v", f, err)
+				}
 			}
 			assertNoToken(t, filepath.Join(wt, kit.Dir))
 		})
@@ -233,9 +277,12 @@ func TestStartOpenCodeGetsItsConfigInTheEnvironment(t *testing.T) {
 		t.Fatalf("Prepare args = %q, want %q", h.launch.prepArgs, want)
 	}
 	cfg := h.launch.prepEnv["OPENCODE_CONFIG_CONTENT"]
-	if !strings.Contains(cfg, filepath.Join(h.launch.worktree, kit.Dir, "opencode", "plugin")) || leak.MatchString(cfg) {
+	skills := filepath.Join(h.launch.worktree, kit.Dir, "opencode", "skills")
+	if !strings.Contains(cfg, filepath.Join(h.launch.worktree, kit.Dir, "opencode", "plugin")) ||
+		!strings.Contains(cfg, `"skills":["`+skills+`"]`) || leak.MatchString(cfg) {
 		t.Fatalf("OPENCODE_CONFIG_CONTENT = %s", cfg)
 	}
+	assertTemplateSkills(t, skills)
 	if len(h.versions) != 0 {
 		t.Fatalf("asked %q for a version", h.versions)
 	}

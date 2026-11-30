@@ -25,14 +25,24 @@ var ManagedAgents = []string{"claude-code", "codex", "opencode", "stub"}
 // goes into /sandbox. Session values reach the MCP server through the
 // environment, never through these files.
 //
+// Every kit also carries the TemplateSkills where its agent finds skills
+// that the image's admin installs.
+//
 // Sources, checked 2026-11-29:
 //   - Claude Code: https://code.claude.com/docs/en/managed-settings,
-//     https://code.claude.com/docs/en/managed-mcp, and
-//     https://code.claude.com/docs/en/hooks.
+//     https://code.claude.com/docs/en/managed-mcp,
+//     https://code.claude.com/docs/en/hooks, and
+//     https://code.claude.com/docs/en/skills (enterprise skills in
+//     /etc/claude-code/.claude/skills on Linux).
 //   - Codex: https://learn.chatgpt.com/docs/hooks and
-//     https://learn.chatgpt.com/docs/config-file/config-reference.
+//     https://learn.chatgpt.com/docs/config-file/config-reference. At
+//     rust-v0.172.0, codex-rs/ext/skills/src/host_roots.rs reads admin
+//     skills from the skills folder next to the system config,
+//     /etc/codex/skills.
 //   - OpenCode v2.4.2: packages/core/src/config/discovery.ts and config.ts,
-//     where /etc/opencode is the system directory and loads last.
+//     where /etc/opencode is the system directory and loads last, and
+//     packages/core/src/config/plugin/skill.ts, which scans the directories
+//     that the skills key names.
 func Managed(agent string) ([]File, error) {
 	switch agent {
 	case "claude-code":
@@ -48,8 +58,9 @@ func Managed(agent string) ([]File, error) {
 }
 
 // claudeCodeManaged is /etc/claude-code/managed-settings.json, with the
-// plugin's hooks and allowManagedHooksOnly, and managed-mcp.json, which
-// leaves the zentri server as the only MCP server.
+// plugin's hooks and allowManagedHooksOnly, managed-mcp.json, which leaves
+// the zentri server as the only MCP server, and the TemplateSkills as
+// enterprise skills.
 func claudeCodeManaged() ([]File, error) {
 	hooks, err := kitFile("claude-code/plugin/hooks/hooks.json")
 	if err != nil {
@@ -91,15 +102,15 @@ func claudeCodeManaged() ([]File, error) {
 	if err != nil {
 		return nil, err
 	}
-	return []File{
+	return withSkills([]File{
 		{Path: "etc/claude-code/managed-settings.json", Data: settings},
 		{Path: "etc/claude-code/managed-mcp.json", Data: mcp},
-	}, nil
+	}, "etc/claude-code/.claude/skills")
 }
 
 // codexManaged is /etc/codex/requirements.toml, which Codex enforces and
-// which holds the hooks, and /etc/codex/config.toml, the system defaults
-// with the MCP server.
+// which holds the hooks, /etc/codex/config.toml, the system defaults with
+// the MCP server, and the TemplateSkills as admin skills.
 func codexManaged() ([]File, error) {
 	req, err := kitFile("codex/managed/requirements.toml")
 	if err != nil {
@@ -109,26 +120,30 @@ func codexManaged() ([]File, error) {
 	if err != nil {
 		return nil, err
 	}
-	return []File{
+	return withSkills([]File{
 		{Path: "etc/codex/requirements.toml", Data: req},
 		{Path: "etc/codex/config.toml", Data: cfg},
-	}, nil
+	}, "etc/codex/skills")
 }
 
-// openCodePluginDir is where the sandbox kit puts the OpenCode plugin. It
-// is outside /etc/opencode/plugins, so OpenCode loads it once, through the
-// plugins key.
-const openCodePluginDir = "/etc/opencode/zentri/plugin"
+// openCodePluginDir and openCodeSkillsDir are where the sandbox kit puts
+// the OpenCode plugin and the TemplateSkills. They are outside
+// /etc/opencode/plugins and /etc/opencode/skills, so OpenCode loads each
+// once, through the plugins and skills keys.
+const (
+	openCodePluginDir = "/etc/opencode/zentri/plugin"
+	openCodeSkillsDir = "/etc/opencode/zentri/skills"
+)
 
 // openCodeManaged is /etc/opencode/opencode.json, which OpenCode loads
-// last so that it overrides user and project config, and the plugin it
-// names. {env:VAR} is OpenCode's own substitution.
+// last so that it overrides user and project config, and the plugin and
+// skills it names. {env:VAR} is OpenCode's own substitution.
 func openCodeManaged() ([]File, error) {
 	environment := map[string]string{}
 	for _, k := range []string{"ZENTRI_SERVER", "ZENTRI_SESSION_ID", "ZENTRI_SESSION_TOKEN_FILE", "ZENTRI_WORKTREE"} {
 		environment[k] = "{env:" + k + "}"
 	}
-	cfg, err := openCodeConfig(SandboxZentri, openCodePluginDir, environment)
+	cfg, err := openCodeConfig(SandboxZentri, openCodePluginDir, openCodeSkillsDir, environment)
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +160,7 @@ func openCodeManaged() ([]File, error) {
 	for _, f := range plugin {
 		files = append(files, File{Path: path.Join(openCodePluginDir[1:], f.Path), Data: f.Data})
 	}
-	return files, nil
+	return withSkills(files, openCodeSkillsDir[1:])
 }
 
 // kitFile reads one embedded kit file and fills in SandboxZentri.

@@ -172,7 +172,9 @@ func TestPrepareOpenCodeLoadsThePluginThroughItsConfig(t *testing.T) {
 	}
 	root := filepath.Join(wt, Dir, "opencode", "plugin")
 	assertKit(t, root, adapters.OpenCodePlugin, s.Exe)
-	cfg, err := adapters.OpenCodeConfig(s.Exe, root, adapters.OpenCodeEnv{
+	skills := filepath.Join(wt, Dir, "opencode", "skills")
+	assertKit(t, skills, func(string) ([]adapters.File, error) { return adapters.TemplateSkills() }, s.Exe)
+	cfg, err := adapters.OpenCodeConfig(s.Exe, root, skills, adapters.OpenCodeEnv{
 		Server: s.Server, SessionID: s.SessionID, TokenFile: s.TokenFile, Worktree: wt,
 	})
 	if err != nil {

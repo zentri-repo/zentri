@@ -40,6 +40,18 @@ Four notice kinds are about overlapping work:
 Without hooks, notices arrive only at the end of Zentri tool results. The
 agent reads the rest with `zentri_check_inbox`.
 
+## PRDs and decisions
+
+Two skills teach the agent the PRD and decision tools (ADR-0009):
+`adapters/skills/zentri-prd/SKILL.md` writes a PRD with
+`zentri_update_prd` and asks open questions with `zentri_ask`, and
+`adapters/skills/zentri-adr/SKILL.md` searches and proposes decisions with
+`zentri_search_decisions` and `zentri_propose_decision`. Zentri installs
+them only for the agents it has a kit for. If your agent reads
+`SKILL.md` folders, copy `adapters/skills/zentri-prd` and
+`adapters/skills/zentri-adr` into its skills folder. Otherwise paste the two
+files, without the `---` header, into its instructions.
+
 ## Stdio (preferred)
 
 Run `zentri mcp`, a stdio server that forwards to the coordinator. It reads

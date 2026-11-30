@@ -65,10 +65,12 @@ type Session struct {
 // Prepare writes a session's worktree kit and returns the environment and
 // the arguments that make the agent load it. Every agent gets .zentri with
 // its .gitignore, session.json, and the git hooks. Claude Code gets its
-// plugin in .zentri/claude-code and OpenCode its plugin in
-// .zentri/opencode/plugin. Codex gets its profile in CodexHome, rewritten
-// only when it changes, since every Codex session shares it. Running
-// Prepare again rewrites nothing that is already right.
+// plugin, which carries the template skills, in .zentri/claude-code.
+// OpenCode gets its plugin in .zentri/opencode/plugin and the template
+// skills in .zentri/opencode/skills. Codex gets its profile in CodexHome,
+// rewritten only when it changes, since every Codex session shares it; it
+// has no skills directory scoped to the profile, so its kit has no skills.
+// Running Prepare again rewrites nothing that is already right.
 func Prepare(ctx context.Context, worktree string, s Session) (map[string]string, []string, error) {
 	dir := filepath.Join(worktree, Dir)
 	if err := writeFile(filepath.Join(dir, ".gitignore"), []byte("*\n"), 0o600); err != nil {
@@ -113,7 +115,11 @@ func Prepare(ctx context.Context, worktree string, s Session) (map[string]string
 		if err := writeKit(root, adapters.OpenCodePlugin, s.Exe); err != nil {
 			return nil, nil, err
 		}
-		cfg, err := adapters.OpenCodeConfig(s.Exe, root, adapters.OpenCodeEnv{
+		skills := filepath.Join(dir, "opencode", "skills")
+		if err := writeKit(skills, templateSkills, s.Exe); err != nil {
+			return nil, nil, err
+		}
+		cfg, err := adapters.OpenCodeConfig(s.Exe, root, skills, adapters.OpenCodeEnv{
 			Server: s.Server, SessionID: s.SessionID, TokenFile: s.TokenFile, Worktree: worktree,
 		})
 		if err != nil {
@@ -124,6 +130,10 @@ func Prepare(ctx context.Context, worktree string, s Session) (map[string]string
 	}
 	return env, args, nil
 }
+
+// templateSkills renders the TemplateSkills for writeKit. They name no
+// zentri path, so it ignores exe.
+func templateSkills(string) ([]adapters.File, error) { return adapters.TemplateSkills() }
 
 // writeKit writes the files that render returns for exe under root, 0600.
 func writeKit(root string, render func(exe string) ([]adapters.File, error), exe string) error {

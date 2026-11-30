@@ -55,6 +55,7 @@ func TestManagedKitsStayUnderEtcWithoutPlaceholdersOrSecrets(t *testing.T) {
 func TestClaudeCodeManagedSettingsLockTheHooks(t *testing.T) {
 	files := managedFiles(t, "claude-code")
 	if got := slices.Sorted(maps.Keys(files)); !slices.Equal(got, []string{
+		"etc/claude-code/.claude/skills/zentri-adr/SKILL.md", "etc/claude-code/.claude/skills/zentri-prd/SKILL.md",
 		"etc/claude-code/managed-mcp.json", "etc/claude-code/managed-settings.json",
 	}) {
 		t.Fatalf("files = %v", got)
@@ -185,6 +186,7 @@ func TestOpenCodeManagedConfigNamesThePluginAndTheEnvironment(t *testing.T) {
 			} `json:"servers"`
 		} `json:"mcp"`
 		Plugins []string `json:"plugins"`
+		Skills  []string `json:"skills"`
 	}
 	if err := json.Unmarshal(files["etc/opencode/opencode.json"], &cfg); err != nil {
 		t.Fatal(err)
@@ -200,6 +202,9 @@ func TestOpenCodeManagedConfigNamesThePluginAndTheEnvironment(t *testing.T) {
 	}
 	if !slices.Equal(cfg.Plugins, []string{"/etc/opencode/zentri/plugin"}) {
 		t.Errorf("plugins = %v", cfg.Plugins)
+	}
+	if !slices.Equal(cfg.Skills, []string{"/etc/opencode/zentri/skills"}) {
+		t.Errorf("skills = %v", cfg.Skills)
 	}
 	plugin := string(files["etc/opencode/zentri/plugin/index.ts"])
 	if !strings.Contains(plugin, `const ZENTRI: string = "/usr/local/bin/zentri"`) {

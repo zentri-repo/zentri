@@ -26,7 +26,7 @@ import (
 	"unicode/utf8"
 )
 
-//go:embed all:claude-code/plugin codex/zentri.config.toml codex/managed opencode/plugin
+//go:embed all:claude-code/plugin codex/zentri.config.toml codex/managed opencode/plugin skills
 var kits embed.FS
 
 // File is one kit file, at a slash-separated path inside its kit.
@@ -36,9 +36,32 @@ type File struct {
 }
 
 // ClaudeCode is the Claude Code plugin that zentri loads with --plugin-dir:
-// the hooks, the MCP server, the zentri skill, and settings.json, which
-// allows the plugin's MCP tools.
-func ClaudeCode(exe string) ([]File, error) { return tree("claude-code/plugin", exe) }
+// the hooks, the MCP server, the zentri skill and the TemplateSkills under
+// skills/, and settings.json, which allows the plugin's MCP tools.
+func ClaudeCode(exe string) ([]File, error) {
+	files, err := tree("claude-code/plugin", exe)
+	if err != nil {
+		return nil, err
+	}
+	return withSkills(files, "skills")
+}
+
+// TemplateSkills are the PRD and ADR template skills (ADR-0009, section
+// 13), each at <name>/SKILL.md. This is their one copy: every kit that
+// carries them copies these bytes, and they name no zentri path.
+func TemplateSkills() ([]File, error) { return walk("skills", nil) }
+
+// withSkills appends the TemplateSkills to files, under dir.
+func withSkills(files []File, dir string) ([]File, error) {
+	skills, err := TemplateSkills()
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range skills {
+		files = append(files, File{Path: path.Join(dir, f.Path), Data: f.Data})
+	}
+	return files, nil
+}
 
 // OpenCodePlugin is the OpenCode plugin directory, holding index.ts.
 func OpenCodePlugin(exe string) ([]File, error) { return tree("opencode/plugin", exe) }
@@ -106,10 +129,11 @@ type OpenCodeEnv struct {
 }
 
 // OpenCodeConfig is the value of OPENCODE_CONFIG_CONTENT: the zentri MCP
-// server, the plugin directory, and a rule that allows the server's tools.
-// OpenCode names an MCP tool <server>_<tool>, so zentri_* covers them.
-func OpenCodeConfig(exe, pluginDir string, env OpenCodeEnv) (string, error) {
-	b, err := openCodeConfig(exe, pluginDir, map[string]string{
+// server, the plugin directory, the directory that holds the
+// TemplateSkills, and a rule that allows the server's tools. OpenCode names
+// an MCP tool <server>_<tool>, so zentri_* covers them.
+func OpenCodeConfig(exe, pluginDir, skillsDir string, env OpenCodeEnv) (string, error) {
+	b, err := openCodeConfig(exe, pluginDir, skillsDir, map[string]string{
 		"ZENTRI_SERVER":             env.Server,
 		"ZENTRI_SESSION_ID":         env.SessionID,
 		"ZENTRI_SESSION_TOKEN_FILE": env.TokenFile,
@@ -119,14 +143,22 @@ func OpenCodeConfig(exe, pluginDir string, env OpenCodeEnv) (string, error) {
 }
 
 // openCodeConfig is OpenCode config JSON with the zentri MCP server, which
-// starts with environment, the plugin directory, and the rule that allows
-// the server's tools.
-func openCodeConfig(exe, pluginDir string, environment map[string]string) ([]byte, error) {
+// starts with environment, the plugin directory, the skills directory, and
+// the rule that allows the server's tools.
+//
+// OpenCode v2.4.2 scans an absolute path in a config document's skills key
+// for <name>/SKILL.md (packages/core/src/config/plugin/skill.ts, resolve),
+// and both OPENCODE_CONFIG_CONTENT and /etc/opencode/opencode.json are such
+// documents (packages/core/src/config.ts).
+func openCodeConfig(exe, pluginDir, skillsDir string, environment map[string]string) ([]byte, error) {
 	if err := checkExe(exe); err != nil {
 		return nil, err
 	}
 	if !filepath.IsAbs(pluginDir) {
 		return nil, errors.New("adapters: the OpenCode plugin directory must be absolute")
+	}
+	if !filepath.IsAbs(skillsDir) {
+		return nil, errors.New("adapters: the OpenCode skills directory must be absolute")
 	}
 	type server struct {
 		Type        string            `json:"type"`
@@ -144,6 +176,7 @@ func openCodeConfig(exe, pluginDir string, environment map[string]string) ([]byt
 			Servers map[string]server `json:"servers"`
 		} `json:"mcp"`
 		Plugins     []string     `json:"plugins"`
+		Skills      []string     `json:"skills"`
 		Permissions []permission `json:"permissions"`
 	}
 	cfg.MCP.Servers = map[string]server{"zentri": {
@@ -155,12 +188,19 @@ func openCodeConfig(exe, pluginDir string, environment map[string]string) ([]byt
 		Codemode: false,
 	}}
 	cfg.Plugins = []string{pluginDir}
+	cfg.Skills = []string{skillsDir}
 	cfg.Permissions = []permission{{Action: "zentri_*", Resource: "*", Effect: "allow"}}
 	return marshal(cfg)
 }
 
 // tree reads one kit directory and fills in exe.
 func tree(dir, exe string) ([]File, error) {
+	return walk(dir, func(b []byte) ([]byte, error) { return fill(b, exe) })
+}
+
+// walk reads one embedded directory, passing each file through edit when
+// edit is not nil.
+func walk(dir string, edit func([]byte) ([]byte, error)) ([]File, error) {
 	var files []File
 	err := fs.WalkDir(kits, dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -170,8 +210,10 @@ func tree(dir, exe string) ([]File, error) {
 		if err != nil {
 			return err
 		}
-		if b, err = fill(b, exe); err != nil {
-			return err
+		if edit != nil {
+			if b, err = edit(b); err != nil {
+				return err
+			}
 		}
 		files = append(files, File{Path: strings.TrimPrefix(p, dir+"/"), Data: b})
 		return nil

@@ -18,6 +18,9 @@ to change (a directory ends in `/`), and the public symbols you will add or
 change, such as `{"kind": "func", "name": "ParseInvoice"}`. Submit it again
 whenever the plan changes. A plan claims nothing.
 
+For a feature-size task, write its PRD first with the `zentri-prd` skill.
+Record a design choice that others must follow with the `zentri-adr` skill.
+
 The result lists overlaps with other sessions: a file one of them holds or
 plans, the same or a similar public symbol, or a similar summary. For each
 overlap, read that session's work with `zentri_get_session_diff` (`path`

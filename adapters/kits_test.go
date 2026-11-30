@@ -94,7 +94,10 @@ func TestClaudeCodeKitHoldsThePluginFiles(t *testing.T) {
 		}
 	}
 	slices.Sort(names)
-	want := []string{".claude-plugin/plugin.json", ".mcp.json", "hooks/hooks.json", "settings.json", "skills/zentri/SKILL.md"}
+	want := []string{
+		".claude-plugin/plugin.json", ".mcp.json", "hooks/hooks.json", "settings.json",
+		"skills/zentri-adr/SKILL.md", "skills/zentri-prd/SKILL.md", "skills/zentri/SKILL.md",
+	}
 	if !slices.Equal(names, want) {
 		t.Fatalf("kit files = %q, want %q", names, want)
 	}
@@ -116,6 +119,11 @@ func TestClaudeCodeKitHoldsThePluginFiles(t *testing.T) {
 	skill := string(kit["skills/zentri/SKILL.md"])
 	if !strings.HasPrefix(skill, "---\nname: zentri\ndescription: ") {
 		t.Errorf("SKILL.md frontmatter:\n%.200s", skill)
+	}
+	for _, name := range []string{"`zentri-prd`", "`zentri-adr`"} {
+		if !strings.Contains(skill, name) {
+			t.Errorf("the zentri skill does not point to the %s skill", name)
+		}
 	}
 }
 
@@ -311,7 +319,7 @@ func TestCodexProfileRunsZentriFromTopLevelKeys(t *testing.T) {
 	}
 }
 
-func TestOpenCodeConfigNamesTheShimThePluginAndTheToolRule(t *testing.T) {
+func TestOpenCodeConfigNamesTheShimThePluginTheSkillsAndTheToolRule(t *testing.T) {
 	exe, _ := fakeZentri(t)
 	env := adapters.OpenCodeEnv{
 		Server:    "https://zentri.example",
@@ -319,7 +327,8 @@ func TestOpenCodeConfigNamesTheShimThePluginAndTheToolRule(t *testing.T) {
 		TokenFile: "/home/me/.local/state/zentri/tokens/s.token",
 		Worktree:  "/home/me/wt/task",
 	}
-	raw, err := adapters.OpenCodeConfig(exe, "/home/me/wt/task/.zentri/opencode/plugin", env)
+	const plugin, skills = "/home/me/wt/task/.zentri/opencode/plugin", "/home/me/wt/task/.zentri/opencode/skills"
+	raw, err := adapters.OpenCodeConfig(exe, plugin, skills, env)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,6 +342,7 @@ func TestOpenCodeConfigNamesTheShimThePluginAndTheToolRule(t *testing.T) {
 			}
 		}
 		Plugins     []string
+		Skills      []string
 		Permissions []map[string]string
 	}
 	decode(t, "OPENCODE_CONFIG_CONTENT", []byte(raw), &cfg)
@@ -354,16 +364,22 @@ func TestOpenCodeConfigNamesTheShimThePluginAndTheToolRule(t *testing.T) {
 			t.Errorf("environment[%s] = %q, want %q", k, s.Environment[k], v)
 		}
 	}
-	if !slices.Equal(cfg.Plugins, []string{"/home/me/wt/task/.zentri/opencode/plugin"}) {
+	if !slices.Equal(cfg.Plugins, []string{plugin}) {
 		t.Errorf("plugins = %q", cfg.Plugins)
+	}
+	if !slices.Equal(cfg.Skills, []string{skills}) {
+		t.Errorf("skills = %q, want %q", cfg.Skills, skills)
 	}
 	if len(cfg.Permissions) != 1 || cfg.Permissions[0]["action"] != "zentri_*" ||
 		cfg.Permissions[0]["resource"] != "*" || cfg.Permissions[0]["effect"] != "allow" {
 		t.Errorf("permissions = %q", cfg.Permissions)
 	}
 
-	if _, err := adapters.OpenCodeConfig(exe, "relative/plugin", env); err == nil {
+	if _, err := adapters.OpenCodeConfig(exe, "relative/plugin", skills, env); err == nil {
 		t.Error("a relative plugin directory was accepted")
+	}
+	if _, err := adapters.OpenCodeConfig(exe, plugin, "relative/skills", env); err == nil {
+		t.Error("a relative skills directory was accepted")
 	}
 }
 
@@ -394,7 +410,7 @@ func TestKitsRefuseAZentriPathTheyCannotCarry(t *testing.T) {
 		if _, err := adapters.OpenCodePlugin(exe); err == nil {
 			t.Errorf("OpenCodePlugin(%q) succeeded", exe)
 		}
-		if _, err := adapters.OpenCodeConfig(exe, "/wt/.zentri/opencode/plugin", adapters.OpenCodeEnv{}); err == nil {
+		if _, err := adapters.OpenCodeConfig(exe, "/wt/.zentri/opencode/plugin", "/wt/.zentri/opencode/skills", adapters.OpenCodeEnv{}); err == nil {
 			t.Errorf("OpenCodeConfig(%q) succeeded", exe)
 		}
 	}

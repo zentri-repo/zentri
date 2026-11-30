@@ -43,8 +43,8 @@ COPY --chmod=0755 zentri /usr/local/bin/
 ENV OPENCODE_DISABLE_MODELS_FETCH=1 \
     OPENCODE_DISABLE_AUTOUPDATE=1
 
-# The kit is /etc/opencode/opencode.json and the plugin it names, and the
-# sandbox marker. /var/lib/zentri holds the session token file, so only the
+# The kit is /etc/opencode/opencode.json and the plugin and the PRD and ADR
+# skills it names, and the sandbox marker. /var/lib/zentri holds the session token file, so only the
 # sandbox user may read it.
 RUN /usr/local/bin/zentri kit render --target sandbox --agent opencode --out / \
  && install -d -m 0700 -o 1000 -g 1000 /var/lib/zentri

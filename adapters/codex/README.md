@@ -31,3 +31,29 @@ trust new hooks. Trust the Zentri hooks once in `/hooks`. Zentri never passes
 `AGENTS.md` is an opt-in snippet for a repository's own `AGENTS.md`. The
 launcher never writes it. The MCP server's instructions already carry the
 rules.
+
+## PRD and ADR skills
+
+The PRD and ADR template skills are `adapters/skills/zentri-prd/SKILL.md`
+and `adapters/skills/zentri-adr/SKILL.md`. In a sandbox, the kit writes them
+to `/etc/codex/skills/`, which Codex reads as admin skills because it sits
+next to `/etc/codex/config.toml`.
+
+On your machine, `zt start` installs no skills for Codex. Codex 0.172.0 has
+no skills folder that belongs to a profile. It reads `.codex/skills` and
+`.agents/skills` in the repository, `$CODEX_HOME/skills` (deprecated),
+`~/.agents/skills`, and `/etc/codex/skills`
+(`codex-rs/ext/skills/src/host_roots.rs` at `rust-v0.172.0`). Zentri never
+writes into the repository (ADR-0007 section 8.1), and each of the others
+reaches every Codex session, not only Zentri's. To use the skills anyway,
+copy them once into your user skills folder:
+
+```sh
+mkdir -p ~/.agents/skills
+cp -R adapters/skills/zentri-prd adapters/skills/zentri-adr ~/.agents/skills/
+```
+
+Without a checkout, `zentri kit render --target sandbox --agent codex --out
+<dir>` writes the same two folders under `<dir>/etc/codex/skills/`. Copy
+those instead. Codex then lists the skills in every session, also in ones
+Zentri did not start, where the Zentri tools do not exist.

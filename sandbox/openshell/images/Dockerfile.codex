@@ -39,9 +39,9 @@ RUN apt-get update \
 COPY --from=fetch --chmod=0755 /out/codex /usr/local/bin/codex
 COPY --chmod=0755 zentri /usr/local/bin/
 
-# The kit is /etc/codex/requirements.toml and config.toml, and the sandbox
-# marker. /var/lib/zentri holds the session token file, so only the sandbox
-# user may read it.
+# The kit is /etc/codex/requirements.toml and config.toml, the PRD and ADR
+# skills in /etc/codex/skills, and the sandbox marker. /var/lib/zentri
+# holds the session token file, so only the sandbox user may read it.
 RUN /usr/local/bin/zentri kit render --target sandbox --agent codex --out / \
  && install -d -m 0700 -o 1000 -g 1000 /var/lib/zentri
 

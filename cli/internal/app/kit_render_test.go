@@ -20,6 +20,8 @@ func TestKitRenderWritesTheManagedKitAndTheMarker(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
+		filepath.Join(out, "etc", "claude-code", ".claude", "skills", "zentri-adr", "SKILL.md"),
+		filepath.Join(out, "etc", "claude-code", ".claude", "skills", "zentri-prd", "SKILL.md"),
 		filepath.Join(out, "etc", "claude-code", "managed-mcp.json"),
 		filepath.Join(out, "etc", "claude-code", "managed-settings.json"),
 		filepath.Join(out, "etc", "zentri", "sandbox"),
@@ -38,6 +40,25 @@ func TestKitRenderWritesTheManagedKitAndTheMarker(t *testing.T) {
 	marker := sandbox.Marker{Path: filepath.Join(out, "etc", "zentri", "sandbox"), Owner: os.Getuid()}
 	if ok, err := marker.Detect(); !ok || err != nil {
 		t.Fatalf("the rendered marker is not trusted: %v, %v", ok, err)
+	}
+}
+
+// TestKitRenderWritesTheTemplateSkillsWhereEachAgentReadsThem renders each
+// sandbox kit and checks the skill files on disk against the one source.
+func TestKitRenderWritesTheTemplateSkillsWhereEachAgentReadsThem(t *testing.T) {
+	for agent, dir := range map[string]string{
+		"claude-code": "etc/claude-code/.claude/skills",
+		"codex":       "etc/codex/skills",
+		"opencode":    "etc/opencode/zentri/skills",
+	} {
+		t.Run(agent, func(t *testing.T) {
+			h := newHarness(t)
+			out := t.TempDir()
+			if _, _, err := h.run("kit", "render", "--target", "sandbox", "--agent", agent, "--out", out); err != nil {
+				t.Fatal(err)
+			}
+			assertTemplateSkills(t, filepath.Join(out, filepath.FromSlash(dir)))
+		})
 	}
 }
 

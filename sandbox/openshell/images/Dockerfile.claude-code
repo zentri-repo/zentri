@@ -36,8 +36,9 @@ COPY --from=fetch --chmod=0755 /claude /usr/local/bin/claude
 COPY --chmod=0755 zentri /usr/local/bin/
 
 # The kit is /etc/claude-code/managed-settings.json and managed-mcp.json,
-# and the sandbox marker. /var/lib/zentri holds the session token file, so
-# only the sandbox user may read it.
+# the PRD and ADR skills in /etc/claude-code/.claude/skills, and the
+# sandbox marker. /var/lib/zentri holds the session token file, so only the
+# sandbox user may read it.
 RUN /usr/local/bin/zentri kit render --target sandbox --agent claude-code --out / \
  && install -d -m 0700 -o 1000 -g 1000 /var/lib/zentri
 
