@@ -3,9 +3,11 @@
 import { Hono } from 'hono';
 import type { Config } from '../config.ts';
 import {
+  clearHostCookie,
   pageContext,
   readForm,
   refuse,
+  SESSION_COOKIE,
   signedIn,
   withinLimit,
   type AppContext,
@@ -14,6 +16,8 @@ import {
 } from '../context.ts';
 import { newHexId } from '../crypto.ts';
 import {
+  deleteAccount,
+  exportAccount,
   findLicenseFile,
   findOrgByUser,
   insertLicenseWithinCap,
@@ -24,11 +28,11 @@ import {
   type User,
 } from '../db.ts';
 import { ACTIVE_LICENSE_CAP, DAY_SEC, TIER_FEATURES } from '../domain.ts';
-import { invalidFields, ProfileForm } from '../forms.ts';
+import { DeleteForm, invalidFields, ProfileForm } from '../forms.ts';
 import { LicenseId } from '../ids.ts';
 import { importSigningKey, signLicense, type SigningKey } from '../license/sign.ts';
-import { formValues, type FormValues } from '../pages/auth.ts';
-import { dashboardPage } from '../pages/dashboard.ts';
+import { formValues } from '../pages/auth.ts';
+import { accountDeletedPage, dashboardPage, type DashboardProblem } from '../pages/dashboard.ts';
 
 const signers = new WeakMap<Config, Promise<SigningKey>>();
 
@@ -45,11 +49,12 @@ function signerFor(config: Config): Promise<SigningKey> {
 export function dashboardRoutes(deps: Deps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
+  /** The dashboard, or with `problem` set, the dashboard marking the form that failed. */
   async function render(
     c: AppContext,
     user: User,
     org: Org,
-    profile?: { values: FormValues; invalid: readonly string[] },
+    problem?: DashboardProblem,
   ): Promise<Response> {
     const page = dashboardPage(pageContext(c), {
       user,
@@ -57,9 +62,9 @@ export function dashboardRoutes(deps: Deps): Hono<AppEnv> {
       licenses: await listLicenses(c.env.DB, org.id),
       nowSec: deps.now(),
       docsUrl: c.var.config.docsUrl,
-      ...(profile === undefined ? {} : { profile }),
+      ...problem,
     });
-    return c.html(page, profile === undefined ? 200 : 400);
+    return c.html(page, problem === undefined ? 200 : 400);
   }
 
   app.get(
@@ -87,8 +92,7 @@ export function dashboardRoutes(deps: Deps): Hono<AppEnv> {
           user: user.id,
         });
         return render(c, user, org, {
-          values: formValues(body),
-          invalid: invalidFields(form.error),
+          profile: { values: formValues(body), invalid: invalidFields(form.error) },
         });
       }
       await updateProfile(c.env.DB, user.id, form.data, deps.now());
@@ -202,6 +206,50 @@ export function dashboardRoutes(deps: Deps): Hono<AppEnv> {
         'content-type': 'application/json; charset=utf-8',
         'content-disposition': `attachment; filename="zentri-license-${id.data}.json"`,
       });
+    }),
+  );
+
+  app.get(
+    '/account/export',
+    signedIn(deps, async (c, { user }) => {
+      const data = await exportAccount(c.env.DB, user);
+      deps.logger.log({
+        event: 'account_export',
+        requestId: c.var.requestId,
+        outcome: 'ok',
+        user: user.id,
+      });
+      return c.body(JSON.stringify(data, null, 2), 200, {
+        'content-type': 'application/json; charset=utf-8',
+        'content-disposition': 'attachment; filename="zentri-account.json"',
+      });
+    }),
+  );
+
+  app.post(
+    '/account/delete',
+    signedIn(deps, async (c, { user }) => {
+      if (!DeleteForm.safeParse(await readForm(c)).success) {
+        const org = await findOrgByUser(c.env.DB, user.id);
+        if (org === null) return refuse(c, deps, 404, 'account_delete', 'not_found');
+        deps.logger.log({
+          event: 'account_delete',
+          requestId: c.var.requestId,
+          outcome: 'rejected',
+          code: 'invalid_form',
+          user: user.id,
+        });
+        return render(c, user, org, { deleteUnconfirmed: true });
+      }
+      await deleteAccount(c.env.DB, user);
+      deps.logger.log({
+        event: 'account_delete',
+        requestId: c.var.requestId,
+        outcome: 'ok',
+        user: user.id,
+      });
+      clearHostCookie(c, SESSION_COOKIE);
+      return c.html(accountDeletedPage({ nonce: c.var.secureHeadersNonce ?? '', signedIn: null }));
     }),
   );
 

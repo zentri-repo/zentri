@@ -16,6 +16,7 @@ import { newHexId, sha256Hex, TOKEN_PATTERN } from './crypto.ts';
 import { findSession } from './db.ts';
 import { RequestId } from './ids.ts';
 import { errorPage } from './pages/layout.ts';
+import { adminRoutes } from './routes/admin.ts';
 import { authRoutes } from './routes/auth.ts';
 import { dashboardRoutes } from './routes/dashboard.ts';
 
@@ -93,6 +94,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
 
   app.route('/', authRoutes(deps));
   app.route('/', dashboardRoutes(deps));
+  app.route('/', adminRoutes(deps));
 
   app.notFound((c) => refuse(c, deps, 404, 'request', 'not_found'));
 

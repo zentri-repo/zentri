@@ -13,14 +13,20 @@ import {
 } from './auth.ts';
 import { csrfField, layout, type Html, type PageContext } from './layout.ts';
 
-export interface DashboardView {
+/** What failed in the last post, so the page can mark it. */
+export interface DashboardProblem {
+  /** A profile edit that failed to parse, to echo what was typed. */
+  readonly profile?: { readonly values: FormValues; readonly invalid: readonly string[] };
+  /** A delete posted without the confirmation box ticked. */
+  readonly deleteUnconfirmed?: boolean;
+}
+
+export interface DashboardView extends DashboardProblem {
   readonly user: User;
   readonly org: Org;
   readonly licenses: readonly LicenseRow[];
   readonly nowSec: number;
   readonly docsUrl: string;
-  /** Set when a profile edit failed to parse, to echo what was typed. */
-  readonly profile?: { readonly values: FormValues; readonly invalid: readonly string[] };
 }
 
 function day(sec: number): string {
@@ -135,6 +141,31 @@ function profileForm(ctx: PageContext, view: DashboardView): Html {
     </form>`;
 }
 
+function yourData(ctx: PageContext, view: DashboardView): Html {
+  return html`<p><a href="/account/export">Download everything we store about you</a> as JSON.</p>
+    ${invalidNotice(view.deleteUnconfirmed === true ? ['confirm'] : [])}
+    <form method="post" action="/account/delete">
+      ${csrfField(ctx.signedIn?.csrf ?? '')}
+      <label class="check"
+        ><input type="checkbox" name="confirm" required />
+        <span
+          >Delete my account, my organization, and its licenses. Installed licenses keep working
+          until they expire.</span
+        ></label
+      >
+      <button type="submit">Delete account</button>
+    </form>`;
+}
+
+export function accountDeletedPage(ctx: PageContext): Html {
+  return layout(
+    ctx,
+    'Account deleted',
+    html`<h1>Account deleted</h1>
+      <p>We deleted your account, your organization, and its licenses.</p>`,
+  );
+}
+
 export function dashboardPage(ctx: PageContext, view: DashboardView): Html {
   return layout(
     ctx,
@@ -164,6 +195,10 @@ export function dashboardPage(ctx: PageContext, view: DashboardView): Html {
       <section id="profile">
         <h2>Profile</h2>
         ${profileForm(ctx, view)}
+      </section>
+      <section id="data">
+        <h2>Your data</h2>
+        ${yourData(ctx, view)}
       </section>`,
   );
 }

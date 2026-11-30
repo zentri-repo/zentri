@@ -449,3 +449,143 @@ export async function findLicenseFile(
     .bind(id, orgId)
     .first<string>('file');
 }
+
+// Admin
+
+export interface Signup {
+  readonly user: User;
+  readonly org: Org;
+}
+
+/** Every verified user with their org, oldest first. */
+export async function listSignups(db: D1Database): Promise<Signup[]> {
+  const verified = 'SELECT id FROM users WHERE email_verified_at IS NOT NULL';
+  const [users, orgs] = await db.batch([
+    db.prepare(`SELECT * FROM users WHERE id IN (${verified}) ORDER BY created_at, id`),
+    db.prepare(`SELECT * FROM orgs WHERE user_id IN (${verified})`),
+  ]);
+  const orgByUser = new Map(
+    z
+      .array(Org)
+      .parse(orgs?.results ?? [])
+      .map((org) => [org.user_id, org]),
+  );
+  return z
+    .array(User)
+    .parse(users?.results ?? [])
+    .flatMap((user) => {
+      const org = orgByUser.get(user.id);
+      return org === undefined ? [] : [{ user, org }];
+    });
+}
+
+/**
+ * Approves a verified user's org, or changes its tier and seats. Returns the org as it was, so
+ * the caller knows whether this was the first approval, or null if there is no such org.
+ */
+export async function approveOrg(
+  db: D1Database,
+  input: { orgId: OrgId; tier: Tier; seats: number; nowSec: number },
+): Promise<{ before: Org; user: User } | null> {
+  const before = parseRow(
+    Org,
+    await db
+      .prepare(
+        `SELECT * FROM orgs WHERE id = ?
+           AND user_id IN (SELECT id FROM users WHERE email_verified_at IS NOT NULL)`,
+      )
+      .bind(input.orgId)
+      .first(),
+  );
+  if (before === null) return null;
+  const user = await findUserById(db, before.user_id);
+  if (user === null) return null;
+  await db
+    .prepare(
+      `UPDATE orgs SET status = 'approved', tier = ?, seats = ?,
+         approved_at = COALESCE(approved_at, ?)
+       WHERE id = ?`,
+    )
+    .bind(input.tier, input.seats, input.nowSec, input.orgId)
+    .run();
+  return { before, user };
+}
+
+// Privacy
+
+const ExportedLicense = z.object({
+  id: LicenseId,
+  kid: z.string(),
+  tier: z.enum(TIERS),
+  seats: z.number(),
+  features: z
+    .string()
+    .transform((s): unknown => JSON.parse(s))
+    .pipe(z.array(z.string())),
+  issued_at: z.number(),
+  expires_at: z.number(),
+  revoked_at: z.number().nullable(),
+  file: z.string(),
+});
+
+const ExportedSession = z.object({ created_at: z.number(), expires_at: z.number() });
+
+const ExportedLink = z.object({
+  purpose: z.enum(['signup', 'login']),
+  expires_at: z.number(),
+  used_at: z.number().nullable(),
+});
+
+export interface AccountExport {
+  readonly user: User;
+  readonly org: Org | null;
+  readonly licenses: z.infer<typeof ExportedLicense>[];
+  readonly sessions: z.infer<typeof ExportedSession>[];
+  readonly magic_links: z.infer<typeof ExportedLink>[];
+}
+
+/**
+ * Everything stored about a user. Session and link rows leave out their hashes, which mean
+ * nothing to the user. Rate-limit rows are keyed by an HMAC and cannot be tied to anyone.
+ */
+export async function exportAccount(db: D1Database, user: User): Promise<AccountExport> {
+  const [org, licenses, sessions, links] = await db.batch([
+    db.prepare('SELECT * FROM orgs WHERE user_id = ?').bind(user.id),
+    db
+      .prepare(
+        `SELECT id, kid, tier, seats, features, issued_at, expires_at, revoked_at, file
+         FROM licenses WHERE org_id IN (SELECT id FROM orgs WHERE user_id = ?)
+         ORDER BY issued_at, id`,
+      )
+      .bind(user.id),
+    db
+      .prepare('SELECT created_at, expires_at FROM sessions WHERE user_id = ? ORDER BY created_at')
+      .bind(user.id),
+    db
+      .prepare(
+        'SELECT purpose, expires_at, used_at FROM magic_links WHERE user_id = ? ORDER BY expires_at',
+      )
+      .bind(user.id),
+  ]);
+  return {
+    user,
+    org: parseRow(Org, org?.results[0] ?? null),
+    licenses: z.array(ExportedLicense).parse(licenses?.results ?? []),
+    sessions: z.array(ExportedSession).parse(sessions?.results ?? []),
+    magic_links: z.array(ExportedLink).parse(links?.results ?? []),
+  };
+}
+
+/** Deletes the user and everything tied to them in one batch, which D1 runs as a transaction. */
+export async function deleteAccount(db: D1Database, user: User): Promise<void> {
+  await db.batch([
+    db
+      .prepare('DELETE FROM licenses WHERE org_id IN (SELECT id FROM orgs WHERE user_id = ?)')
+      .bind(user.id),
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id),
+    db.prepare('DELETE FROM magic_links WHERE user_id = ?').bind(user.id),
+    db.prepare('DELETE FROM oauth_pending WHERE email = ?').bind(user.email),
+    db.prepare('DELETE FROM orgs WHERE user_id = ?').bind(user.id),
+    db.prepare('DELETE FROM users WHERE id = ?').bind(user.id),
+  ]);
+}
