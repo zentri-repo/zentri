@@ -75,13 +75,14 @@ slack-bot-install: ## Install the Slack bot's pinned dependencies (needs Node 22
 dev: ## Run Postgres and the coordinator with Docker Compose
 	$(COMPOSE) up --build
 
-e2e: ## Run the end-to-end tests (needs make build, Docker, git, curl, jq, openssl and python3)
+e2e: ## Run the end-to-end tests (needs make build, Docker, git, curl, jq, openssl, python3 and Node 22.19 or later)
 	scripts/e2e-m0.sh
 	scripts/e2e-m1.sh
 	scripts/e2e-m2.sh
 	scripts/e2e-m3.sh
 	scripts/e2e-m4.sh
 	scripts/e2e-m5.sh
+	scripts/e2e-m5b.sh
 
 e2e-openshell: build-go ## Run the stub agent in a real OpenShell sandbox (needs Docker, Go, git, curl, jq and openssl; not part of e2e)
 	LDFLAGS='$(LDFLAGS)' scripts/e2e-openshell.sh
