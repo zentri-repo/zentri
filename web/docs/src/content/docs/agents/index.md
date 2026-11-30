@@ -1,6 +1,8 @@
 ---
-title: agents
-description: Placeholder for the agents section.
+title: Agents
+description: The coding agents Zentri works with, and what it enforces for each.
+sidebar:
+  order: 1
 ---
 
-This section is being written.
+This page is being written.

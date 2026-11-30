@@ -1,6 +1,8 @@
 ---
-title: guides
-description: Placeholder for the guides section.
+title: Guides
+description: Step-by-step guides for everyday work with Zentri.
+sidebar:
+  order: 1
 ---
 
-This section is being written.
+This page is being written.

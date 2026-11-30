@@ -1,6 +1,8 @@
 ---
-title: getting-started
-description: Placeholder for the getting-started section.
+title: What Zentri is
+description: What Zentri does, who it is for, and how its parts fit together.
+sidebar:
+  order: 1
 ---
 
-This section is being written.
+This page is being written.

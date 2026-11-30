@@ -1,6 +1,8 @@
 ---
-title: self-hosting
-description: Placeholder for the self-hosting section.
+title: Requirements and sizing
+description: What you need to run the coordinator, and how big it should be.
+sidebar:
+  order: 1
 ---
 
-This section is being written.
+This page is being written.

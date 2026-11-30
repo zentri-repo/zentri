@@ -1,6 +1,8 @@
 ---
-title: reference
-description: Placeholder for the reference section.
+title: Reference
+description: Generated references for the CLI, the HTTP API, MCP tools, configuration and metrics.
+sidebar:
+  order: 1
 ---
 
-This section is being written.
+This page is being written.

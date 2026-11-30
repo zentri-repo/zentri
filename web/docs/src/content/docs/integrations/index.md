@@ -1,6 +1,8 @@
 ---
-title: integrations
-description: Placeholder for the integrations section.
+title: Integrations
+description: The services Zentri connects to.
+sidebar:
+  order: 1
 ---
 
-This section is being written.
+This page is being written.

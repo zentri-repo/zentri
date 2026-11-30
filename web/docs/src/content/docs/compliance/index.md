@@ -1,6 +1,8 @@
 ---
-title: compliance
-description: Placeholder for the compliance section.
+title: Bring your own credentials
+description: Each person signs in to their agent with their own credentials. Zentri never sees them.
+sidebar:
+  order: 1
 ---
 
-This section is being written.
+This page is being written.

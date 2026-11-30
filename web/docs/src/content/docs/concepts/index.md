@@ -1,6 +1,8 @@
 ---
-title: concepts
-description: Placeholder for the concepts section.
+title: Concepts
+description: The ideas behind Zentri and how they connect.
+sidebar:
+  order: 1
 ---
 
-This section is being written.
+This page is being written.
