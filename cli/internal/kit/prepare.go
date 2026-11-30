@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"regexp"
 
 	"zentri.dev/zentri/adapters"
 	"zentri.dev/zentri/cli/internal/local"
@@ -46,6 +47,48 @@ func PromptArgs(agent string) []string {
 	return nil
 }
 
+// modelName is the model names the model router accepts (ADR-0011). It
+// admits no leading dash, so a name never reads as a flag.
+var modelName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}$`)
+
+// ValidModel reports whether name may go on an agent's command line.
+func ValidModel(name string) bool { return modelName.MatchString(name) }
+
+// ModelArgs are the arguments that set the agent's model, which go before
+// PromptArgs. Claude Code and Codex take --model (Codex at rust-v0.172.0,
+// codex-rs/utils/cli/src/shared_options.rs). OpenCode v2.4.2's root
+// command takes no model flag, so its model goes in its config through
+// OpenCodeModel, and ModelArgs is nil for it.
+func ModelArgs(agent, model string) []string {
+	if model == "" || (agent != Claude && agent != Codex) {
+		return nil
+	}
+	return []string{"--model", model}
+}
+
+// OpenCodeModel returns the OPENCODE_CONFIG_CONTENT document config, which
+// may be empty, with model as its default model. OpenCode reads "model" as
+// provider/model (packages/schema/src/config.ts at v2.4.2), and that
+// document outranks user and project config.
+func OpenCodeModel(config, model string) (string, error) {
+	doc := map[string]json.RawMessage{}
+	if config != "" {
+		if err := json.Unmarshal([]byte(config), &doc); err != nil {
+			return "", fmt.Errorf("kit: OpenCode config: %w", err)
+		}
+	}
+	m, err := json.Marshal(model)
+	if err != nil {
+		return "", fmt.Errorf("kit: %w", err)
+	}
+	doc["model"] = m
+	b, err := json.Marshal(doc)
+	if err != nil {
+		return "", fmt.Errorf("kit: %w", err)
+	}
+	return string(b), nil
+}
+
 // Session is what Prepare needs to know about the session it prepares.
 type Session struct {
 	SessionID, ProjectID, Server string
@@ -58,6 +101,9 @@ type Session struct {
 	Exe string
 	// CodexHome is where the Codex profile goes. Codex sessions need it.
 	CodexHome string
+	// Model is the model the router picked, or empty for the agent's own
+	// default. The caller has checked it with ValidModel.
+	Model string
 	// Getenv reads zt's environment, whose GIT_CONFIG_* entries git keeps.
 	Getenv func(string) string
 }
@@ -103,11 +149,12 @@ func Prepare(ctx context.Context, worktree string, s Session) (map[string]string
 		if err := writeKit(root, adapters.ClaudeCode, s.Exe); err != nil {
 			return nil, nil, err
 		}
-		args = []string{"--plugin-dir", root, "--settings", filepath.Join(root, "settings.json")}
+		args = append([]string{"--plugin-dir", root, "--settings", filepath.Join(root, "settings.json")}, ModelArgs(Claude, s.Model)...)
 	case Codex:
 		if args, err = prepareCodex(ctx, worktree, s); err != nil {
 			return nil, nil, err
 		}
+		args = append(args, ModelArgs(Codex, s.Model)...)
 		// The agent's tmux session may not inherit zt's CODEX_HOME.
 		env["CODEX_HOME"] = s.CodexHome
 	case OpenCode:
@@ -124,6 +171,11 @@ func Prepare(ctx context.Context, worktree string, s Session) (map[string]string
 		})
 		if err != nil {
 			return nil, nil, fmt.Errorf("kit: %w", err)
+		}
+		if s.Model != "" {
+			if cfg, err = OpenCodeModel(cfg, s.Model); err != nil {
+				return nil, nil, err
+			}
 		}
 		env["OPENCODE_CONFIG_CONTENT"] = cfg
 		args = PromptArgs(OpenCode)

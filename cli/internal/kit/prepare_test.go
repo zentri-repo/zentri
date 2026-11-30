@@ -286,3 +286,84 @@ func TestAgentKindIsTheProgramName(t *testing.T) {
 		t.Fatalf("AgentKind(nil) = %q", got)
 	}
 }
+
+func TestModelArgsSetTheModelOfClaudeCodeAndCodexOnly(t *testing.T) {
+	for _, tc := range []struct {
+		agent, model string
+		want         []string
+	}{
+		{Claude, "claude-haiku-4-5", []string{"--model", "claude-haiku-4-5"}},
+		{Codex, "gpt-5.1-codex-mini", []string{"--model", "gpt-5.1-codex-mini"}},
+		{OpenCode, "anthropic/claude-haiku-4-5", nil},
+		{"aider", "gpt-5", nil},
+		{Claude, "", nil},
+		{Codex, "", nil},
+	} {
+		if got := ModelArgs(tc.agent, tc.model); !slices.Equal(got, tc.want) {
+			t.Errorf("ModelArgs(%q, %q) = %q, want %q", tc.agent, tc.model, got, tc.want)
+		}
+	}
+}
+
+func TestValidModelRefusesWhatCouldReadAsAFlag(t *testing.T) {
+	for name, want := range map[string]bool{
+		"claude-opus-4-1":            true,
+		"anthropic/claude-haiku-4-5": true,
+		"us.anthropic.claude:0@v2":   true,
+		"":                           false,
+		"--dangerously-skip":         false,
+		"-m":                         false,
+		"two words":                  false,
+		"model\n--flag":              false,
+		strings.Repeat("m", 129):     false,
+	} {
+		if got := ValidModel(name); got != want {
+			t.Errorf("ValidModel(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
+func TestOpenCodeModelSetsTheDefaultModelInTheConfig(t *testing.T) {
+	got, err := OpenCodeModel(`{"mcp":{"zentri":{"type":"local"}},"model":"old/model"}`, "anthropic/claude-haiku-4-5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"mcp":{"zentri":{"type":"local"}},"model":"anthropic/claude-haiku-4-5"}`; got != want {
+		t.Fatalf("OpenCodeModel = %s, want %s", got, want)
+	}
+	if got, err := OpenCodeModel("", "anthropic/claude-haiku-4-5"); err != nil || got != `{"model":"anthropic/claude-haiku-4-5"}` {
+		t.Fatalf("OpenCodeModel of no config = %s, %v", got, err)
+	}
+	if _, err := OpenCodeModel("[]", "m"); err == nil {
+		t.Fatal("OpenCodeModel took a config that is not an object")
+	}
+}
+
+func TestPrepareAppliesTheRoutedModel(t *testing.T) {
+	for _, agent := range []string{Claude, Codex, OpenCode} {
+		t.Run(agent, func(t *testing.T) {
+			_, wt := newWorktree(t, nil)
+			plain := sessionT(t, agent)
+			plainEnv, plainArgs := prepareT(t, wt, plain)
+			routed := plain
+			routed.Model = "provider/routed-model"
+			env, args := prepareT(t, wt, routed)
+
+			wantArgs := slices.Concat(plainArgs, ModelArgs(agent, routed.Model))
+			if !slices.Equal(args, wantArgs) {
+				t.Fatalf("args = %q, want %q", args, wantArgs)
+			}
+			wantEnv := maps.Clone(plainEnv)
+			if agent == OpenCode {
+				cfg, err := OpenCodeModel(plainEnv["OPENCODE_CONFIG_CONTENT"], routed.Model)
+				if err != nil {
+					t.Fatal(err)
+				}
+				wantEnv["OPENCODE_CONFIG_CONTENT"] = cfg
+			}
+			if !reflect.DeepEqual(env, wantEnv) {
+				t.Fatalf("env = %v, want %v", env, wantEnv)
+			}
+		})
+	}
+}
