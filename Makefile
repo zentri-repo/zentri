@@ -22,7 +22,7 @@ export GOFLAGS += -tags=$(GO_TAGS)
 
 SHELL_SCRIPTS := $(wildcard scripts/*.sh deploy/install/*.sh deploy/postgres/init/*.sh sandbox/openshell/images/*.sh) integrations/terminal/zt-paste integrations/terminal/test.sh integrations/github-check/check.sh
 COMPOSE := docker compose -f deploy/docker-compose.yml
-SLACK_BOT := pnpm --dir integrations/slack-bot
+SLACK_BOT := cd integrations/slack-bot && pnpm
 
 # The kit that make sandbox-image builds an image for.
 AGENT ?= stub

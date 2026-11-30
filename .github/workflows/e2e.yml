@@ -25,4 +25,9 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      # e2e-m5b runs the Slack bot. corepack installs the pnpm pinned in its package.json.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: corepack enable
       - run: make build e2e
