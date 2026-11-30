@@ -439,7 +439,7 @@ Writers take locks in one order, so no two transactions wait on each other in a 
 3. Claim rows, in byte order of path.
 4. The audit advisory lock (`pg_advisory_xact_lock`), always last, so it is held only for the final statements of a transaction.
 
-The Slack writers take no advisory lock and hold no session or claim row. Redeeming a code locks the code row through the `UPDATE` that spends it, then deletes and inserts the user's link. A link holds no row lock, since the app role cannot update it, so two redemptions for one Slack user meet at its unique key. Ending a link updates the user's pending deliveries. A lease takes due deliveries `FOR UPDATE SKIP LOCKED`, and an ack takes its one delivery `FOR UPDATE`. A notice batch only inserts deliveries. The prune deletes deliveries more than 30 days old in one statement, so it waits only on a lease or an ack of such a delivery.
+The Slack writers take no advisory lock and hold no session or claim row. Redeeming a code locks the code row through the `UPDATE` that spends it, then deletes and inserts the user's link. A link holds no row lock, since the app role cannot update it, so two redemptions for one Slack user meet at its unique key. Ending a link updates the user's pending deliveries. A lease takes due deliveries `FOR UPDATE SKIP LOCKED`, and an ack takes its one delivery `FOR UPDATE`. Writing a user notice, in a notice batch or alone, only inserts its delivery. The prune deletes deliveries more than 30 days old in one statement, so it waits only on a lease or an ack of such a delivery.
 
 ## Value metrics
 
