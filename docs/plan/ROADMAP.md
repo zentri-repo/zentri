@@ -148,7 +148,12 @@ Owner decisions, 2026-11-29 (after slice A):
 
 Slice order ([ADR-0009](../adr/0009-questions-decisions-approvals.md)):
 1. Slice A: questions, decisions, approvals, PRDs, the notification interface, the four MCP tools with REST parity, `zt questions` and `zt decisions`, the template skills, `zt done` with `--push` and `--pr`, and `zt stats`.
-2. Slice B: the Slack bot as a notification channel with Slack approvals (T10), then the optional model router.
+2. Slice B ([ADR-0010](../adr/0010-slack-bot.md), [ADR-0011](../adr/0011-model-router.md)), in this order:
+   1. The owner decisions above.
+   2. Slack identity links, acting as a linked user, and the delivery outbox in the coordinator.
+   3. The bot in `integrations/slack-bot`: link, ask for work with the duplicate check, answer questions, and approve or reject decisions, against a fake Slack.
+   4. The optional model router, off by default.
+   5. `scripts/e2e-m5b.sh` in `make e2e`, and `pnpm` lint and tests in the gate and CI.
 
 - [x] Questions, PRDs, ADRs, approvals, timeouts. `zentri_ask` returns a pending handle at once, a sweep reminds, escalates, and expires, and a high-risk decision fails its branch in the merge check until a lead other than its proposer approves it. `scripts/e2e-m5.sh` passes in `make e2e`.
 - [~] Rephrasing by skill level. The template phrases every question for a `plain` or `technical` reader. The optional `phrase` LLM step is tested against a fake model only.

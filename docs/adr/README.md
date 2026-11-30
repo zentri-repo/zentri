@@ -15,3 +15,5 @@ To propose a decision, copy `template.md` to the next free number, set the statu
 | [0007](0007-mcp-and-agent-adapters.md) | MCP server and agent adapters | Accepted (doc-text cosine not built) |
 | [0008](0008-sandbox-launcher-and-merge-check.md) | Sandbox launcher, merge check, and M4 enforcement | Accepted (Go SDK prototype not built; no vendor agent run in a sandbox) |
 | [0009](0009-questions-decisions-approvals.md) | Questions, decisions, approvals, and PRDs | Accepted |
+| [0010](0010-slack-bot.md) | The Slack bot: identity links, acting as a linked user, and a delivery outbox | Accepted (built against a fake Slack) |
+| [0011](0011-model-router.md) | The model router: cheap or frontier, decided by rules, applied by the kit | Accepted (off by default) |
