@@ -2,7 +2,7 @@
 
 # Coordinator schema
 
-The coordinator's Postgres schema as of M5 slice A and the model router. The source of truth is the migrations: [`00001_coordinator_core.sql`](../../server/migrations/00001_coordinator_core.sql), [`00002_intents.sql`](../../server/migrations/00002_intents.sql), [`00003_judge_cosine.sql`](../../server/migrations/00003_judge_cosine.sql), [`00004_mcp_notices.sql`](../../server/migrations/00004_mcp_notices.sql), [`00005_plans_snapshots.sql`](../../server/migrations/00005_plans_snapshots.sql), [`00006_questions_decisions.sql`](../../server/migrations/00006_questions_decisions.sql), and [`00008_model_router.sql`](../../server/migrations/00008_model_router.sql). The design is in [ADR-0005](../adr/0005-coordinator-persistence-claims-audit.md), [ADR-0006](../adr/0006-intent-pipeline.md), [ADR-0007](../adr/0007-mcp-and-agent-adapters.md), [ADR-0009](../adr/0009-questions-decisions-approvals.md), and [ADR-0011](../adr/0011-model-router.md).
+The coordinator's Postgres schema as of M5 slice B: slice A, the Slack tables, the model router, and the user skill level grant. The source of truth is the migrations: [`00001_coordinator_core.sql`](../../server/migrations/00001_coordinator_core.sql), [`00002_intents.sql`](../../server/migrations/00002_intents.sql), [`00003_judge_cosine.sql`](../../server/migrations/00003_judge_cosine.sql), [`00004_mcp_notices.sql`](../../server/migrations/00004_mcp_notices.sql), [`00005_plans_snapshots.sql`](../../server/migrations/00005_plans_snapshots.sql), [`00006_questions_decisions.sql`](../../server/migrations/00006_questions_decisions.sql), [`00007_slack.sql`](../../server/migrations/00007_slack.sql), [`00008_model_router.sql`](../../server/migrations/00008_model_router.sql), and [`00009_user_skill_level.sql`](../../server/migrations/00009_user_skill_level.sql). The design is in [ADR-0005](../adr/0005-coordinator-persistence-claims-audit.md), [ADR-0006](../adr/0006-intent-pipeline.md), [ADR-0007](../adr/0007-mcp-and-agent-adapters.md), [ADR-0009](../adr/0009-questions-decisions-approvals.md), [ADR-0010](../adr/0010-slack-bot.md), and [ADR-0011](../adr/0011-model-router.md).
 
 ## Entity relationships
 
@@ -48,6 +48,9 @@ erDiagram
     users ||--o{ project_routers : "set by"
     sessions ||--o| session_routes : "started on"
     projects ||--o{ session_routes : counts
+    users ||--o| slack_links : "linked as"
+    users ||--o{ slack_link_codes : "redeemed for"
+    users ||--o{ slack_deliveries : "sent to"
 
     orgs {
         uuid id PK
@@ -312,6 +315,42 @@ erDiagram
         text skipped "subscription, no_model, no_prompt, nullable"
         timestamptz created_at
     }
+    slack_links {
+        uuid user_id PK, FK
+        uuid org_id FK
+        text slack_team_id "unique per org with slack_user_id"
+        text slack_user_id
+        timestamptz linked_at
+        uuid linked_by FK "who minted the code"
+    }
+    slack_link_codes {
+        uuid id PK
+        uuid org_id FK
+        uuid user_id FK
+        bytea code_hash UK "SHA-256"
+        uuid created_by FK
+        timestamptz created_at
+        timestamptz expires_at "created_at plus 10 minutes"
+        timestamptz used_at "nullable"
+    }
+    slack_deliveries {
+        uuid id PK
+        uuid org_id FK
+        uuid user_id FK
+        text slack_team_id "the link when it was written"
+        text slack_user_id
+        text kind "the notice kind"
+        text text
+        jsonb payload "the notice payload"
+        text status "pending, delivered, dead"
+        integer attempts
+        timestamptz next_attempt_at
+        timestamptz leased_until "nullable"
+        uuid lease_id "nullable"
+        text last_error_type "nullable"
+        timestamptz created_at
+        timestamptz delivered_at "nullable"
+    }
     audit_log {
         bigint seq PK
         timestamptz at
@@ -365,12 +404,18 @@ erDiagram
 | A PRD revision number is positive and unique per intent | `prd_revisions_revision_positive`, `prd_revisions_intent_revision_unique` |
 | A route has a tier, a rule, and a classifier together or none of them, and none only when it had no prompt to read | `session_routes_classified`, `session_routes_unclassified_no_prompt` |
 | A route names a model exactly when it was not skipped, and a subscription route is always skipped | `session_routes_model_applied`, `session_routes_subscription_skipped` |
+| A Zentri user has at most one Slack link, and a Slack user at most one per org | `slack_links_pkey`, `slack_links_slack_user_unique` |
+| Slack IDs have Slack's shape, `T…` for a team and `U…` or `W…` for a user | `slack_links_team_format`, `slack_links_user_format` |
+| A link code hash is 32 bytes and unique | `slack_link_codes_code_hash_length`, `slack_link_codes_code_hash_unique` |
+| `delivered_at` is set exactly when a delivery is `delivered`, and its payload is an object | `slack_deliveries_delivered_at`, `slack_deliveries_payload_object` |
 
 `plans`, `session_snapshots`, and `session_symbols` are insert-only. The newest row by `(created_at, id)` is a session's current plan or snapshot, and a symbol belongs to the snapshot that listed it.
 
 `answers`, `decision_reviews`, and `prd_revisions` are insert-only too. The newest revision of an intent is its PRD. `questions` and `decisions` change only in the columns their state changes write, and every such `UPDATE` names the state it leaves in its `WHERE`. An answer moves a question from `open` to `answered`, a review moves a decision from `proposed` to `accepted` or `rejected` with `proposed_by <> reviewer` in the same `WHERE`, and the sweep moves an open question to `expired`. A second answer or review finds no row in the state it leaves and is refused.
 
 `session_routes` is insert-only too, one row for each session that started with the router on, written in the transaction that created the session. `project_routers` holds one row a project, which each `PUT` replaces.
+
+A Slack link is never updated. Replacing one deletes the old row and inserts the new one, in one transaction with its audit entry. A link code changes only in `used_at`, from null, and the `UPDATE` that spends it also checks its expiry. A delivery changes only in the columns a lease, an ack, or the end of its link writes, and only while it is `pending`.
 
 No column defaults to `now()`. Every timestamp comes from the coordinator's injected clock, so tests can move time.
 
@@ -379,10 +424,10 @@ No column defaults to `now()`. Every timestamp comes from the coordinator's inje
 | Role | Login | Used by | Privileges |
 | --- | --- | --- | --- |
 | Database owner (`POSTGRES_USER` in Compose) | yes | `zentri-server migrate up` | Owns every table. Runs migrations. |
-| `zentri_app` | no | A group role, created by the migration | `SELECT, INSERT` on `orgs`, `projects`, `users`, `user_profiles`, `audit_log`, `plans`, `session_snapshots`, `session_symbols`, `questions`, `answers`, `decisions`, `decision_reviews`, `prd_revisions`, `session_routes`. `UPDATE` on `projects` only for `edits_fail_open`, on `users` only for `skill_level`, on `questions` only for `status`, `reminded_at`, `escalated_at`, `closed_at`, and on `decisions` only for `status`, `reminded_at`, `decided_at`. `SELECT, INSERT, UPDATE` on `invites`, `sessions`, `tokens`, `file_claims`, `notices`, `intents`, `intent_thresholds`, `project_routers`. No `DELETE`, `TRUNCATE`, or DDL anywhere. |
+| `zentri_app` | no | A group role, created by the migration | `SELECT, INSERT` on `orgs`, `projects`, `users`, `user_profiles`, `audit_log`, `plans`, `session_snapshots`, `session_symbols`, `questions`, `answers`, `decisions`, `decision_reviews`, `prd_revisions`, `session_routes`. `UPDATE` on `projects` only for `edits_fail_open`, on `users` only for `skill_level`, on `questions` only for `status`, `reminded_at`, `escalated_at`, `closed_at`, and on `decisions` only for `status`, `reminded_at`, `decided_at`. `SELECT, INSERT, UPDATE` on `invites`, `sessions`, `tokens`, `file_claims`, `notices`, `intents`, `intent_thresholds`, `project_routers`. `SELECT, INSERT, DELETE` on `slack_links`. `SELECT, INSERT` on `slack_link_codes` and `slack_deliveries`, with `UPDATE` on `slack_link_codes` only for `used_at`, and on `slack_deliveries` only for `status`, `attempts`, `next_attempt_at`, `leased_until`, `lease_id`, `last_error_type`, `delivered_at`. No `DELETE` but on `slack_links`, and no `TRUNCATE` or DDL anywhere. |
 | `zentri_coordinator` | yes | `zentri-server serve --no-migrate` in Compose | Member of `zentri_app`. Created by `deploy/postgres/init/002-coordinator-role.sh`. |
 
-The coordinator never deletes rows. Claims, sessions, and tokens end by setting `released_at`, `ended_at`, or `revoked_at`. A database superuser can still bypass the grants, which is why `zentri-server audit verify` exists.
+The coordinator deletes only Slack links, and an unlink is in the audit chain. Claims, sessions, and tokens end by setting `released_at`, `ended_at`, or `revoked_at`. A database superuser can still bypass the grants, which is why `zentri-server audit verify` exists.
 
 ## Locks
 
@@ -392,6 +437,8 @@ Writers take locks in one order, so no two transactions wait on each other in a 
 2. The session row. A claim request takes `FOR SHARE`. A status change takes `FOR NO KEY UPDATE`, so it waits for in-flight claim requests and they wait for it.
 3. Claim rows, in byte order of path.
 4. The audit advisory lock (`pg_advisory_xact_lock`), always last, so it is held only for the final statements of a transaction.
+
+The Slack writers take no advisory lock and hold no session or claim row. Redeeming a code locks the code row through the `UPDATE` that spends it, then deletes and inserts the user's link. A link holds no row lock, since the app role cannot update it, so two redemptions for one Slack user meet at its unique key. Ending a link updates the user's pending deliveries. A lease takes due deliveries `FOR UPDATE SKIP LOCKED`, and an ack takes its one delivery `FOR UPDATE`. A notice batch only inserts deliveries.
 
 ## Value metrics
 

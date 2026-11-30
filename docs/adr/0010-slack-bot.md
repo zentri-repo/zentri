@@ -124,6 +124,54 @@ Any delegated call that names an unlinked Slack user
 
 Migration `00007` adds `slack_links`, `slack_link_codes`, and `slack_deliveries`. The app role gets `SELECT`, `INSERT`, and `UPDATE` on them, and `DELETE` on `slack_links` only, since unlinking removes the row. The audit chain records every link, replacement, and unlink.
 
+## As built
+
+This entry covers the coordinator side, built on 2026-11-29 on the branch `m5b/slack-server` from `c33f1a5`, then rebased onto `af9cbfd` after the bot and the model router merged, up to the commit that adds it. The hashes below are the rebased ones. The bot in `integrations/slack-bot` is built on its own branch and records itself. Nothing is pushed, so CI has not run it.
+
+### What the coordinator side built
+
+- **Tables** (`cc99b9d`). Migration `00007_slack.sql`, and the delivery enums in `server/internal/domain`.
+- **Links and the outbox** (`0e9a4e0`, `2be8974`, `2087be7`). `server/internal/slack` mints, redeems, and removes links, resolves a Slack user to a Zentri user, and leases and acknowledges deliveries.
+- **Notify** (`ec706c0`). `Batch.Commit` writes a delivery row for each user notice whose recipient has a link, in the notice's own transaction.
+- **Authorization** (`f4c1eff`). The actions of section 10, the scope `slack:act-as-verified-user`, and the allowlist of section 3.4. A delegated registration is stored as `queued` and mints no session token.
+- **REST** (`53810d7`). The routes of section 10, the `Zentri-Slack-User` header, and their entries in `openapi.yaml`.
+- **The server** (`ec23e8f`). `zentri-server serve` mounts the Slack service and reads `ZENTRI_SLACK_RETRY_BASE`.
+- **The CLI** (`a259b1f`). `zt slack link [--user <handle>]`, `zt slack unlink [--user <handle>]`, and `zt slack status`.
+- **Docs** (the commit that adds this entry). This entry, the threat model (T10 and the new T48 to T50), the schema doc, and the changelog.
+
+### Deviations
+
+1. **Two unlink actions.** Section 10 gives `slack.unlink` both routes. As built, `slack.unlink` is `DELETE /v1/me/slack-link` for oneself, and the new `slack.unlink_for` is `DELETE /v1/users/{user_id}/slack-link` for an `admin`, because every action has exactly one route (`TestEveryActionHasOneRoute`). Only `slack.unlink` is in the allowlist.
+2. **The unlinked error uses the standard envelope.** Section 11 shows `403 {"code": "slack_user_not_linked"}`. As built it is `403 {"error": {"code": "slack_user_not_linked", "message": "…"}}`, like every other error, so the bot reads `error.code`.
+3. **The grants are narrower than section 12.** `slack_links` gets `SELECT`, `INSERT`, and `DELETE` and no `UPDATE`, since a link is replaced by a delete and an insert. `slack_link_codes` may update only `used_at`, and `slack_deliveries` only the columns a lease and an ack write. Without `UPDATE` the coordinator cannot take `FOR UPDATE` on a link, so two redemptions that race for one Slack user meet at the unique key instead (`2be8974`).
+4. **Ending a link ends its pending deliveries.** Section 6 does not say so. An unlink, or a link that replaces another, marks the user's pending rows `dead`, so no new message goes to a Slack user who is no longer linked. The audit entry records how many in `dropped_deliveries`. `zentri_slack_deliveries_total` does not count them.
+5. **A Slack user linked to another Zentri user gets 409 `slack_user_linked`** on `POST /v1/integrations/slack/links`, and the code stays unused. Section 11 names no answer for it. A code redeemed for the link its user already has is spent, and nothing else changes or is audited.
+6. **The header's edges.** A malformed header, or more than one, is 400. The header on any token but the bot's is 401 `unauthenticated`. `POST /v1/integrations/slack/links` needs the header (400 without it) and acts as the bot, not as a linked user. A server built with no Slack service refuses the header.
+7. **What a delegated principal holds.** It carries the scope of a user token for the user's role, marked as via Slack. `GET /v1/me` adds `"via": "slack"`. `/mcp` refuses it with 403. Request logs add `via=slack` and the integration token's ID.
+8. **An ack of a delivery in another org is 404.** The coordinator reads the delivery's org before it authorizes, as for other org-owned rows.
+
+### Known limits
+
+- `intent_watcher`, `intent_escalated`, and `intent_unblocked` notices are written outside `notify.Batch`, so they reach no Slack user. Section 6.1 says every user notice gets a row. The question and decision notices, which slice B is for, do.
+- No retention job prunes `slack_deliveries`, and the app role cannot delete from it.
+- A row the bot leased before its user unlinked may still post once.
+- Every delegated call shares the bot token's rate limit (10 a second, burst 30), so one busy Slack user slows the others.
+- Two codes for one Zentri user, redeemed in the same instant from two Slack users, can answer the loser 409 `slack_user_linked` although that Slack user is free. A new code links it.
+
+### Verified
+
+On 2026-11-29, on macOS against Docker Desktop, before the rebase, at `308d6ce` with this entry's docs:
+
+- `make build test lint` passed, with golangci-lint at 0 issues, the license header check, and shellcheck.
+- `make test-integration` passed against a fresh Postgres 16 with pgvector, including the 13 Slack integration tests named under T10, T48, T49, and T50 in the threat model. In the first run one test outside this work failed, `TestPreCommitClaimsTheStagedFilesAndWarnsAboutHeldOnes` in `cli/internal/hook`, which this branch does not change. It passed five runs on its own, and a second full run of `make test-integration` passed.
+- `scripts/e2e-m5.sh` passed after `make build`, in 15 seconds.
+
+### Not yet verified
+
+- No real Slack workspace and no running bot has called these routes. The Go integration tests call them over HTTP with a generated integration token.
+- The end-to-end run through the bot and the fake Slack belongs to the bot's branch and has not run against this one.
+- CI has not run the branch.
+
 ## Consequences
 
 - A product manager can link once, ask for work, answer questions, and approve or reject decisions in Slack. Every one of those passes the same `authorize()` row as the CLI.
