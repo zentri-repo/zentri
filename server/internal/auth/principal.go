@@ -93,11 +93,12 @@ func (v Via) String() string {
 }
 
 // Delegate returns the principal of the user linked to a Slack user, acting
-// through the bot's integration principal. It carries the user's role now
-// and the bot's token, for logs and the rate limiter.
+// through the bot's integration principal. It carries the user's role now,
+// with the scope a user token of that role would carry, and the bot's
+// token, for logs and the rate limiter.
 func Delegate(bot Principal, userID uuid.UUID, handle string, role domain.Role) Principal {
 	return Principal{TokenID: bot.TokenID, Kind: domain.TokenUser, OrgID: bot.OrgID, UserID: userID, Handle: handle,
-		Role: role, TokenHash: bot.TokenHash, Via: ViaSlack}
+		Role: role, Scopes: []string{userScope(role)}, TokenHash: bot.TokenHash, Via: ViaSlack}
 }
 
 // HasScope reports whether the principal's token carries scope.

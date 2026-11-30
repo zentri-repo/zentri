@@ -44,7 +44,7 @@ func (s *Server) metrics() http.Handler {
 		return h
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p, err := s.authenticate(r)
+		p, err := s.authenticate(r, auth.MetricsRead)
 		if err != nil {
 			s.writeError(w, requestInfo(r), err)
 			return
@@ -94,6 +94,8 @@ type me struct {
 	SessionID *uuid.UUID       `json:"session_id,omitempty"`
 	ProjectID *uuid.UUID       `json:"project_id,omitempty"`
 	Scopes    []string         `json:"scopes"`
+	// Via is "slack" for a linked Slack user acting through the bot.
+	Via string `json:"via,omitempty"`
 }
 
 func optID(id uuid.UUID) *uuid.UUID {
@@ -109,7 +111,8 @@ func getMe(c *call) (int, any, error) {
 	}
 	p := c.p
 	return http.StatusOK, me{TokenID: p.TokenID, Kind: p.Kind, OrgID: p.OrgID, UserID: optID(p.UserID),
-		Handle: p.Handle, Role: p.Role, SessionID: optID(p.SessionID), ProjectID: optID(p.ProjectID), Scopes: p.Scopes}, nil
+		Handle: p.Handle, Role: p.Role, SessionID: optID(p.SessionID), ProjectID: optID(p.ProjectID), Scopes: p.Scopes,
+		Via: p.Via.String()}, nil
 }
 
 // serverInfo is what the coordinator says about itself, for zt doctor.

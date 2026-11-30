@@ -490,10 +490,11 @@ func resolve(check CheckResult, in RegisterInput) (domain.Resolution, string) {
 }
 
 // statusFor maps a resolution to the new intent's state. Only an active
-// intent runs an agent, and a requester never gets one (ADR-0006).
+// intent runs an agent. A requester never gets one (ADR-0006), and neither
+// does a linked Slack user, whatever their role (ADR-0010 section 3.5).
 func statusFor(r domain.Resolution, caller auth.Principal) domain.IntentStatus {
 	run := domain.IntentActive
-	if !caller.Role.AtLeast(domain.RoleEngineer) {
+	if !caller.Role.AtLeast(domain.RoleEngineer) || caller.Via != auth.ViaDirect {
 		run = domain.IntentQueued
 	}
 	switch r {

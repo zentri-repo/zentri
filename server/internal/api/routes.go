@@ -91,6 +91,16 @@ var routes = []Route{
 	{Method: "GET", Pattern: "/v1/intents/{intent_id}/prd", OperationID: "getPRD", Action: auth.PRDRead, h: getPRD},
 	{Method: "GET", Pattern: "/v1/projects/{project_id}/stats", OperationID: "getProjectStats", Action: auth.StatsRead, h: getProjectStats},
 
+	// Slack links and the bot's delivery outbox (ADR-0010).
+	{Method: "POST", Pattern: "/v1/me/slack-link-code", OperationID: "createMySlackLinkCode", Action: auth.SlackLinkCodeCreate, h: createMySlackLinkCode},
+	{Method: "POST", Pattern: "/v1/users/{user_id}/slack-link-code", OperationID: "createSlackLinkCode", Action: auth.SlackLinkCodeCreateFor, h: createSlackLinkCode},
+	{Method: "GET", Pattern: "/v1/me/slack-link", OperationID: "getMySlackLink", Action: auth.SlackLinkRead, h: getMySlackLink},
+	{Method: "DELETE", Pattern: "/v1/me/slack-link", OperationID: "deleteMySlackLink", Action: auth.SlackUnlink, h: deleteMySlackLink},
+	{Method: "DELETE", Pattern: "/v1/users/{user_id}/slack-link", OperationID: "deleteSlackLink", Action: auth.SlackUnlinkFor, h: deleteSlackLink},
+	{Method: "POST", Pattern: "/v1/integrations/slack/links", OperationID: "createSlackLink", Action: auth.SlackLinkCreate, h: createSlackLink},
+	{Method: "POST", Pattern: "/v1/integrations/slack/deliveries/lease", OperationID: "leaseSlackDeliveries", Action: auth.SlackDeliveriesLease, h: leaseSlackDeliveries},
+	{Method: "POST", Pattern: "/v1/integrations/slack/deliveries/{delivery_id}/ack", OperationID: "ackSlackDelivery", Action: auth.SlackDeliveriesAck, h: ackSlackDelivery},
+
 	// The MCP SDK reads the body and writes the answer, so the route is raw
 	// and serveMCP runs the token checks itself.
 	{Method: "POST", Pattern: "/mcp", OperationID: "mcpConnect", Action: auth.MCPConnect, raw: (*Server).serveMCP},

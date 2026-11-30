@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/trace"
 
 	"zentri.dev/zentri/server/internal/apperr"
@@ -38,6 +39,7 @@ import (
 	"zentri.dev/zentri/server/internal/ratelimit"
 	"zentri.dev/zentri/server/internal/router"
 	"zentri.dev/zentri/server/internal/sessions"
+	"zentri.dev/zentri/server/internal/slack"
 	"zentri.dev/zentri/server/internal/stats"
 	"zentri.dev/zentri/server/internal/telemetry"
 )
@@ -85,6 +87,8 @@ type Deps struct {
 	Tracing       *telemetry.Tracing
 	Log           *slog.Logger
 	Clock         clock.Clock
+	// Slack holds identity links and the delivery outbox (ADR-0010).
+	Slack *slack.Service
 }
 
 // Server is the HTTP handler.
@@ -135,6 +139,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.S
 type reqInfo struct {
 	route string
 	err   error
+	// via and tokenID name a delegated caller: the channel and the
+	// integration token it came through.
+	via     string
+	tokenID uuid.UUID
 }
 
 type infoKey struct{}
@@ -182,6 +190,9 @@ func (s *Server) observe(next http.Handler) http.Handler {
 		d := time.Since(start)
 		s.d.Metrics.ObserveHTTP(info.route, r.Method, sw.status, d)
 		attrs := []any{"method", r.Method, "route", info.route, "status", sw.status, "duration_ms", d.Milliseconds()}
+		if info.via != "" {
+			attrs = append(attrs, "via", info.via, "token_id", info.tokenID)
+		}
 		switch {
 		case info.err != nil:
 			s.d.Log.Error("request failed", append(attrs, "error", info.err)...)
@@ -237,7 +248,7 @@ func (s *Server) route(rt Route) http.Handler {
 
 		c := &call{s: s, w: w, r: r, route: rt}
 		if rt.Action != "" {
-			p, err := s.authenticate(r)
+			p, err := s.authenticate(r, rt.Action)
 			if err != nil {
 				s.writeError(w, info, err)
 				return
@@ -272,9 +283,9 @@ func (s *Server) safeHandle(c *call) (status int, body any, err error) {
 }
 
 // authenticate reads the bearer token, rate limits by token, and returns
-// the principal. Failed attempts count against the client IP's anonymous
-// bucket, so guessing tokens is throttled.
-func (s *Server) authenticate(r *http.Request) (auth.Principal, error) {
+// the principal for action a. Failed attempts count against the client IP's
+// anonymous bucket, so guessing tokens is throttled.
+func (s *Server) authenticate(r *http.Request, a auth.Action) (auth.Principal, error) {
 	bearer, ok := bearerToken(r)
 	if !ok {
 		if err := s.limitIP(r); err != nil {
@@ -300,7 +311,63 @@ func (s *Server) authenticate(r *http.Request) (auth.Principal, error) {
 		s.d.Metrics.RateLimited(name)
 		return auth.Principal{}, retryAfter(wait)
 	}
-	return p, nil
+	return s.delegate(r, p, a)
+}
+
+var (
+	errSlackUserNotLinked = &apperr.Error{Status: http.StatusForbidden, Code: "slack_user_not_linked",
+		Message: "this Slack user is not linked to a Zentri user; run /zentri link"}
+	errSlackUserHeader = apperr.Invalid(slack.HeaderUser + " must be one <team_id>:<user_id>")
+)
+
+// delegate applies the Zentri-Slack-User header (ADR-0010 section 3). Only
+// the Slack bot's integration token may send it, and any other token that
+// does is refused with 401. The header turns the bot into the linked user,
+// marked as delegated, so authorize() holds it to the allowlist. An unlinked
+// Slack user is refused with 403. The one exception is slack.link.create,
+// where the bot redeems a link code for the named Slack user and stays
+// itself.
+func (s *Server) delegate(r *http.Request, p auth.Principal, a auth.Action) (auth.Principal, error) {
+	if len(r.Header.Values(slack.HeaderUser)) == 0 {
+		return p, nil
+	}
+	if p.Kind != domain.TokenIntegration || !p.HasScope(auth.ScopeSlackActAsVerifiedUser) {
+		return auth.Principal{}, apperr.Unauthenticated()
+	}
+	who, err := slackUser(r)
+	if err != nil {
+		return auth.Principal{}, err
+	}
+	if a == auth.SlackLinkCreate {
+		return p, nil
+	}
+	if s.d.Slack == nil {
+		return auth.Principal{}, errors.New("api: a delegated call with no Slack service")
+	}
+	u, linked, err := s.d.Slack.Resolve(r.Context(), p.OrgID, who)
+	if err != nil {
+		return auth.Principal{}, err
+	}
+	if !linked {
+		return auth.Principal{}, errSlackUserNotLinked
+	}
+	d := auth.Delegate(p, u.ID, u.Handle, u.Role)
+	info := requestInfo(r)
+	info.via, info.tokenID = d.Via.String(), p.TokenID
+	return d, nil
+}
+
+// slackUser reads the one Zentri-Slack-User header.
+func slackUser(r *http.Request) (slack.Identity, error) {
+	vals := r.Header.Values(slack.HeaderUser)
+	if len(vals) != 1 {
+		return slack.Identity{}, errSlackUserHeader
+	}
+	who, ok := slack.ParseIdentity(vals[0])
+	if !ok {
+		return slack.Identity{}, errSlackUserHeader
+	}
+	return who, nil
 }
 
 func (s *Server) limitAnonymous(_ http.ResponseWriter, r *http.Request) error {

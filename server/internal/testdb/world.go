@@ -36,6 +36,7 @@ import (
 	"zentri.dev/zentri/server/internal/questions"
 	"zentri.dev/zentri/server/internal/router"
 	"zentri.dev/zentri/server/internal/sessions"
+	"zentri.dev/zentri/server/internal/slack"
 	"zentri.dev/zentri/server/internal/stats"
 	"zentri.dev/zentri/server/internal/store"
 	"zentri.dev/zentri/server/internal/telemetry"
@@ -74,6 +75,8 @@ type World struct {
 	// Notifier hands committed notices to Channel, which records them.
 	Notifier *notify.Notifier
 	Channel  *Recorder
+	// Slack holds Slack links and the outbox, with the default retry base.
+	Slack *slack.Service
 
 	// Admin is the bootstrap admin of the default org.
 	Admin Caller
@@ -120,6 +123,7 @@ func (w *World) UseModels(t testing.TB, cfg intents.Config) {
 		Notices: w.Notices, Intents: w.Intents, Plans: w.Plans, MergeCheck: w.MergeCheck,
 		Questions: w.Questions, Decisions: w.Decisions, PRD: w.PRD, Stats: w.Stats,
 		Router: w.Router, Metrics: w.Metrics, Log: w.log, Clock: w.Clock,
+		Slack: w.Slack,
 	})
 }
 
@@ -178,6 +182,7 @@ func NewWorld(t testing.TB) *World {
 	w.PRD = prd.NewService(db.App, w.Clock)
 	w.Stats = stats.NewService(db.App, w.Clock)
 	w.Router = router.NewService(db.App, w.Clock, nil)
+	w.Slack = slack.NewService(db.App, w.Clock, w.Metrics, slack.DefaultRetryBase)
 	w.Channel = &Recorder{}
 	w.Notifier = notify.New(log, w.Channel)
 	w.log = log
@@ -319,6 +324,12 @@ func (w *World) Server(t testing.TB) *httptest.Server {
 // nil or a string.
 func (w *World) Do(t testing.TB, method, path, token string, body any) Response {
 	t.Helper()
+	return w.DoHeader(t, method, path, token, nil, body)
+}
+
+// DoHeader is Do with more request headers.
+func (w *World) DoHeader(t testing.TB, method, path, token string, header http.Header, body any) Response {
+	t.Helper()
 	var rd io.Reader
 	switch b := body.(type) {
 	case nil:
@@ -337,6 +348,11 @@ func (w *World) Do(t testing.TB, method, path, token string, body any) Response 
 	}
 	if rd != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	for k, vs := range header {
+		for _, v := range vs {
+			req.Header.Add(k, v)
+		}
 	}
 	rec := httptest.NewRecorder()
 	w.api.ServeHTTP(rec, req)

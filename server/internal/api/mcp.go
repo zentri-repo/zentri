@@ -25,9 +25,14 @@ func (s *Server) serveMCP() http.Handler {
 			s.writeError(w, info, apperr.TooLarge())
 			return
 		}
-		p, err := s.authenticate(r)
+		p, err := s.authenticate(r, auth.MCPConnect)
 		if err != nil {
 			s.writeError(w, info, err)
+			return
+		}
+		if p.Via != auth.ViaDirect {
+			// MCP is for agent sessions. The Slack bot never reaches it.
+			s.writeError(w, info, apperr.Forbidden())
 			return
 		}
 		own := auth.Resource{OrgID: p.OrgID, ProjectID: p.ProjectID, SessionID: p.SessionID}

@@ -39,6 +39,9 @@ type cast struct {
 	// technical, so its floor is engineer. The decision is high risk and
 	// waits for a review.
 	question, decision uuid.UUID
+	// delivery is the Slack delivery of the question's notice. The owner
+	// links a Slack user before the question is asked.
+	delivery uuid.UUID
 }
 
 func newCast(t *testing.T) *cast {
@@ -85,6 +88,7 @@ func newCast(t *testing.T) *cast {
 		t.Fatalf("register: %+v %v", reg, err)
 	}
 	c.intent = reg.Intent.ID
+	linkSlack(t, w, slackBot(t, w), c.owner, "T0WALK:U0OWNER")
 	if _, err := w.PRD.Update(testdb.Ctx(t), w.Caller(t, reg.Token).P, reg.Session.ID,
 		prd.Input{Title: "Walk", Body: "# Goal\nWalk the table."}); err != nil {
 		t.Fatalf("prd: %v", err)
@@ -95,6 +99,9 @@ func newCast(t *testing.T) *cast {
 		t.Fatalf("ask: %v", err)
 	}
 	c.question = q.Question.ID
+	if err := w.Owner.QueryRow(testdb.Ctx(t), `SELECT id FROM slack_deliveries`).Scan(&c.delivery); err != nil {
+		t.Fatalf("the question's Slack delivery: %v", err)
+	}
 	d, err := w.Decisions.Propose(testdb.Ctx(t), own.P, s.ID, decisions.Input{
 		Title: "Walk the table", Context: "Routes grow.", Decision: "Walk every route.",
 		Consequences: "Slower tests.", Risk: domain.RiskHigh})
@@ -114,6 +121,7 @@ func (c *cast) path(rt api.Route) string {
 		"{intent_id}", c.intent.String(),
 		"{question_id}", c.question.String(),
 		"{decision_id}", c.decision.String(),
+		"{delivery_id}", c.delivery.String(),
 	).Replace(rt.Pattern)
 }
 
@@ -192,6 +200,16 @@ func TestAuthorizationEveryRoute(t *testing.T) {
 		"getProjectStats":        "1 1 1 1 1 1 0 0 0 0 0",
 		"mcpConnect":             "0 0 0 0 0 0 1 1 1 0 0",
 		"getMetrics":             "1 0 0 0 0 0 0 0 0 0 1",
+		// The Slack bot's own routes need its scope, so no caller here
+		// reaches them.
+		"createMySlackLinkCode": "1 1 1 1 1 1 0 0 0 0 1",
+		"createSlackLinkCode":   "1 0 0 0 0 0 0 0 0 0 0",
+		"getMySlackLink":        "1 1 1 1 1 1 0 0 0 0 1",
+		"deleteMySlackLink":     "1 1 1 1 1 1 0 0 0 0 1",
+		"deleteSlackLink":       "1 0 0 0 0 0 0 0 0 0 0",
+		"createSlackLink":       "0 0 0 0 0 0 0 0 0 0 0",
+		"leaseSlackDeliveries":  "0 0 0 0 0 0 0 0 0 0 0",
+		"ackSlackDelivery":      "0 0 0 0 0 0 0 0 0 0 0",
 	}
 
 	seen := map[string]bool{}

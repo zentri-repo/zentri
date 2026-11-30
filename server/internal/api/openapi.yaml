@@ -42,6 +42,18 @@ tags:
     description: Value metrics computed from the coordinator's rows (ADR-0009).
   - name: router
     description: The optional model router that picks a cheap or frontier model per session (ADR-0011).
+  - name: slack
+    description: |
+      Slack identity links and the bot's delivery outbox (ADR-0010). The bot
+      calls other routes as a linked user with its integration token and the
+      `Zentri-Slack-User` header. Only an integration token with scope
+      `slack:act-as-verified-user` may send the header, and any other token
+      that does gets 401. A linked user acts with their current role and only
+      through `me.read`, `projects.list`, `projects.read`, `intents.check`,
+      `intents.create`, `intents.read`, `questions.read`, `questions.answer`,
+      `decisions.read`, `decisions.review`, and `slack.unlink`. A Slack user
+      with no link gets 403 `slack_user_not_linked` on every route except
+      `createSlackLink`.
 paths:
   /healthz:
     get:
@@ -1641,6 +1653,172 @@ paths:
         "415":
           description: The body is not application/json.
         "429": { $ref: "#/components/responses/TooMany" }
+  /v1/me/slack-link-code:
+    post:
+      operationId: createMySlackLinkCode
+      tags: [slack]
+      summary: Mint a link code for the caller's own Slack link (a user or admin token)
+      description: |
+        The code is single use and expires after 10 minutes. It is shown only
+        in this response. Type `/zentri link <code>` in Slack to use it.
+      responses:
+        "201":
+          description: The code.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SlackLinkCode" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/users/{user_id}/slack-link-code:
+    post:
+      operationId: createSlackLinkCode
+      tags: [slack]
+      summary: Mint a link code for another user (admin), to hand over privately
+      parameters:
+        - $ref: "#/components/parameters/UserID"
+      responses:
+        "201":
+          description: The code. It is shown only in this response.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SlackLinkCode" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/me/slack-link:
+    get:
+      operationId: getMySlackLink
+      tags: [slack]
+      summary: Show the caller's Slack link (a user or admin token)
+      responses:
+        "200":
+          description: The link, or `linked` false.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SlackLink" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
+    delete:
+      operationId: deleteMySlackLink
+      tags: [slack]
+      summary: Remove the caller's Slack link (a user or admin token, or a linked Slack user)
+      description: Removing a link is audited. A caller with no link gets `unlinked` false.
+      responses:
+        "200":
+          description: Whether a link was removed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SlackUnlinked" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/users/{user_id}/slack-link:
+    delete:
+      operationId: deleteSlackLink
+      tags: [slack]
+      summary: Remove a user's Slack link (admin)
+      parameters:
+        - $ref: "#/components/parameters/UserID"
+      responses:
+        "200":
+          description: Whether a link was removed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SlackUnlinked" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/integrations/slack/links:
+    post:
+      operationId: createSlackLink
+      tags: [slack]
+      summary: Redeem a link code for the Slack user in the header (the Slack bot)
+      description: |
+        Needs an integration token with scope `slack:act-as-verified-user`.
+        A bad, expired, or used code gets 401 `invalid_link_code`, the same
+        for each. Linking a user again replaces their old link, and both are
+        audited. A Slack user linked to another Zentri user gets 409
+        `slack_user_linked`.
+      parameters:
+        - $ref: "#/components/parameters/SlackUser"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SlackLinkInput" }
+      responses:
+        "201":
+          description: The linked user.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SlackLinked" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/integrations/slack/deliveries/lease:
+    post:
+      operationId: leaseSlackDeliveries
+      tags: [slack]
+      summary: Lease due Slack deliveries (the Slack bot)
+      description: |
+        Each leased row gets a fresh `lease_id`, `leased_until`, and one more
+        attempt. A row whose lease runs out is due again, so delivery is at
+        least once. A row that used its 8th attempt without an ack becomes
+        `dead`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SlackLeaseInput" }
+      responses:
+        "200":
+          description: The leased rows, soonest due first. The list may be empty.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SlackLeased" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/integrations/slack/deliveries/{delivery_id}/ack:
+    post:
+      operationId: ackSlackDelivery
+      tags: [slack]
+      summary: Report how one leased delivery went (the Slack bot)
+      description: |
+        `delivered` closes the row. `retry` sets the next attempt at the
+        larger of `retry_after_seconds` and the base doubled per earlier
+        attempt, at most 15 minutes. `failed`, or a retry of the 8th attempt,
+        makes it `dead`. A lease ID that is no longer current gets 409
+        `lease_lost`. An ack of a closed row, or a repeated ack, changes
+        nothing and returns the row's state.
+      parameters:
+        - $ref: "#/components/parameters/DeliveryID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SlackAckInput" }
+      responses:
+        "200":
+          description: The row's state after the ack.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SlackAckResult" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooMany" }
 components:
   securitySchemes:
     bearerAuth:
@@ -1683,6 +1861,17 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    DeliveryID:
+      name: delivery_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    SlackUser:
+      name: Zentri-Slack-User
+      in: header
+      required: true
+      description: The Slack user, `<team_id>:<user_id>`, from a request Slack signed.
+      schema: { type: string, pattern: "^T[A-Z0-9]{2,20}:[UW][A-Z0-9]{2,20}$" }
   responses:
     Invalid:
       description: The request is malformed.
@@ -1834,6 +2023,10 @@ components:
         scopes:
           type: array
           items: { type: string }
+        via:
+          type: string
+          enum: [slack]
+          description: Set when a linked Slack user acts through the bot (ADR-0010).
     Project:
       type: object
       required: [id, org_id, name, case_insensitive_paths, edits_fail_open, created_at]
@@ -2661,3 +2854,88 @@ components:
             cheap: { type: integer, minimum: 0 }
             frontier: { type: integer, minimum: 0 }
             skipped: { type: integer, minimum: 0, description: "Routes that applied no model: subscription, no model for the agent, or no prompt." }
+    SlackLinkCode:
+      type: object
+      required: [code, expires_at]
+      properties:
+        code: { type: string, pattern: "^ZL-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$" }
+        expires_at: { type: string, format: date-time }
+    SlackLink:
+      type: object
+      required: [linked]
+      properties:
+        linked: { type: boolean }
+        slack_team_id: { type: string }
+        slack_user_id: { type: string }
+        linked_at: { type: string, format: date-time }
+    SlackUnlinked:
+      type: object
+      required: [unlinked]
+      properties:
+        unlinked: { type: boolean }
+    SlackLinkInput:
+      type: object
+      required: [code]
+      additionalProperties: false
+      properties:
+        code: { type: string, description: "Case and the letters I, L, and O are forgiven." }
+    SlackLinked:
+      type: object
+      required: [user, replaced]
+      properties:
+        user:
+          type: object
+          required: [id, handle, role]
+          properties:
+            id: { type: string, format: uuid }
+            handle: { type: string }
+            role: { $ref: "#/components/schemas/Role" }
+        replaced: { type: boolean, description: "The user had another Slack link, which this one replaced." }
+    SlackLeaseInput:
+      type: object
+      required: [max, lease_seconds]
+      additionalProperties: false
+      properties:
+        max: { type: integer, minimum: 1, maximum: 50 }
+        lease_seconds: { type: integer, minimum: 10, maximum: 300 }
+    SlackDelivery:
+      type: object
+      required: [id, lease_id, attempt, team_id, slack_user_id, kind, text, payload, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        lease_id: { type: string, format: uuid }
+        attempt: { type: integer, minimum: 1, maximum: 8, description: "Leases so far, this one included." }
+        team_id: { type: string }
+        slack_user_id: { type: string }
+        kind: { type: string, description: "The user notice kind, such as question_asked or decision_pending. New kinds may appear." }
+        text: { type: string }
+        payload: { type: object, description: "The notice payload (ADR-0009 section 7.3). It holds raw agent text." }
+        created_at: { type: string, format: date-time }
+    SlackLeased:
+      type: object
+      required: [deliveries]
+      properties:
+        deliveries:
+          type: array
+          items: { $ref: "#/components/schemas/SlackDelivery" }
+    DeliveryErrorType:
+      type: string
+      enum: [slack_rate_limited, slack_unavailable, slack_rejected, timeout]
+    DeliveryStatus:
+      type: string
+      enum: [pending, delivered, dead]
+    SlackAckInput:
+      type: object
+      required: [lease_id, outcome]
+      additionalProperties: false
+      properties:
+        lease_id: { type: string, format: uuid }
+        outcome: { type: string, enum: [delivered, retry, failed] }
+        error_type: { $ref: "#/components/schemas/DeliveryErrorType" }
+        retry_after_seconds: { type: integer, minimum: 0, maximum: 86400 }
+    SlackAckResult:
+      type: object
+      required: [status]
+      properties:
+        status: { $ref: "#/components/schemas/DeliveryStatus" }
+        next_attempt_at: { type: string, format: date-time, description: "When a pending row is due again." }
