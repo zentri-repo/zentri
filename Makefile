@@ -28,7 +28,7 @@ SLACK_BOT := cd integrations/slack-bot && pnpm
 AGENT ?= stub
 
 .DEFAULT_GOAL := help
-.PHONY: help build build-go build-slack-bot test test-go test-slack-bot test-integration lint lint-go lint-slack-bot slack-bot-install dev e2e e2e-openshell sandbox-image release-dry-run demo clean
+.PHONY: help build build-go build-slack-bot test test-go test-slack-bot test-install test-integration lint lint-go lint-slack-bot slack-bot-install dev e2e e2e-openshell sandbox-image release-dry-run demo clean
 
 help: ## List targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -44,11 +44,14 @@ build-go: ## Build bin/zentri, bin/zentri-server and the bin/zt symlink, and che
 build-slack-bot: slack-bot-install ## Build the Slack bot into integrations/slack-bot/dist
 	$(SLACK_BOT) build
 
-test: test-go test-slack-bot ## Run the Go and Slack bot unit tests
+test: test-go test-slack-bot test-install ## Run the Go and Slack bot unit tests, and the installer tests
 
 test-go: ## Run the Go unit tests with the race detector, and the terminal kit's smoke test
 	go test -race ./...
 	sh integrations/terminal/test.sh
+
+test-install: ## Run install.sh, and install.ps1 when pwsh is on PATH, against signed fake releases on 127.0.0.1
+	sh deploy/install/test.sh
 
 test-slack-bot: slack-bot-install ## Run the Slack bot's Vitest suite
 	$(SLACK_BOT) test
