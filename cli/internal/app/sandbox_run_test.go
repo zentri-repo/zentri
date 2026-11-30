@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -92,6 +93,7 @@ func newSandboxRunEnv(t *testing.T) sandboxRunEnv {
 		Prompt:     filepath.Join(up, "prompt"),
 		Ready:      filepath.Join(up, "ready"),
 		HomeBundle: filepath.Join(dir, "sandbox", ".zentri-home.bundle"),
+		HomeStatus: filepath.Join(dir, "sandbox", ".zentri-home.status"),
 		Zentri:     filepath.Join(e.tools, "zentri"),
 		Git:        gitBin,
 		Tmux:       filepath.Join(e.tools, "tmux"),
@@ -242,6 +244,12 @@ func TestSandboxRunClonesRunsTheAgentAndBundlesTheBranch(t *testing.T) {
 	if got := runGitT(t, "-C", e.wt, "status", "--porcelain"); got != "" {
 		t.Fatalf("status = %q, want .zentri ignored and the work committed", got)
 	}
+	if got := readT(t, e.layout.HomeStatus); got != "" {
+		t.Fatalf("home status = %q, want none", got)
+	}
+	if strings.Contains(stderr, "uncommitted") {
+		t.Fatalf("stderr = %q", stderr)
+	}
 
 	// The home bundle is what Stop fetches into the host branch.
 	runGitT(t, "-C", e.src, "fetch", "--quiet", e.layout.HomeBundle, "refs/heads/"+sandboxBranch)
@@ -263,6 +271,46 @@ func TestSandboxRunWithoutPrompt(t *testing.T) {
 	}
 	if got := readT(t, filepath.Join(e.wt, ".zentri", "agent.args")); got != "\n" {
 		t.Fatalf("agent args = %q, want none", got)
+	}
+}
+
+// messyAgent commits like fakeAgent and then leaves work uncommitted. It
+// plants a symlink where `zentri sandbox run` writes the status.
+const messyAgent = fakeAgent + `echo more >>work.txt
+echo notes >"left over.txt"
+ln -s "$PLANT" ../.zentri-home.status
+`
+
+func TestSandboxRunListsUncommittedWorkForZtDone(t *testing.T) {
+	e := newSandboxRunEnv(t)
+	t.Setenv("BEAT_FILE", e.layout.Ready) // the agent need not wait
+	plant := filepath.Join(e.tools, "planted")
+	if err := os.WriteFile(plant, []byte("keep\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PLANT", plant)
+	agent := filepath.Join(e.tools, "messy")
+	if err := os.WriteFile(agent, []byte(messyAgent), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	e.ready(t, "")
+	stderr, err := e.run(t, agent)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, stderr)
+	}
+	if !strings.Contains(stderr, "bundled for zt done") || !strings.Contains(stderr, "the agent left uncommitted work") {
+		t.Fatalf("stderr = %q", stderr)
+	}
+	if fi, err := os.Lstat(e.layout.HomeStatus); err != nil || !fi.Mode().IsRegular() {
+		t.Fatalf("home status: %v, %v; want a regular file in place of the symlink", fi, err)
+	}
+	entries := strings.Split(strings.TrimSuffix(readT(t, e.layout.HomeStatus), "\x00"), "\x00")
+	slices.Sort(entries)
+	if want := []string{" M work.txt", "?? left over.txt"}; !slices.Equal(entries, want) {
+		t.Fatalf("home status = %q, want %q", entries, want)
+	}
+	if got := readT(t, plant); got != "keep\n" {
+		t.Fatalf("sandbox run wrote through the symlink: %q", got)
 	}
 }
 

@@ -35,6 +35,7 @@ type sandboxLayout struct {
 	Bundle, Prompt    string // uploaded before Ready
 	Ready             string // uploaded last
 	HomeBundle        string // what Stop downloads
+	HomeStatus        string // what Uncommitted downloads once the agent has exited
 	Zentri, Git, Tmux string
 	ReadyWait, Poll   time.Duration
 }
@@ -47,6 +48,7 @@ func systemSandboxLayout() sandboxLayout {
 		Prompt:     launcher.SandboxPrompt,
 		Ready:      launcher.SandboxReady,
 		HomeBundle: launcher.SandboxHomeBundle,
+		HomeStatus: launcher.SandboxHomeStatus,
 		Zentri:     launcher.SandboxZentri,
 		Git:        launcher.SandboxGit,
 		Tmux:       launcher.SandboxTmux,
@@ -194,8 +196,40 @@ func (d Deps) sandboxRun(ctx context.Context, l sandboxLayout, sid string, argv 
 	if _, err := gitAt(home, l.Git, wt, "bundle", "create", "--quiet", l.HomeBundle, "refs/heads/"+branch); err != nil {
 		return fmt.Errorf("sandbox run: bundle branch %s for zt done: %w", branch, err)
 	}
+	// zt done cannot run git status here once this command has exited and
+	// taken the sandbox with it, so it reads what git status said now.
+	status, err := gitAt(home, l.Git, wt, launcher.StatusArgs...)
+	if err != nil {
+		return fmt.Errorf("sandbox run: list uncommitted work for zt done: %w", err)
+	}
+	if err := writeReplacing(l.HomeStatus, []byte(status)); err != nil {
+		return fmt.Errorf("sandbox run: list uncommitted work for zt done: %w", err)
+	}
 	fmt.Fprintf(d.Stderr, "zentri: the agent exited, and branch %s is bundled for zt done.\n", branch)
+	if status != "" {
+		fmt.Fprintln(d.Stderr, "zentri: the agent left uncommitted work, and zt done refuses until it is committed or removed.")
+	}
 	return nil
+}
+
+// writeReplacing writes b to a new file and renames it to path, so it
+// replaces whatever the agent left at path, a symlink included, rather
+// than writing through it.
+func writeReplacing(path string, b []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+"-")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	defer func() { _ = os.Remove(tmp) }()
+	if _, err := f.Write(b); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 // waitFile waits until path exists, polling every poll for up to wait.
