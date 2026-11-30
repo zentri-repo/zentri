@@ -131,7 +131,7 @@ Environment:
 	}
 	cmd.Flags().StringVar(&addr, "addr", envOr(envAddr, ":8080"), "listen address (env "+envAddr+")")
 	cmd.Flags().BoolVar(&noMigrate, "no-migrate", false, "skip applying migrations at start")
-	cmd.Flags().DurationVar(&sweepInterval, "sweep-interval", time.Minute, "how often to abandon stale sessions and expire claims")
+	cmd.Flags().DurationVar(&sweepInterval, "sweep-interval", time.Minute, "how often to abandon stale sessions, expire claims, and run the question and decision sweeps")
 	cmd.Flags().DurationVar(&reembedInterval, "reembed-interval", time.Minute, "how often to embed intents stored while the embedder was down")
 	return cmd
 }
