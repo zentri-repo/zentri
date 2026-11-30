@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-
 // Values the owner has not supplied stay as placeholders (docs/plan/NEEDS.md).
 // The site never invents them.
 export const placeholders = {
@@ -12,11 +11,38 @@ export const placeholders = {
 
 // The owner chose the GitHub organization zentri-repo (docs/plan/NEEDS.md).
 const githubOrg = 'zentri-repo';
+const repoUrl = `https://github.com/${githubOrg}/zentri`;
+const docsUrl = 'https://docs.zentri.dev';
 
 export const site = {
   name: 'Zentri',
   url: 'https://zentri.dev',
-  docsUrl: 'https://docs.zentri.dev',
+  docsUrl,
+  getStartedUrl: `${docsUrl}/getting-started/quickstart/`,
   githubOrg,
-  repoUrl: `https://github.com/${githubOrg}/zentri`,
+  repoUrl,
+  repoLabel: `${githubOrg}/zentri`,
+  // ADR-0012 picked option B. Options A, C, and D are in the ADR.
+  headline: 'Run AI coding agents in parallel without doing the same work twice',
+  subheading:
+    'Zentri is a self-hosted coordinator for teams that run many coding agents at once. It checks each task against existing work before an agent starts, refuses an edit to a file another session holds, and fails a pull request whose edits were never claimed.',
+  // Plain text names only, never logos (ADR-0012).
+  trademarks: [
+    'Claude Code',
+    'Codex',
+    'OpenCode',
+    'Grok Build',
+    'OpenShell',
+    'Tailscale',
+    'Slack',
+    'GitHub',
+  ],
 } as const;
+
+export const nav = [
+  { href: '/pricing/', label: 'Pricing' },
+  { href: '/open-source/', label: 'Open source' },
+  { href: '/security/', label: 'Security' },
+  { href: '/blog/', label: 'Blog' },
+  { href: '/changelog/', label: 'Changelog' },
+] as const;
