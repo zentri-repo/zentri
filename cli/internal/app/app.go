@@ -152,6 +152,7 @@ func NewRoot(name string, d Deps) *cobra.Command {
 		newDoneCmd(d),
 		newQuestionsCmd(d),
 		newDecisionsCmd(d),
+		newSlackCmd(d),
 		newStatsCmd(d),
 		newUsersCmd(d),
 		newRouterCmd(d),
