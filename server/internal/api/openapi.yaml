@@ -54,6 +54,10 @@ tags:
       `decisions.read`, `decisions.review`, and `slack.unlink`. A Slack user
       with no link gets 403 `slack_user_not_linked` on every route except
       `createSlackLink`.
+  - name: license
+    description: |
+      The installed license, which turns on `ee/` features (ADR-0013). The
+      coordinator verifies it offline. Core features never need one.
 paths:
   /healthz:
     get:
@@ -1819,6 +1823,51 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         "429": { $ref: "#/components/responses/TooMany" }
+  /v1/admin/license:
+    get:
+      operationId: getLicense
+      tags: [license]
+      summary: Show the license status (admin)
+      responses:
+        "200":
+          description: The status. `license` is null when none is installed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LicenseStatus" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
+    put:
+      operationId: installLicense
+      tags: [license]
+      summary: Install a license file (admin)
+      description: |
+        The body is the license file as downloaded, at most 16 KiB. A file
+        that does not verify against the keys this build trusts gets 422
+        `license_invalid`. A file whose 30-day grace after expiry has ended
+        gets 422 `license_expired`. Either way the installed license stays. An install
+        replaces the license for the whole coordinator and is audited as
+        `license.installed` with the license ID, org, tier, and expiry.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LicenseFile" }
+      responses:
+        "200":
+          description: The status with the new license.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LicenseStatus" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413":
+          description: The body is over 16 KiB.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooMany" }
 components:
   securitySchemes:
     bearerAuth:
@@ -2939,3 +2988,51 @@ components:
       properties:
         status: { $ref: "#/components/schemas/DeliveryStatus" }
         next_attempt_at: { type: string, format: date-time, description: "When a pending row is due again." }
+    LicenseFile:
+      type: object
+      required: [v, kid, claims, sig]
+      description: A signed license file (ADR-0013 section 9). Other fields are ignored.
+      properties:
+        v: { type: integer, enum: [1] }
+        kid: { type: string, pattern: "^[0-9a-f]{16}$", description: "The signing key's ID." }
+        claims: { type: string, description: "The claims JSON, base64url without padding." }
+        sig: { type: string, description: "The Ed25519 signature, base64url without padding." }
+    LicensePhase:
+      type: string
+      enum: [none, active, expiring, grace, lapsed]
+    LicenseStatus:
+      type: object
+      required: [phase, ee_enabled, license, warnings]
+      properties:
+        phase: { $ref: "#/components/schemas/LicensePhase" }
+        ee_enabled: { type: boolean, description: "True in phases active, expiring, and grace." }
+        license:
+          anyOf:
+            - $ref: "#/components/schemas/LicenseInfo"
+            - { type: "null" }
+        grace_ends_at: { type: string, format: date-time, description: "When ee/ features turn off. Present when a license is installed." }
+        warnings:
+          type: array
+          items: { $ref: "#/components/schemas/LicenseWarning" }
+    LicenseInfo:
+      type: object
+      required: [lid, org, org_name, tier, seats, issued_at, expires_at, features]
+      properties:
+        lid: { type: string, description: "The license ID." }
+        org: { type: string, description: "The buyer's org ID in Zentri accounts." }
+        org_name: { type: string }
+        tier: { type: string, enum: [team, business] }
+        seats: { type: integer, minimum: 1, description: "Shown, not enforced." }
+        issued_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        features:
+          type: array
+          description: The ADR-0002 features the license names. Names this build does not know are left out.
+          items: { type: string, enum: [sso, scim, audit_export, multi_org, approval_policies, slack_advanced, analytics] }
+    LicenseWarning:
+      type: object
+      required: [code, message]
+      description: Something an admin should act on. Nothing is blocked by it.
+      properties:
+        code: { type: string, enum: [license_expiring, license_in_grace, license_lapsed, seats_exceeded] }
+        message: { type: string }

@@ -210,7 +210,12 @@ func TestAuthorizationEveryRoute(t *testing.T) {
 		"createSlackLink":       "0 0 0 0 0 0 0 0 0 0 0",
 		"leaseSlackDeliveries":  "0 0 0 0 0 0 0 0 0 0 0",
 		"ackSlackDelivery":      "0 0 0 0 0 0 0 0 0 0 0",
+		// The license covers the whole coordinator, so any org's admin
+		// installs it.
+		"getLicense":     "1 0 0 0 0 0 0 0 0 0 1",
+		"installLicense": "1 0 0 0 0 0 0 0 0 0 1",
 	}
+	withLicense := newLicensed(t, c.w, nil)
 
 	seen := map[string]bool{}
 	for _, rt := range api.Routes() {
@@ -235,7 +240,14 @@ func TestAuthorizationEveryRoute(t *testing.T) {
 			if rt.Method == http.MethodPost || rt.Method == http.MethodPut {
 				body = `{"__invalid__":1}`
 			}
-			res := c.w.Do(t, rt.Method, c.path(rt), cl.who.Token, body)
+			var res testdb.Response
+			switch rt.Action {
+			case auth.LicenseRead, auth.LicenseInstall:
+				raw, _ := body.(string)
+				res = withLicense.do(t, rt.Method, cl.who.Token, []byte(raw))
+			default:
+				res = c.w.Do(t, rt.Method, c.path(rt), cl.who.Token, body)
+			}
 			allowed := res.Status != 401 && res.Status != 403 && res.Status != 404 && res.Status < 500
 			switch {
 			case res.Status == 401 || res.Status == 429 || res.Status >= 500:

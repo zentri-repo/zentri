@@ -123,6 +123,8 @@ var expected = map[Action]string{
 	SlackLinkCreate:        "............",
 	SlackDeliveriesLease:   "............",
 	SlackDeliveriesAck:     "............",
+	LicenseInstall:         "FF..........",
+	LicenseRead:            "FF..........",
 }
 
 func grantLetter(g Grant) byte {

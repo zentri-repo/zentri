@@ -88,6 +88,9 @@ const (
 	SlackLinkCreate        Action = "slack.link.create"
 	SlackDeliveriesLease   Action = "slack.deliveries.lease"
 	SlackDeliveriesAck     Action = "slack.deliveries.ack"
+
+	LicenseInstall Action = "license.install"
+	LicenseRead    Action = "license.read"
 )
 
 // Resource is what an action touches. Zero IDs mean "not applicable".
@@ -227,6 +230,10 @@ var rules = map[Action][]rule{
 	SlackLinkCreate:        {integration(ScopeSlackActAsVerifiedUser)},
 	SlackDeliveriesLease:   {integration(ScopeSlackActAsVerifiedUser)},
 	SlackDeliveriesAck:     {integration(ScopeSlackActAsVerifiedUser)},
+
+	// Only an admin installs or reads the license (ADR-0013 section 11).
+	LicenseInstall: {role(domain.RoleAdmin)},
+	LicenseRead:    {role(domain.RoleAdmin)},
 }
 
 // delegated lists the only actions a linked Slack user may take through the

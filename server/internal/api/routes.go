@@ -101,6 +101,9 @@ var routes = []Route{
 	{Method: "POST", Pattern: "/v1/integrations/slack/deliveries/lease", OperationID: "leaseSlackDeliveries", Action: auth.SlackDeliveriesLease, h: leaseSlackDeliveries},
 	{Method: "POST", Pattern: "/v1/integrations/slack/deliveries/{delivery_id}/ack", OperationID: "ackSlackDelivery", Action: auth.SlackDeliveriesAck, h: ackSlackDelivery},
 
+	{Method: "GET", Pattern: "/v1/admin/license", OperationID: "getLicense", Action: auth.LicenseRead, h: getLicense},
+	{Method: "PUT", Pattern: "/v1/admin/license", OperationID: "installLicense", Action: auth.LicenseInstall, h: installLicense},
+
 	// The MCP SDK reads the body and writes the answer, so the route is raw
 	// and serveMCP runs the token checks itself.
 	{Method: "POST", Pattern: "/mcp", OperationID: "mcpConnect", Action: auth.MCPConnect, raw: (*Server).serveMCP},

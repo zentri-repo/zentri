@@ -18,6 +18,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	lic "zentri.dev/zentri/pkg/license"
 	"zentri.dev/zentri/pkg/version"
 	"zentri.dev/zentri/server/internal/api"
 	"zentri.dev/zentri/server/internal/audit"
@@ -26,6 +27,7 @@ import (
 	"zentri.dev/zentri/server/internal/clock"
 	"zentri.dev/zentri/server/internal/decisions"
 	"zentri.dev/zentri/server/internal/intents"
+	"zentri.dev/zentri/server/internal/license"
 	"zentri.dev/zentri/server/internal/mergecheck"
 	"zentri.dev/zentri/server/internal/notices"
 	"zentri.dev/zentri/server/internal/notify"
@@ -217,6 +219,16 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 	if _, err := authSvc.Bootstrap(ctx, os.Getenv(envAdminToken), stdout); err != nil {
 		return err
 	}
+	// The license only turns on ee/ features (ADR-0013), so a failed read
+	// logs and the hourly reload tries again.
+	keys, err := lic.TrustedKeys()
+	if err != nil {
+		return err
+	}
+	licenseSvc := license.NewService(license.NewStore(pool), clk, keys, log)
+	if err := licenseSvc.Load(ctx); err != nil {
+		log.Error("license: load", "error", err)
+	}
 
 	srv := &http.Server{
 		Addr: cfg.addr,
@@ -244,7 +256,8 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 			Log:           log,
 			Clock:         clk,
 			// Identity links and the delivery outbox (ADR-0010).
-			Slack: slack.NewService(pool, clk, metrics, retryBase),
+			Slack:   slack.NewService(pool, clk, metrics, retryBase),
+			License: licenseSvc,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -259,6 +272,7 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 	go intentSvc.Run(sweepCtx, cfg.reembedInterval)
 	go questionSvc.Run(sweepCtx, cfg.sweepInterval)
 	go decisionSvc.Run(sweepCtx, cfg.sweepInterval)
+	go licenseSvc.Run(sweepCtx, time.Hour)
 
 	go func() {
 		<-ctx.Done()
@@ -268,7 +282,7 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 		_ = srv.Shutdown(shutdown)
 	}()
 	log.Info("listening", "addr", cfg.addr, "version", version.Version, "tracing", tracing.Enabled(),
-		"embedding_model", intentSvc.EmbeddingModel(), "llm", models.LLM != nil)
+		"embedding_model", intentSvc.EmbeddingModel(), "llm", models.LLM != nil, "license", licenseSvc.Status().Phase())
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

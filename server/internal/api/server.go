@@ -29,6 +29,7 @@ import (
 	"zentri.dev/zentri/server/internal/decisions"
 	"zentri.dev/zentri/server/internal/domain"
 	"zentri.dev/zentri/server/internal/intents"
+	"zentri.dev/zentri/server/internal/license"
 	"zentri.dev/zentri/server/internal/mcp"
 	"zentri.dev/zentri/server/internal/mergecheck"
 	"zentri.dev/zentri/server/internal/notices"
@@ -89,6 +90,9 @@ type Deps struct {
 	Clock         clock.Clock
 	// Slack holds identity links and the delivery outbox (ADR-0010).
 	Slack *slack.Service
+	// License holds the installed license (ADR-0013). Only the two admin
+	// license routes read it.
+	License *license.Service
 }
 
 // Server is the HTTP handler.
