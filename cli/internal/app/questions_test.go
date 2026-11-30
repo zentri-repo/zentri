@@ -459,6 +459,7 @@ func TestStatsSaysEachMetric(t *testing.T) {
 		"time_to_answer": map[string]any{"count": 9, "median_seconds": 720, "p90_seconds": 3900},
 		"questions":      map[string]any{"open": 1, "answered": 9, "expired": 1},
 		"decisions":      map[string]any{"pending": 1, "approved": 2, "rejected": 0, "auto_accepted": 5},
+		"routing":        map[string]any{"cheap": 6, "frontier": 2, "skipped": 3},
 	}
 	h.api.handle("GET /v1/projects/{id}/stats", reply(200, stats))
 
@@ -477,6 +478,7 @@ func TestStatsSaysEachMetric(t *testing.T) {
 		"Time to answer: median 12m, 90th percentile 1h 5m, over 9 answers\n  ",
 		"Questions: 1 open, 9 answered, 1 expired\n  ",
 		"Decisions: 1 pending review, 2 approved, 0 rejected, 5 accepted as low risk\n  ",
+		"Model routing: 6 cheap, 2 frontier, 3 on the agent's own model\n  ",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("stats lack %q:\n%s", want, out)

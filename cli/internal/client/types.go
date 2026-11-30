@@ -239,6 +239,34 @@ type RegisterInput struct {
 	ForkOf        *string `json:"fork_of,omitempty"`
 	Resolution    string  `json:"resolution,omitempty"`
 	AcceptDefault bool    `json:"accept_default,omitempty"`
+	// Route asks the model router for a model (ADR-0011).
+	Route *RouteRequest `json:"route,omitempty"`
+}
+
+// Credentials an agent may run on, as the model router hears them. Only an
+// API key session gets a routed model.
+const (
+	AuthAPIKey       = "api_key"
+	AuthSubscription = "subscription"
+)
+
+// RouteRequest names the agent and what it authenticates with. The
+// coordinator reads no credential, only this declaration.
+type RouteRequest struct {
+	Agent string `json:"agent"`
+	Auth  string `json:"auth"`
+}
+
+// Route is the model router's decision. Model is set only when the route
+// applies one. Skipped says why it applied none.
+type Route struct {
+	Agent      string `json:"agent"`
+	Auth       string `json:"auth"`
+	Tier       string `json:"tier,omitempty"`
+	Model      string `json:"model,omitempty"`
+	Rule       string `json:"rule,omitempty"`
+	Classifier string `json:"classifier,omitempty"`
+	Skipped    string `json:"skipped,omitempty"`
 }
 
 // CodeIntentNotQueued is the error code of starting an intent that is not
@@ -261,6 +289,7 @@ type IntentRegistered struct {
 	Session    *Session    `json:"session"`
 	Token      string      `json:"token,omitempty"`
 	TokenInfo  *TokenInfo  `json:"token_info,omitempty"`
+	Route      *Route      `json:"route,omitempty"`
 }
 
 // UserNotice is a notice for the caller: someone watches their work, an
@@ -561,4 +590,40 @@ type ProjectStats struct {
 	TimeToAnswer        TimeToAnswer   `json:"time_to_answer"`
 	Questions           QuestionCounts `json:"questions"`
 	Decisions           DecisionCounts `json:"decisions"`
+	Routing             RoutingCounts  `json:"routing"`
+}
+
+// RoutingCounts are the model router's routes in the window. Cheap and
+// Frontier applied a model, Skipped applied none.
+type RoutingCounts struct {
+	Cheap    int `json:"cheap"`
+	Frontier int `json:"frontier"`
+	Skipped  int `json:"skipped"`
+}
+
+// RouterModels are an agent's two models.
+type RouterModels struct {
+	Cheap    string `json:"cheap"`
+	Frontier string `json:"frontier"`
+}
+
+// RouterConfig is a project's model router settings, as a lead sets them.
+type RouterConfig struct {
+	Enabled       bool                    `json:"enabled"`
+	Models        map[string]RouterModels `json:"models"`
+	FrontierTerms []string                `json:"frontier_terms"`
+	CheapTerms    []string                `json:"cheap_terms"`
+	LLM           bool                    `json:"llm"`
+}
+
+// RouterView is the router settings with the built-in terms and whether
+// the coordinator has an LLM for the tiebreak.
+type RouterView struct {
+	RouterConfig
+	Defaults struct {
+		FrontierTerms []string `json:"frontier_terms"`
+		CheapTerms    []string `json:"cheap_terms"`
+	} `json:"defaults"`
+	LLMAvailable bool       `json:"llm_available"`
+	UpdatedAt    *time.Time `json:"updated_at"`
 }

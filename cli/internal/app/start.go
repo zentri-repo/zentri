@@ -38,8 +38,19 @@ var choiceHelp = map[string]string{
 }
 
 type startOpts struct {
-	agent, fork, resolution, project, repo, queued, launcher string
-	yes, json                                                bool
+	agent, fork, resolution, project, repo, queued, launcher, credential string
+	yes, json                                                            bool
+}
+
+// credentials maps --credential to the auth the model router hears.
+var credentials = map[string]string{"api-key": client.AuthAPIKey, "subscription": client.AuthSubscription}
+
+// skipReasons say why a route applied no model, in the words zt start prints.
+var skipReasons = map[string]string{
+	"disabled":     "the project's router is off",
+	"subscription": "the agent runs on a subscription; --credential api-key routes an API key session",
+	"no_model":     "the router has no models for this agent",
+	"no_prompt":    "the coordinator holds no prompt to classify",
 }
 
 func newStartCmd(d Deps) *cobra.Command {
@@ -71,6 +82,12 @@ also gives it the Zentri MCP server and hooks that claim each file before
 the agent edits it. Codex reads the shared "zentri" profile, which zt
 keeps in $CODEX_HOME (default ~/.codex).
 
+When a lead turns on the project's model router, the coordinator picks a
+cheap or a frontier model for the task and zt passes it as the agent's model
+flag. It routes only an agent that runs on an API key: pass --credential
+api-key, or set ZENTRI_CREDENTIAL. The default, subscription, keeps the
+agent's own model. zt reads no credential, only what you declare.
+
 --queued starts an intent of yours that waits in the queue, once zt ls says
 the work it waited for ended. It launches the same way; the agent gets the
 prompt you pass, else the intent's summary.`,
@@ -101,6 +118,7 @@ prompt you pass, else the intent's summary.`,
 	f.BoolVar(&o.json, "json", false, "print the registration result as JSON and never ask")
 	f.StringVar(&o.queued, "queued", "", "start this queued intent of yours (full ID) instead of registering a new task")
 	f.StringVar(&o.launcher, "launcher", "", `where the agent runs: "local-dev" or "openshell" (default "local-dev")`)
+	f.StringVar(&o.credential, "credential", "", `what the agent authenticates with: "api-key" or "subscription" (default $ZENTRI_CREDENTIAL, then "subscription")`)
 	return cmd
 }
 
@@ -115,6 +133,9 @@ type launchPlan struct {
 	repo      string
 	exe       string
 	store     local.Store
+	// route asks the model router for a model. It is nil for an agent
+	// without a kit, which the router does not know.
+	route *client.RouteRequest
 }
 
 func (d Deps) start(ctx context.Context, prompt string, o startOpts) error {
@@ -140,7 +161,7 @@ func (d Deps) start(ctx context.Context, prompt string, o startOpts) error {
 	if err != nil {
 		return err
 	}
-	in := client.RegisterInput{Prompt: prompt, Resolution: o.resolution, AcceptDefault: o.yes}
+	in := client.RegisterInput{Prompt: prompt, Resolution: o.resolution, AcceptDefault: o.yes, Route: plan.route}
 	if o.fork != "" {
 		parent, err := forkParent(ctx, c.api, o.fork)
 		if err != nil {
@@ -201,7 +222,7 @@ func (d Deps) startQueued(ctx context.Context, prompt string, o startOpts) error
 	if err != nil {
 		return err
 	}
-	res, err := c.api.StartIntent(ctx, in.ID)
+	res, err := c.api.StartIntent(ctx, in.ID, plan.route)
 	if client.HasCode(err, client.CodeIntentNotQueued) {
 		return notQueued(in.ID, "")
 	}
@@ -247,7 +268,23 @@ func (d Deps) plan(cfg local.Config, o startOpts) (launchPlan, error) {
 			return launchPlan{}, err
 		}
 	}
+	cred := o.credential
+	for _, s := range []string{d.Getenv("ZENTRI_CREDENTIAL"), "subscription"} {
+		if cred == "" {
+			cred = s
+		}
+	}
+	auth, ok := credentials[cred]
+	if !ok {
+		return launchPlan{}, fmt.Errorf("--credential %q is not api-key or subscription", cred)
+	}
 	kind := kit.AgentKind(agent)
+	// A model the person put on the agent's command line wins, so zt asks
+	// for no route then.
+	var route *client.RouteRequest
+	if (kind == kit.Claude || kind == kit.Codex || kind == kit.OpenCode) && !slices.ContainsFunc(agent[1:], namesModel) {
+		route = &client.RouteRequest{Agent: kind, Auth: auth}
+	}
 	var codexHome string
 	if kind == kit.Codex && !sandboxed(l) {
 		if codexHome, err = d.codexHome(); err != nil {
@@ -277,7 +314,12 @@ func (d Deps) plan(cfg local.Config, o startOpts) (launchPlan, error) {
 	if err != nil {
 		return launchPlan{}, err
 	}
-	return launchPlan{launcher: l, agent: agent, kind: kind, codexHome: codexHome, repo: repo, exe: exe, store: store}, nil
+	return launchPlan{launcher: l, agent: agent, kind: kind, codexHome: codexHome, repo: repo, exe: exe, store: store, route: route}, nil
+}
+
+// namesModel reports whether an agent argument sets the agent's model.
+func namesModel(arg string) bool {
+	return arg == "--model" || arg == "-m" || strings.HasPrefix(arg, "--model=")
 }
 
 // codexHome is where Codex reads its profiles: $CODEX_HOME, else ~/.codex.
@@ -474,6 +516,7 @@ func (d Deps) launch(ctx context.Context, c connection, p client.Project, prompt
 	if _, err := plan.store.WriteState(local.SessionState{SessionID: sid, EditsFailOpen: p.EditsFailOpen}); err != nil {
 		return fail(fmt.Errorf("write the session state file: %w", err))
 	}
+	model := d.routedModel(res.Route)
 	in := res.Intent
 	slug := strings.Join(firstWords(prompt, 6), " ")
 	if in.TicketRef != nil && *in.TicketRef != "" {
@@ -504,6 +547,7 @@ func (d Deps) launch(ctx context.Context, c connection, p client.Project, prompt
 				Agent:     plan.kind,
 				Exe:       plan.exe,
 				CodexHome: plan.codexHome,
+				Model:     model,
 				Getenv:    d.Getenv,
 			})
 		},
@@ -511,7 +555,14 @@ func (d Deps) launch(ctx context.Context, c connection, p client.Project, prompt
 	if sandboxed(l) {
 		// The image carries the kit, and the sandbox runs the heartbeat.
 		spec.Sidecar, spec.Prepare = nil, nil
-		spec.AgentCommand = append(spec.AgentCommand, kit.PromptArgs(plan.kind)...)
+		spec.AgentCommand = slices.Concat(spec.AgentCommand, kit.ModelArgs(plan.kind, model), kit.PromptArgs(plan.kind))
+		if plan.kind == kit.OpenCode && model != "" {
+			cfg, err := kit.OpenCodeModel("", model)
+			if err != nil {
+				return fail(err)
+			}
+			spec.Env["OPENCODE_CONFIG_CONTENT"] = cfg
+		}
 	}
 	if w := l.Warning(); w != "" {
 		fmt.Fprintln(d.Stderr, w)
@@ -551,8 +602,45 @@ func (d Deps) launch(ctx context.Context, c connection, p client.Project, prompt
 	w := d.Stdout
 	fmt.Fprintf(w, "Started session %s for intent %s (%s).\n", short(sid), short(in.ID), client.Clean(in.Class))
 	fmt.Fprintf(w, "  branch    %s\n  worktree  %s\n", h.Branch, h.Worktree)
+	if r := res.Route; r != nil {
+		fmt.Fprintf(w, "  model     %s\n", routeLine(*r, model))
+	}
 	fmt.Fprintf(w, "Attach with: zt attach %s\n", short(sid))
 	return nil
+}
+
+// routedModel is the model the route applies, checked again here because
+// it lands on the agent's command line. A name that fails the check
+// launches the agent on its own default.
+func (d Deps) routedModel(r *client.Route) string {
+	if r == nil || r.Model == "" {
+		return ""
+	}
+	if !kit.ValidModel(r.Model) {
+		fmt.Fprintf(d.Stderr, "zentri: the coordinator routed to %q, which is not a model name; the agent keeps its own model.\n", client.Clean(r.Model))
+		return ""
+	}
+	return r.Model
+}
+
+// routeLine says which model the router picked and by which rule, or why
+// the agent keeps its own.
+func routeLine(r client.Route, model string) string {
+	if model != "" {
+		how := "rule " + client.Clean(r.Rule)
+		if r.Classifier == "llm" {
+			how += ", LLM tiebreak"
+		}
+		return fmt.Sprintf("%s (%s tier, %s)", model, client.Clean(r.Tier), how)
+	}
+	why, ok := skipReasons[r.Skipped]
+	switch {
+	case r.Model != "":
+		why = "the routed name is not a model name"
+	case !ok:
+		why = client.Clean(r.Skipped)
+	}
+	return "agent default (not routed: " + why + ")"
 }
 
 // printOutcome explains a registration that launched nothing.

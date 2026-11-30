@@ -411,11 +411,18 @@ func (c *Client) CreateSnapshot(ctx context.Context, sessionID string, in Snapsh
 }
 
 // StartIntent starts the caller's queued intent and creates its session. A
-// 409 with code CodeIntentNotQueued means the intent is not queued.
-func (c *Client) StartIntent(ctx context.Context, id string) (IntentStarted, error) {
+// non-nil route asks the model router for a model. A 409 with code
+// CodeIntentNotQueued means the intent is not queued.
+func (c *Client) StartIntent(ctx context.Context, id string, route *RouteRequest) (IntentStarted, error) {
 	path := "/v1/intents/" + url.PathEscape(id) + "/start"
+	var in any
+	if route != nil {
+		in = struct {
+			Route *RouteRequest `json:"route"`
+		}{route}
+	}
 	var out IntentStarted
-	if err := c.do(ctx, http.MethodPost, path, nil, nil, &out); err != nil {
+	if err := c.do(ctx, http.MethodPost, path, nil, in, &out); err != nil {
 		return IntentStarted{}, err
 	}
 	if out.Intent == nil {
@@ -518,4 +525,16 @@ func (c *Client) ProjectStats(ctx context.Context, projectID string, days int) (
 	}
 	var out ProjectStats
 	return out, c.do(ctx, http.MethodGet, "/v1/projects/"+url.PathEscape(projectID)+"/stats", q, nil, &out)
+}
+
+// Router reads a project's model router settings.
+func (c *Client) Router(ctx context.Context, projectID string) (RouterView, error) {
+	var out RouterView
+	return out, c.do(ctx, http.MethodGet, "/v1/projects/"+url.PathEscape(projectID)+"/router", nil, nil, &out)
+}
+
+// SetRouter replaces a project's model router settings. It needs a lead.
+func (c *Client) SetRouter(ctx context.Context, projectID string, in RouterConfig) (RouterView, error) {
+	var out RouterView
+	return out, c.do(ctx, http.MethodPut, "/v1/projects/"+url.PathEscape(projectID)+"/router", nil, in, &out)
 }

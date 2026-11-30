@@ -83,6 +83,9 @@ func (d Deps) stats(ctx context.Context, project string, days int, asJSON bool) 
 	dc := s.Decisions
 	metric("Decisions", fmt.Sprintf("%d pending review, %d approved, %d rejected, %d accepted as low risk", dc.Pending, dc.Approved, dc.Rejected, dc.AutoAccepted),
 		"Decisions agents proposed. A high-risk one waits for a lead's review; a low-risk one is accepted when proposed.")
+	r := s.Routing
+	metric("Model routing", fmt.Sprintf("%d cheap, %d frontier, %d on the agent's own model", r.Cheap, r.Frontier, r.Skipped),
+		"Sessions the model router routed while it was on. Only an API key session gets a routed model.")
 	return nil
 }
 
