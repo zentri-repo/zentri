@@ -64,7 +64,7 @@ The forces are these.
 
 7. **No third-party requests by default.** Fonts are local or system fonts. There is no live GitHub stars badge, because it needs a third-party image and the repository is private. The site links to the repository instead. Analytics are off by default. `PUBLIC_ANALYTICS` is read at build time and must be `off`, `plausible` (with `PUBLIC_PLAUSIBLE_DOMAIN`), or `cloudflare` (with `PUBLIC_CF_BEACON_TOKEN`). Any other value fails the build.
 
-8. **Placeholders in one place.** `web/site/src/site.config.ts` holds every placeholder and site-wide value: `<LEGAL_ENTITY_NAME>`, `<ADDRESS>`, `<COUNTRY_OF_INCORPORATION>`, `<SECURITY_EMAIL>`, and `<CONTACT_EMAIL>`. Pages show the placeholder text until the owner fills it in. `<GITHUB_ORG>` is already `zentri-repo` (NEEDS.md). The legal pages are marked "DRAFT, requires legal review" at the top.
+8. **Placeholders in one place.** `web/site/src/site.config.ts` holds every placeholder and site-wide value: `<LEGAL_ENTITY_NAME>`, `<ADDRESS>`, `<COUNTRY_OF_INCORPORATION>`, `<SECURITY_EMAIL>`, and `<CONTACT_EMAIL>`. Pages show the placeholder text until the owner fills it in. `<GITHUB_ORG>` is already `zentri-repo` (NEEDS.md). The legal pages carry "DRAFT: requires legal review" at the top, and the paid pricing tiers say "Early access: talk to us". The spec writes both labels with a dash; the site uses a colon because its copy uses no em dashes.
 
 9. **Trademarks.** Other products appear as plain text names, never logos. The footer of every site page says that the names are trademarks of their owners and that their use does not imply endorsement.
 
