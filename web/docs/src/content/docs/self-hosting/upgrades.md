@@ -16,7 +16,8 @@ No release has been published and the repository has no version tags yet. Until 
 3. **Record the audit chain head.** Run `audit verify` and keep the last hash somewhere other than the database:
 
    ```sh
-   docker compose -f deploy/docker-compose.yml run --rm --no-deps -T server audit verify
+   docker compose -f deploy/docker-compose.yml \
+     run --rm --no-deps -T server audit verify
    ```
 
    ```text
@@ -44,7 +45,7 @@ A Postgres session lock keeps two processes from migrating at once.
 
 Each applied file logs one line, and `migrate up` ends with a summary:
 
-```json
+```json wrap
 {"time":"...","level":"INFO","msg":"applied migration","version":10,"file":"00010_slack.sql","duration":12345678}
 {"time":"...","level":"INFO","msg":"migrations up to date"}
 ```
@@ -87,9 +88,9 @@ The coordinator stops taking new connections on `SIGTERM` and gives requests in 
 
 ## Upgrade a binary install
 
-Apply the migrations as the owner, then start the new binary with `--no-migrate`. Keep the URLs in an environment file or your service manager, not on the command line.
+Apply the migrations as the owner, then start the new binary with `--no-migrate`. In production, keep the URLs in an environment file or your service manager, not in your shell history.
 
-```sh
+```sh wrap
 ZENTRI_DATABASE_URL='postgres://zentri_coordinator:<password>@db.internal:5432/zentri' \
 ZENTRI_MIGRATE_DATABASE_URL='postgres://zentri:<owner password>@db.internal:5432/zentri' \
 zentri-server migrate up

@@ -60,7 +60,8 @@ If you use a hosted Postgres, check that it offers `vector` and `pg_trgm` for ve
 
 ```sql
 CREATE ROLE zentri_app NOLOGIN;
-CREATE ROLE zentri_coordinator LOGIN IN ROLE zentri_app PASSWORD '<coordinator password>';
+CREATE ROLE zentri_coordinator LOGIN IN ROLE zentri_app
+  PASSWORD '<coordinator password>';
 ```
 
 Point `ZENTRI_MIGRATE_DATABASE_URL` at the owner and `ZENTRI_DATABASE_URL` at `zentri_coordinator`. See [Upgrades and migrations](/self-hosting/upgrades/#how-migrations-run).

@@ -15,7 +15,7 @@ Start with `zt doctor` on the machine that has the problem. It checks the local 
 zt doctor
 ```
 
-```text
+```text wrap
 ok    config       /home/ana/.config/zentri/config.json, server https://zentri.example.com
 ok    permissions  each token and state file is owner-only, in an owner-only directory (3 checked)
 ok    coordinator  https://zentri.example.com is live and ready
@@ -65,7 +65,7 @@ error: 2 of 11 checks failed
 zt doctor --json
 ```
 
-```json
+```json wrap
 {
   "checks": [
     {

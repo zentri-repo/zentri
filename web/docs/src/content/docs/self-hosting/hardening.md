@@ -89,7 +89,9 @@ To keep the token out of the container's output, write it to a file and set `ZEN
 
 ```sh
 umask 077
-printf 'zt_a_%s\n' "$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 43)" > /etc/zentri/admin-token
+printf 'zt_a_%s\n' \
+  "$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 43)" \
+  > /etc/zentri/admin-token
 ```
 
 ## Secrets in files
@@ -153,7 +155,8 @@ audit chain ok: 1234 rows, head <hash>
 The command connects with `ZENTRI_DATABASE_URL`. It exits 1 and prints `audit chain BROKEN at seq <n>: ...` when a row does not match. In Compose, run it as a one-off container:
 
 ```sh
-docker compose -f deploy/docker-compose.yml run --rm --no-deps -T server audit verify
+docker compose -f deploy/docker-compose.yml \
+  run --rm --no-deps -T server audit verify
 ```
 
 The chain alone cannot show that rows were removed from the end. Store each head hash somewhere the database admin cannot change, and compare it on the next run. Run the check on a schedule and before each upgrade.
@@ -162,15 +165,15 @@ The chain alone cannot show that rows were removed from the end. Store each head
 
 Rate limits are token buckets held in memory, per process. A refused call gets `429`. The error code and the `limiter` label of `zentri_rate_limited_total` depend on the limiter:
 
-| Limiter | Keyed by | Rate | Burst | Error code | Metric label |
-| --- | --- | --- | --- | --- | --- |
-| Session token | Token | 20 a second | 60 | `rate_limited` | `session_token` |
-| User, admin or integration token | Token | 10 a second | 30 | `rate_limited` | `user_token` |
-| Anonymous calls and failed logins | Client IP | 5 a second | 20 | `rate_limited` | `anonymous` |
-| Claim requests | Session | 60 a minute | 60 | `claim_rate_limited` | `claims` |
-| Notes | Session | 10 a minute | 10 | `note_rate_limited` | Not counted |
-| Plans | Session | 30 a minute | 30 | `plan_rate_limited` | Not counted |
-| Snapshots | Session | 30 a minute | 30 | `snapshot_rate_limited` | Not counted |
+| Limiter | Keyed by | Rate and burst | Error code | Metric label |
+| --- | --- | --- | --- | --- |
+| Session token | Token | 20 a second, burst 60 | `rate_limited` | `session_token` |
+| User, admin or integration token | Token | 10 a second, burst 30 | `rate_limited` | `user_token` |
+| Anonymous calls and failed logins | Client IP | 5 a second, burst 20 | `rate_limited` | `anonymous` |
+| Claim requests | Session | 60 a minute, burst 60 | `claim_rate_limited` | `claims` |
+| Notes | Session | 10 a minute, burst 10 | `note_rate_limited` | Not counted |
+| Plans | Session | 30 a minute, burst 30 | `plan_rate_limited` | Not counted |
+| Snapshots | Session | 30 a minute, burst 30 | `snapshot_rate_limited` | Not counted |
 
 Only a `rate_limited` answer carries a `Retry-After` header.
 

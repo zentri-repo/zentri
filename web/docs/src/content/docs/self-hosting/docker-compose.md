@@ -120,7 +120,8 @@ The server runs as the image's `nonroot` user, so that user must be able to read
 When you use a second file, name both files on every command. With `-f`, Compose loads only the files you name.
 
 ```sh
-docker compose -f deploy/docker-compose.yml -f deploy/compose.secrets.yml up --build -d
+docker compose -f deploy/docker-compose.yml \
+  -f deploy/compose.secrets.yml up --build -d
 ```
 
 ## First start
@@ -168,7 +169,7 @@ curl -fsS http://127.0.0.1:8080/readyz
 
 The server logs one line when it is ready to take requests:
 
-```json
+```json wrap
 {"time":"...","level":"INFO","msg":"listening","addr":":8080","version":"dev","tracing":false,"embedding_model":"hash-v1","llm":false}
 ```
 
@@ -208,8 +209,10 @@ The `ollama` profile runs Ollama next to the coordinator. ADR-0006 measured this
 2. Pull the models once:
 
    ```sh
-   docker compose -f deploy/docker-compose.yml exec ollama ollama pull embeddinggemma:300m
-   docker compose -f deploy/docker-compose.yml exec ollama ollama pull qwen3:4b-instruct
+   docker compose -f deploy/docker-compose.yml exec ollama \
+     ollama pull embeddinggemma:300m
+   docker compose -f deploy/docker-compose.yml exec ollama \
+     ollama pull qwen3:4b-instruct
    ```
 
 3. Set these in `deploy/.env`, mount the data key as shown in [Secret files](#secret-files), and start again:
@@ -226,7 +229,8 @@ The `ollama` profile runs Ollama next to the coordinator. ADR-0006 measured this
 4. Embed the intents stored with the old model:
 
    ```sh
-   docker compose -f deploy/docker-compose.yml run --rm --no-deps server intents reembed --all
+   docker compose -f deploy/docker-compose.yml \
+     run --rm --no-deps server intents reembed --all
    ```
 
    If you use a second Compose file, name it here too, so the command gets the same settings as the server.

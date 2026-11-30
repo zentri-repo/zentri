@@ -13,7 +13,7 @@ Logs are JSON lines on standard output, one object per line, written with Go's `
 
 The coordinator logs one line per HTTP request:
 
-```json
+```json wrap
 {"time":"...","level":"INFO","msg":"request","method":"POST","route":"/v1/sessions/{session_id}/heartbeat","status":200,"duration_ms":4}
 ```
 
@@ -141,7 +141,7 @@ zt stats --project web --days 14
 
 It prints one block per measure:
 
-```text
+```text wrap
 web, last 14 days (... to ...)
 
 Duplicates prevented: 3
