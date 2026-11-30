@@ -51,6 +51,10 @@ const (
 	// SandboxHomeBundle is the branch that Stop downloads. OpenShell
 	// downloads only from under SandboxRoot.
 	SandboxHomeBundle = SandboxRoot + "/.zentri-home.bundle"
+	// SandboxHomeStatus is the clone's git StatusArgs output, which
+	// `zentri sandbox run` leaves next to SandboxHomeBundle when the agent
+	// exits. Uncommitted downloads it once exec no longer works.
+	SandboxHomeStatus = SandboxRoot + "/.zentri-home.status"
 	// SandboxHostAlias is how a sandbox names the gateway host.
 	SandboxHostAlias = "host.openshell.internal"
 	// StubAgent is the scripted agent of the stub image.
@@ -564,6 +568,72 @@ func (o *OpenShell) bringHome(ctx context.Context, h Handle, running bool) error
 		return fmt.Errorf("the sandbox's branch does not fast-forward the host's: %w", err)
 	}
 	return nil
+}
+
+// Uncommitted lists what the agent's clone holds that no commit does.
+// While the agent runs, it runs git status in the sandbox. Once the agent
+// has exited, it reads the status that `zentri sandbox run` left at
+// SandboxHomeStatus. When there is no such file, it fails rather than
+// guess. A sandbox that is gone holds nothing.
+func (o *OpenShell) Uncommitted(ctx context.Context, h Handle) ([]Change, error) {
+	if err := checkOpenShellHandle(h); err != nil {
+		return nil, err
+	}
+	phase, found, err := o.phase(ctx, h.Name)
+	if err != nil || !found {
+		return nil, err
+	}
+	var out []byte
+	if alivePhase(phase) {
+		s, err := o.cli(ctx, append([]string{"sandbox", "exec", h.Name, "--no-tty", "--no-login-shell", "--",
+			SandboxGit, "-C", h.Workdir}, StatusArgs...)...)
+		if err != nil {
+			return nil, err
+		}
+		out = []byte(s)
+	} else if out, err = o.download(ctx, h.Name, SandboxHomeStatus, maxStatus); err != nil {
+		return nil, fmt.Errorf("launcher: cannot tell whether sandbox %s holds uncommitted work: %w", h.Name, err)
+	}
+	changes, err := parseStatus(out)
+	if err != nil {
+		return nil, fmt.Errorf("launcher: sandbox %s: %w", h.Name, err)
+	}
+	return changes, nil
+}
+
+// download reads the sandbox's file src, which the agent could have made
+// anything: zt reads it only when it arrives as a regular file of at most
+// limit bytes in a directory of its own.
+func (o *OpenShell) download(ctx context.Context, name, src string, limit int64) ([]byte, error) {
+	dir, err := os.MkdirTemp("", "zentri-home-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	if _, err := o.cli(ctx, "sandbox", "download", name, src, dir); err != nil {
+		return nil, err
+	}
+	p := filepath.Join(dir, path.Base(src))
+	fi, err := os.Lstat(p)
+	if err != nil || !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("openshell sandbox download left no regular file at %s", p)
+	}
+	if fi.Size() > limit {
+		return nil, fmt.Errorf("%s is %d bytes, over the limit of %d", src, fi.Size(), limit)
+	}
+	f, err := os.Open(p) //nolint:gosec // G304: a file in zt's own temp dir.
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	b, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > limit {
+		return nil, fmt.Errorf("%s is over the limit of %d bytes", src, limit)
+	}
+	return b, nil
 }
 
 // Upload copies src into the sandbox at <Workdir>/.zentri/uploads/<name>,

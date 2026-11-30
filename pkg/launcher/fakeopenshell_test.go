@@ -43,6 +43,11 @@ type fakeCall struct {
 //   - policy.yaml is a copy of the policy that create got.
 //   - home.bundle is what exec of git bundle create writes to the
 //     sandbox's SandboxHomeBundle.
+//   - status is what exec of git status prints; without it, git status
+//     prints nothing.
+//
+// download hands over a symlink or a directory in the sandbox as one, the
+// worst that a real download could do with what an agent left.
 func fakeOpenShell(dir string, args []string) int {
 	logCall(dir, args)
 	sub := "version"
@@ -131,7 +136,7 @@ func fakeRun(dir, sub string, args []string) error {
 		if fi, err := os.Stat(dest); err == nil && fi.IsDir() {
 			dest = filepath.Join(dest, filepath.Base(pos[1]))
 		}
-		return copyFile(sandboxFile(pos[1]), dest)
+		return download(sandboxFile(pos[1]), dest)
 	case "exec":
 		if p := strings.TrimSpace(string(phase)); p != "Ready" {
 			return fmt.Errorf("sandbox '%s' is not ready (phase: %s); wait for it to reach Ready state", name, p)
@@ -140,6 +145,13 @@ func fakeRun(dir, sub string, args []string) error {
 		switch {
 		case argv[0] == SandboxGit && slices.Contains(argv, "bundle"):
 			return copyFile(filepath.Join(dir, "home.bundle"), sandboxFile(SandboxHomeBundle))
+		case argv[0] == SandboxGit && slices.Contains(argv, "status"):
+			b, err := os.ReadFile(filepath.Join(dir, "status"))
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			_, _ = os.Stdout.Write(b)
+			return err
 		case argv[0] == SandboxTmux:
 			_, err := io.Copy(os.Stdout, os.Stdin)
 			return err
@@ -187,6 +199,25 @@ func positional(args []string) []string {
 		}
 	}
 	return pos
+}
+
+// download copies src to dest as openshell download does, keeping a
+// symlink a symlink and a directory a directory.
+func download(src, dest string) error {
+	fi, err := os.Lstat(src)
+	switch {
+	case err != nil:
+		return err
+	case fi.Mode()&fs.ModeSymlink != 0:
+		target, err := os.Readlink(src)
+		if err != nil {
+			return err
+		}
+		return os.Symlink(target, dest)
+	case fi.IsDir():
+		return os.Mkdir(dest, 0o700)
+	}
+	return copyFile(src, dest)
 }
 
 // copyFile copies src to dest with src's mode, as openshell upload and

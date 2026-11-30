@@ -170,7 +170,7 @@ func TestLaunchCreatesWorktreeAndSession(t *testing.T) {
 	}
 
 	wt := filepath.Join(e.root, "my-repo", "eng-123-fix-login-"+shortID)
-	want := Handle{Launcher: "local-dev", Name: "zentri-" + shortID, Worktree: wt, Branch: "zentri/eng-123-fix-login-" + shortID}
+	want := Handle{Launcher: "local-dev", Name: "zentri-" + shortID, Worktree: wt, Branch: "zentri/eng-123-fix-login-" + shortID, Base: "main"}
 	if h != want {
 		t.Fatalf("handle = %+v, want %+v", h, want)
 	}
@@ -579,6 +579,9 @@ func TestForeignHandlesAreRejected(t *testing.T) {
 		}
 		if err := e.l.Attach(ctx, h); err == nil {
 			t.Errorf("Attach(%+v) succeeded", h)
+		}
+		if _, err := e.l.Uncommitted(ctx, h); err == nil {
+			t.Errorf("Uncommitted(%+v) succeeded", h)
 		}
 	}
 	if calls := e.tmux.calls(t); calls != nil {

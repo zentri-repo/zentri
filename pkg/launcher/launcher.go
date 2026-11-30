@@ -38,6 +38,8 @@ type Handle struct {
 	Name     string `json:"name"`     // the tmux session, and for openshell the sandbox
 	Worktree string `json:"worktree"` // on the host
 	Branch   string `json:"branch"`
+	// Base is the branch that Branch started from, when HEAD was on one.
+	Base string `json:"base,omitempty"`
 	// Workdir is the agent's clone inside the sandbox, for openshell.
 	Workdir string `json:"workdir,omitempty"`
 }
@@ -51,6 +53,11 @@ type Launcher interface {
 	// Attach connects the caller's terminal to the session.
 	Attach(ctx context.Context, h Handle) error
 	Alive(ctx context.Context, h Handle) (bool, error)
+	// Uncommitted lists the work in the session's checkout that no commit
+	// holds: modified, staged and untracked files, but no file that
+	// .gitignore ignores. It changes nothing. A session whose checkout is
+	// gone has none.
+	Uncommitted(ctx context.Context, h Handle) ([]Change, error)
 	// Stop ends the session and keeps its worktree and branch. Stopping a
 	// session that is already gone is not an error.
 	Stop(ctx context.Context, h Handle) error

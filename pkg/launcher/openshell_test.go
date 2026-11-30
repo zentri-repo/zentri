@@ -157,6 +157,7 @@ func TestOpenShellLaunch(t *testing.T) {
 		Name:     "zentri-" + shortID,
 		Worktree: filepath.Join(e.root, "my-repo", leaf),
 		Branch:   "zentri/" + leaf,
+		Base:     "main",
 		Workdir:  "/sandbox/my-repo",
 	}
 	if h != want {
@@ -693,7 +694,8 @@ func TestOpenShellRejectsForeignHandles(t *testing.T) {
 		ctx := context.Background()
 		_, aerr := e.o.Alive(ctx, h)
 		_, uerr := e.o.Upload(ctx, h, "/dev/null", "x")
-		for op, err := range map[string]error{"Alive": aerr, "Stop": e.o.Stop(ctx, h), "Attach": e.o.Attach(ctx, h), "Upload": uerr} {
+		_, cerr := e.o.Uncommitted(ctx, h)
+		for op, err := range map[string]error{"Alive": aerr, "Stop": e.o.Stop(ctx, h), "Attach": e.o.Attach(ctx, h), "Upload": uerr, "Uncommitted": cerr} {
 			if err == nil || !strings.Contains(err.Error(), "not an openshell handle") {
 				t.Errorf("%s with %s = %v", op, name, err)
 			}

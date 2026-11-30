@@ -118,7 +118,7 @@ func (l *LocalDev) Launch(ctx context.Context, s Spec) (Handle, error) {
 // createWorktree makes the worktree and branch that every launcher gives a
 // session: branch zentri/<slug>-<id> from HEAD, checked out under
 // <root>/<repo>/<slug>-<id>. It returns the repository's top directory and
-// a Handle with Launcher, Name, Worktree and Branch set.
+// a Handle with Launcher, Name, Worktree, Branch and Base set.
 func createWorktree(ctx context.Context, gitBin, worktreeRoot string, s Spec, id, launcherName string) (string, Handle, error) {
 	if worktreeRoot == "" {
 		return "", Handle{}, errors.New("launcher: no worktree root; set ZENTRI_WORKTREE_ROOT")
@@ -156,6 +156,8 @@ func createWorktree(ctx context.Context, gitBin, worktreeRoot string, s Spec, id
 	if err := os.MkdirAll(filepath.Dir(h.Worktree), 0o700); err != nil {
 		return "", Handle{}, fmt.Errorf("launcher: %w", err)
 	}
+	// On a detached HEAD there is no branch to name as the base.
+	h.Base, _ = gitIn(ctx, gitBin, top, "symbolic-ref", "--quiet", "--short", "HEAD")
 	if _, err := gitIn(ctx, gitBin, top, "worktree", "add", "-b", h.Branch, h.Worktree, "HEAD"); err != nil {
 		return "", Handle{}, fmt.Errorf("launcher: %w", err)
 	}
@@ -356,8 +358,20 @@ func (l *LocalDev) Alive(ctx context.Context, h Handle) (bool, error) {
 	return false, fmt.Errorf("launcher: %w", err)
 }
 
+// Uncommitted runs git status in the worktree. A removed worktree holds
+// nothing.
+func (l *LocalDev) Uncommitted(ctx context.Context, h Handle) ([]Change, error) {
+	if err := checkHandle(h); err != nil {
+		return nil, err
+	}
+	if _, err := os.Lstat(h.Worktree); errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	return gitStatus(ctx, l.Git, h.Worktree)
+}
+
 // Stop kills the tmux session and keeps the worktree and the branch, which
-// M4 pushes.
+// zt done --push pushes.
 func (l *LocalDev) Stop(ctx context.Context, h Handle) error {
 	if err := checkHandle(h); err != nil {
 		return err

@@ -223,6 +223,9 @@ type fakeLauncher struct {
 	worktree      string
 	prepEnv       map[string]string
 	prepArgs      []string
+	// uncommitted and uncommittedErr are what Uncommitted gives.
+	uncommitted    []launcher.Change
+	uncommittedErr error
 }
 
 const fakeWarning = "WARNING: the fake launcher has no sandbox."
@@ -269,6 +272,12 @@ func (f *fakeLauncher) Alive(context.Context, launcher.Handle) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.alive, nil
+}
+
+func (f *fakeLauncher) Uncommitted(context.Context, launcher.Handle) ([]launcher.Change, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.uncommitted, f.uncommittedErr
 }
 
 func (f *fakeLauncher) Stop(_ context.Context, h launcher.Handle) error {
