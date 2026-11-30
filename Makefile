@@ -84,6 +84,33 @@ e2e: ## Run the end-to-end tests (needs make build, Docker, git, curl, jq, opens
 	scripts/e2e-m5.sh
 	scripts/e2e-m5b.sh
 
+# The accounts Worker (web/accounts). These rules add it to build, test, lint and clean.
+ACCOUNTS := cd web/accounts && pnpm
+.PHONY: accounts-install build-accounts test-accounts test-accounts-e2e lint-accounts clean-accounts
+build: build-accounts
+test: test-accounts
+lint: lint-accounts
+clean: clean-accounts
+
+accounts-install: ## Install the accounts Worker's pinned dependencies (needs Node 22.18 or later and pnpm)
+	$(ACCOUNTS) install --frozen-lockfile
+
+build-accounts: accounts-install ## Bundle the accounts Worker into web/accounts/dist without deploying it
+	$(ACCOUNTS) build
+
+test-accounts: accounts-install ## Run the accounts Worker's unit tests and its Workers-runtime tests on a local D1
+	$(ACCOUNTS) test
+
+test-accounts-e2e: accounts-install ## Run the accounts Worker's Playwright test on wrangler dev (needs Chromium, and network for Turnstile)
+	$(ACCOUNTS) e2e
+
+lint-accounts: accounts-install ## Run ESLint, tsc and Prettier on the accounts Worker, and check its generated types match wrangler.jsonc
+	$(ACCOUNTS) lint
+	$(ACCOUNTS) types:check
+
+clean-accounts:
+	rm -rf web/accounts/dist
+
 e2e-openshell: build-go ## Run the stub agent in a real OpenShell sandbox (needs Docker, Go, git, curl, jq and openssl; not part of e2e)
 	LDFLAGS='$(LDFLAGS)' scripts/e2e-openshell.sh
 

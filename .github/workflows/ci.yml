@@ -64,6 +64,11 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      # The license interop test signs with web/accounts/scripts/issue-license.ts,
+      # which needs Node 22.18 or later to strip types.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
       - run: make test-integration
 
   shellcheck:
@@ -128,7 +133,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [site, docs, accounts]
+        app: [site, docs]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -145,3 +150,20 @@ jobs:
           pnpm run --if-present lint
           pnpm run --if-present test
           pnpm run --if-present build
+
+  # The accounts Worker. The Playwright test signs up, verifies by magic link,
+  # approves as the admin, and generates a license on wrangler dev with a
+  # local D1. Turnstile's test keys load challenges.cloudflare.com.
+  accounts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: make lint-accounts test-accounts build-accounts
+      - run: cd web/accounts && pnpm exec playwright install --with-deps chromium
+      - run: make test-accounts-e2e
