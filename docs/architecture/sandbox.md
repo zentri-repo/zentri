@@ -80,7 +80,7 @@ zt done
   delete the host token and state files
 ```
 
-When the bundle cannot come home, Stop keeps the sandbox and `zt done` keeps the local session, so a rerun of `zt done` tries again. `openshell sandbox delete` drops the work. Only commits come home. Since M5 slice A, `zt done` refuses before it ends anything while the sandbox holds a modified, staged, or untracked file. Once the agent has exited, nothing can commit there, so the refusal shows how to copy a file out, or how to drop the sandbox with its uncommitted files and the commits that have not come home. A sandbox with no status file, such as one from an image built before M5, also stops `zt done`, which exits 1 rather than guess.
+When the bundle cannot come home, Stop keeps the sandbox and `zt done` keeps the local session, so a rerun of `zt done` tries again. `openshell sandbox delete` drops the work. Only commits come home. Since M5 slice A, `zt done` refuses before it ends anything while the sandbox holds a modified, staged, or untracked file. Once the agent has exited, nothing can commit there, so the refusal shows how to copy a file out, and that `zt done --discard` drops the uncommitted files with the sandbox after Stop brings the commits home. It asks first on a terminal, and `--yes` skips the question. A sandbox with no status file, such as one from an image built before M5, also stops `zt done`, which exits 1 rather than guess.
 
 ## Tests
 

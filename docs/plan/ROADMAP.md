@@ -140,10 +140,10 @@ Owner decisions, 2026-11-29:
 - PRD and ADR template skills for agents ship in M5 with their tools (ADR-0007).
 
 Owner decisions, 2026-11-29 (after slice A):
-- MCP instructions name the `zentri-prd` and `zentri-adr` skills.
-- `zt done --discard` drops an exited sandbox's work after a TTY confirmation (or `--yes`).
-- `--pr` targets github.com only; GitHub Enterprise waits for a user request.
-- `zt users set-skill` sets a user's skill level (admin, or the user for themself).
+- [x] MCP instructions name the `zentri-prd` and `zentri-adr` skills.
+- [x] `zt done --discard` drops an exited sandbox's work after a TTY confirmation (or `--yes`).
+- [x] `--pr` targets github.com only; GitHub Enterprise waits for a user request.
+- [x] `zt users set-skill` sets a user's skill level (admin, or the user for themself).
 - Slice B (Slack bot, model router) is built against mocks until Slack credentials arrive.
 
 Slice order ([ADR-0009](../adr/0009-questions-decisions-approvals.md)):

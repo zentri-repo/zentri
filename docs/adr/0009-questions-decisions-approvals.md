@@ -153,6 +153,15 @@ Built on 2026-11-29 on `main`, from `cd1f1c9` to the commit that adds this entry
 - **The end-to-end test** (`e15b416`). `scripts/e2e-m5.sh`, in `make e2e`.
 - **Docs** (the commit that adds this entry). The threat model (T2, T8, T16 to T18, T21, T26, T39, and the new T43 to T46), the changelog, the README, NEEDS, the roadmap, the schema doc, and `deploy/.env.example`.
 
+### What the owner decisions after slice A built
+
+The owner decided four follow-ups on 2026-11-29 ([ROADMAP](../plan/ROADMAP.md), M5). They extend sections 2, 8, 11, and 13.
+
+- **The MCP instructions name the template skills** (`ce3d31f`). They end with "If your agent has the zentri-prd and zentri-adr skills, follow them." That holds for an agent whose kit has no skills too. They are 506 bytes, under the 512 characters Codex keeps.
+- **`zt done --discard`** (`99b50d5`). It drops the uncommitted work of a sandbox whose agent has exited. `zt done` lists the files and asks `[y/N]` on a terminal, and `--yes` skips the question. Without a terminal and without `--yes` it exits 2 and changes nothing. On a yes, Stop brings the branch's commits home as usual and deletes the sandbox with the files. `--discard` never drops work in a local worktree, in a sandbox whose agent still runs, or when `zt` cannot tell whether the agent runs. Those still exit 3. `--yes` without `--discard` is refused.
+- **`zt users set-skill HANDLE LEVEL`** (`c2f491f`, `bceaba0`). `PUT /v1/users/{user_id}/skill-level` takes `{"skill_level": "plain" | "technical" | null}` and returns the user. null clears the level, so the role decides again, and the field must be present. The action `users.skill.set` allows an admin, or the user for themself with a user token. A lead, another user, a session token, and an integration token get 403, and a user in another org reads as 404. The change and the audit entry `user.skill_level.set` commit in one transaction. Migration `00007_user_skill_level.sql` grants `zentri_app` `UPDATE` on `users.skill_level` only. `LEVEL` is `plain`, `technical`, or `default`, which sends null. `zt` resolves your own handle through `GET /v1/me` and any other through `GET /v1/users`.
+- **`--pr` stays on `github.com`** (`53b9199`). The help for `zt done` and the README say so, and that GitHub Enterprise Server waits for a user to ask for it.
+
 ### Deviations
 
 1. **The `tools/list` budget rose from 6 KiB to 8 KiB.** The unit test's result grew from 4,900 bytes with nine tools to 7,774 bytes with thirteen. ADR-0007 set no number. The test held 6 KiB, which the four tools would pass. That is about 1.9k tokens a session pays at start (inferred, at 4 bytes a token).
@@ -175,8 +184,8 @@ Built on 2026-11-29 on `main`, from `cd1f1c9` to the commit that adds this entry
 - A `technical` question goes to the session's owner even when the owner's role is below the floor. That owner cannot answer, and escalation to the leads is the way out.
 - The keyword risk floor catches a careless agent, never a hostile one (T45).
 - `duplicates_prevented` is a floor.
-- `users.skill_level` is set only when an admin creates the user through `POST /v1/users`. No CLI flag and no update route exist.
-- Nothing can commit in a sandbox whose agent has exited. `zt done` shows how to copy a file out with `openshell sandbox download`. The only other way on is `openshell sandbox delete`, which drops the branch's commits that have not come home too, and the refusal says so. An image built before M5 leaves no status file, and `zt done` then exits 1 and says how to drop the sandbox. Rebuilding the image fixes it. The status file is capped at 4 MiB.
+- A new skill level changes how later questions are phrased. A question already asked keeps the phrasing it was asked with.
+- Nothing can commit in a sandbox whose agent has exited. `zt done` shows how to copy a file out with `openshell sandbox download`, and `zt done --discard` drops the rest and brings the commits home. Keeping that work, by committing it for the user, is deferred (T39). The list `--discard` shows comes from the agent, so a hostile agent can hide a file from it. An image built before M5 leaves no status file, and `zt done` then exits 1 and says how to drop the sandbox. Rebuilding the image fixes it. The status file is capped at 4 MiB.
 - `zt done --push` shows git's own output as it is. It is the user's git, with the user's credentials, on the user's terminal.
 - `scripts/e2e-m5.sh` runs no heartbeat, so it accepts a session that is `running` or `idle` before `zt done`.
 
@@ -193,7 +202,7 @@ Built on 2026-11-29 on `main`, from `cd1f1c9` to the commit that adds this entry
 
 - On 2026-11-29, on macOS 15.7.9 arm64 with Docker Desktop 29.3.0 and Go 1.26.4, `DOCKER_CONTEXT=desktop-linux make clean build test test-integration lint e2e` passed in 500 s, with golangci-lint at 0 issues. `openshell` was not on `PATH`, so its policy lint was skipped.
 - `scripts/e2e-m5.sh` in that run had `zentri_ask` return a pending handle in 51 ms. It answered the second agent's question from reuse at similarity 0.953 with the offline `hash` embedder, and raised a decision stated as `low` to `high` because it "names a schema migration, payments". The session token, the proposer, and an engineer got 403 when they tried to approve it, and a second lead's approval passed the branch. The audit chain verified at 32 rows. `zt done` exited 3 and listed `M billing/export.go` and `?? billing/NOTES.md`.
-- Through the kit's stdio shim, `tools/list` was 13 tools and 7,628 bytes of tool JSON (`scripts/e2e-m3.sh` and `scripts/e2e-m5.sh`). The server's unit test measures the whole result at 7,774 bytes. The MCP instructions are 489 bytes.
+- Through the kit's stdio shim, `tools/list` was 13 tools and 7,628 bytes of tool JSON (`scripts/e2e-m3.sh` and `scripts/e2e-m5.sh`). The server's unit test measures the whole result at 7,774 bytes. The MCP instructions were 489 bytes then, and are 506 since they name the template skills.
 
 ## Consequences
 
