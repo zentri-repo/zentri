@@ -28,7 +28,8 @@ func TestRegistryCoversEveryKind(t *testing.T) {
 }
 
 func TestPriorityOrder(t *testing.T) {
-	order := []domain.NoticeKind{domain.NoticeUnclaimedEdit, domain.NoticeClaimConflict, domain.NoticeNote,
+	order := []domain.NoticeKind{domain.NoticeUnclaimedEdit, domain.NoticeClaimConflict,
+		domain.NoticeQuestionAnswered, domain.NoticeDecisionDecided, domain.NoticeQuestionExpired, domain.NoticeNote,
 		domain.NoticeOverlapSymbol, domain.NoticeOverlapPlan, domain.NoticeSymbolNearDuplicate,
 		domain.NoticeIntentUnblocked, domain.NoticeIntentWatcher, domain.NoticeIntentEscalated}
 	for i := 1; i < len(order); i++ {
@@ -112,6 +113,22 @@ func TestLine(t *testing.T) {
 			{domain.NoticeIntentUnblocked, map[string]any{"intent_id": "0190", "summary": strings.Repeat("s", 300),
 				"waited_on": uuid.NewString(), "waited_on_status": "abandoned"},
 				[]string{"is abandoned. Start it with zt start --queued 0190: sss"}},
+			{domain.NoticeQuestionAnswered, map[string]any{"question_id": "q1", "answer": "Use EUR.", "by": "maria", "source": "human"},
+				[]string{"@maria answered question q1: Use EUR."}},
+			{domain.NoticeQuestionAnswered, map[string]any{"question_id": "q1", "answer": strings.Repeat("a", 400), "source": "reuse"},
+				[]string{"An earlier answer fits question q1: aaa"}},
+			{domain.NoticeQuestionExpired, map[string]any{"question_id": "q1", "question": "Which currency?"},
+				[]string{"Nobody answered question q1 in time", "Which currency?"}},
+			{domain.NoticeDecisionDecided, map[string]any{"decision_id": "d1", "verdict": "rejected", "by": "lee", "title": "Drop auth"},
+				[]string{"@lee rejected decision d1. Do not ship it.", "Drop auth"}},
+			{domain.NoticeDecisionDecided, map[string]any{"decision_id": "d1", "verdict": "approved", "by": "lee", "title": "Drop auth"},
+				[]string{"@lee approved decision d1: Drop auth"}},
+			{domain.NoticeQuestionAsked, map[string]any{"question_id": "q1", "question": "Which currency?", "by": "ben", "reminder": true},
+				[]string{"Reminder: Question q1 from @ben's session: Which currency?"}},
+			{domain.NoticeQuestionEscalated, map[string]any{"question_id": "q1", "question": "Which currency?", "to": "maria"},
+				[]string{"Question q1 to @maria is still unanswered: Which currency?"}},
+			{domain.NoticeDecisionPending, map[string]any{"decision_id": "d1", "title": "Rotate keys", "by": "ben"},
+				[]string{"Decision d1 from @ben's session needs a review: Rotate keys"}},
 		} {
 			got := line(notice(t, c.kind, 2, c.p))
 			if n := utf8.RuneCountInString(got); n > MaxDigestLine {
@@ -125,6 +142,13 @@ func TestLine(t *testing.T) {
 			if !strings.HasSuffix(got, " (x2)") {
 				t.Errorf("%s line = %q, want it to end with the count", c.kind, got)
 			}
+		}
+	})
+
+	t.Run("Text renders a payload without the digest prefix", func(t *testing.T) {
+		got := Text(domain.NoticeQuestionAnswered, map[string]any{"question_id": "q1", "answer": "Yes\x1b[2J", "by": "maria"})
+		if got != "@maria answered question q1: Yes [2J" {
+			t.Errorf("Text = %q", got)
 		}
 	})
 

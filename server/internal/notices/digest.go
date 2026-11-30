@@ -39,6 +39,13 @@ type kindInfo struct {
 var registry = []kindInfo{
 	{domain.NoticeUnclaimedEdit, renderUnclaimedEdit},
 	{domain.NoticeClaimConflict, renderClaimConflict},
+	// An answer or a verdict unblocks the agent, so it comes next.
+	{domain.NoticeQuestionAnswered, renderQuestionAnswered},
+	{domain.NoticeDecisionDecided, renderDecisionDecided},
+	{domain.NoticeQuestionExpired, func(p payload) string {
+		return fmt.Sprintf("Nobody answered question %s in time. Go on with what you know, or ask again: %s",
+			p.QuestionID, p.Question)
+	}},
 	{domain.NoticeNote, renderNote},
 	{domain.NoticeOverlapSymbol, renderOverlapSymbol},
 	{domain.NoticeOverlapPlan, renderOverlapPlan},
@@ -49,6 +56,16 @@ var registry = []kindInfo{
 	}},
 	{domain.NoticeIntentEscalated, func(p payload) string {
 		return handle(p.By) + " escalated a duplicate intent to you."
+	}},
+	// People read these through /v1/me and the notification channels.
+	{domain.NoticeDecisionPending, func(p payload) string {
+		return fmt.Sprintf("%sDecision %s from %s session needs a review: %s", reminder(p), p.DecisionID, possessive(p.By), p.Title)
+	}},
+	{domain.NoticeQuestionEscalated, func(p payload) string {
+		return fmt.Sprintf("Question %s to %s is still unanswered: %s", p.QuestionID, handle(p.To), p.Question)
+	}},
+	{domain.NoticeQuestionAsked, func(p payload) string {
+		return fmt.Sprintf("%sQuestion %s from %s session: %s", reminder(p), p.QuestionID, possessive(p.By), p.Question)
 	}},
 }
 
@@ -74,6 +91,18 @@ type payload struct {
 	IntentID       string `json:"intent_id"`
 	Summary        string `json:"summary"`
 	WaitedOnStatus string `json:"waited_on_status"`
+	// QuestionID, Question, Answer, and Source describe a question. To is
+	// the person it was asked of. Reminder marks a second notice.
+	QuestionID string `json:"question_id"`
+	Question   string `json:"question"`
+	Answer     string `json:"answer"`
+	Source     string `json:"source"`
+	To         string `json:"to"`
+	Reminder   bool   `json:"reminder"`
+	// DecisionID, Title, and Verdict describe a decision.
+	DecisionID string `json:"decision_id"`
+	Title      string `json:"title"`
+	Verdict    string `json:"verdict"`
 }
 
 type party struct {
@@ -209,6 +238,58 @@ func renderIntentUnblocked(p payload) string {
 		status, p.IntentID, p.Summary)
 }
 
+func renderQuestionAnswered(p payload) string {
+	by := handle(p.By) + " answered"
+	if p.Source == string(domain.AnswerReuse) {
+		by = "An earlier answer fits"
+	}
+	return fmt.Sprintf("%s question %s: %s", by, p.QuestionID, p.Answer)
+}
+
+func renderDecisionDecided(p payload) string {
+	if p.Verdict == string(domain.VerdictRejected) {
+		return fmt.Sprintf("%s rejected decision %s. Do not ship it. Propose one that supersedes it: %s",
+			handle(p.By), p.DecisionID, p.Title)
+	}
+	return fmt.Sprintf("%s approved decision %s: %s", handle(p.By), p.DecisionID, p.Title)
+}
+
+func reminder(p payload) string {
+	if p.Reminder {
+		return "Reminder: "
+	}
+	return ""
+}
+
+func possessive(h string) string {
+	if h == "" {
+		return "a"
+	}
+	return "@" + h + "'s"
+}
+
+// Text renders one notice of kind with payload as a single line of at most
+// MaxDigestLine runes, as a digest would show it. Notification channels use
+// it, so every surface reads the same words.
+func Text(kind domain.NoticeKind, payload any) string {
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return "A " + string(kind) + " notice."
+	}
+	return render(kind, b, MaxDigestLine)
+}
+
+func render(kind domain.NoticeKind, raw json.RawMessage, room int) string {
+	var p payload
+	text := "A " + string(kind) + " notice."
+	if err := json.Unmarshal(raw, &p); err == nil {
+		if i := priority(kind); i < len(registry) {
+			text = registry[i].render(p)
+		}
+	}
+	return oneline.Truncate(oneline.Clean(text), room)
+}
+
 // kindOrder lists the registry's kinds by priority, for SQL.
 func kindOrder() []string {
 	out := make([]string, len(registry))
@@ -235,15 +316,8 @@ func line(n Notice) string {
 	if n.Count > 1 {
 		suffix = fmt.Sprintf(" (x%d)", n.Count)
 	}
-	var p payload
-	text := "A " + string(n.Kind) + " notice."
-	if err := json.Unmarshal(n.Payload, &p); err == nil {
-		if i := priority(n.Kind); i < len(registry) {
-			text = registry[i].render(p)
-		}
-	}
 	room := MaxDigestLine - utf8.RuneCountInString(prefix) - utf8.RuneCountInString(suffix)
-	return prefix + oneline.Truncate(oneline.Clean(text), room) + suffix
+	return prefix + render(n.Kind, n.Payload, room) + suffix
 }
 
 // Digest renders up to DigestSize of a session's most urgent undelivered

@@ -118,12 +118,31 @@ const (
 	// NoticeIntentUnblocked tells a user that the intent their queued intent
 	// waited on has ended.
 	NoticeIntentUnblocked NoticeKind = "intent_unblocked"
+	// NoticeQuestionAsked tells a user a session asked them a question, or
+	// reminds them once that it is still open.
+	NoticeQuestionAsked NoticeKind = "question_asked"
+	// NoticeQuestionEscalated tells a lead (or an admin) that a question went
+	// unanswered past its escalation deadline.
+	NoticeQuestionEscalated NoticeKind = "question_escalated"
+	// NoticeQuestionAnswered tells the asking session its question has an
+	// answer.
+	NoticeQuestionAnswered NoticeKind = "question_answered"
+	// NoticeQuestionExpired tells the asking session nobody answered in time.
+	NoticeQuestionExpired NoticeKind = "question_expired"
+	// NoticeDecisionPending tells a lead (or an admin) a high-risk decision
+	// waits for review, or reminds them once.
+	NoticeDecisionPending NoticeKind = "decision_pending"
+	// NoticeDecisionDecided tells the proposing session and its owner that a
+	// reviewer approved or rejected a decision.
+	NoticeDecisionDecided NoticeKind = "decision_decided"
 )
 
 // NoticeKinds mirrors notices_kind_check.
 var NoticeKinds = []NoticeKind{
 	NoticeClaimConflict, NoticeIntentEscalated, NoticeIntentWatcher, NoticeUnclaimedEdit, NoticeNote,
 	NoticeOverlapSymbol, NoticeOverlapPlan, NoticeSymbolNearDuplicate, NoticeIntentUnblocked,
+	NoticeQuestionAsked, NoticeQuestionEscalated, NoticeQuestionAnswered, NoticeQuestionExpired,
+	NoticeDecisionPending, NoticeDecisionDecided,
 }
 
 // SymbolKinds mirrors session_symbols_kind_check. Package symbols owns the
@@ -237,3 +256,148 @@ const (
 
 // ActorKinds mirrors audit_log_actor_kind_check.
 var ActorKinds = []ActorKind{ActorUser, ActorSession, ActorAdmin, ActorIntegration, ActorSystem}
+
+// SkillLevel is how a person reads a question. ADR-0009 §2.
+type SkillLevel string
+
+// The reading levels, mirrored by users_skill_level_check and
+// questions_phrased_for_check.
+const (
+	SkillPlain     SkillLevel = "plain"
+	SkillTechnical SkillLevel = "technical"
+)
+
+// SkillLevels mirrors users_skill_level_check.
+var SkillLevels = []SkillLevel{SkillPlain, SkillTechnical}
+
+// Valid reports whether l is a known level.
+func (l SkillLevel) Valid() bool { return slices.Contains(SkillLevels, l) }
+
+// SkillFor returns the reading level of a user: the admin's override when
+// set, otherwise plain below engineer and technical from engineer up.
+func SkillFor(r Role, override SkillLevel) SkillLevel {
+	if override.Valid() {
+		return override
+	}
+	if r.AtLeast(RoleEngineer) {
+		return SkillTechnical
+	}
+	return SkillPlain
+}
+
+// QuestionKind says who should answer a question.
+type QuestionKind string
+
+// The question kinds.
+const (
+	// QuestionProduct is a gap in what to build. The person who asked for
+	// the work answers it.
+	QuestionProduct QuestionKind = "product"
+	// QuestionTechnical is a gap in how to build it. The session owner
+	// answers it.
+	QuestionTechnical QuestionKind = "technical"
+)
+
+// QuestionKinds mirrors questions_kind_check.
+var QuestionKinds = []QuestionKind{QuestionProduct, QuestionTechnical}
+
+// Valid reports whether k is a known kind.
+func (k QuestionKind) Valid() bool { return slices.Contains(QuestionKinds, k) }
+
+// Floor is the lowest role that may answer a question of kind k.
+func (k QuestionKind) Floor() Role {
+	if k == QuestionTechnical {
+		return RoleEngineer
+	}
+	return RoleRequester
+}
+
+// QuestionStatus is where a question is in its life.
+type QuestionStatus string
+
+// The question states. open moves to answered or expired, never back.
+const (
+	QuestionOpen     QuestionStatus = "open"
+	QuestionAnswered QuestionStatus = "answered"
+	QuestionExpired  QuestionStatus = "expired"
+)
+
+// QuestionStatuses mirrors questions_status_check.
+var QuestionStatuses = []QuestionStatus{QuestionOpen, QuestionAnswered, QuestionExpired}
+
+// Valid reports whether s is a known state.
+func (s QuestionStatus) Valid() bool { return slices.Contains(QuestionStatuses, s) }
+
+// PhrasedBy names what wrote the text a recipient reads first.
+type PhrasedBy string
+
+// The phrasers.
+const (
+	PhrasedByTemplate PhrasedBy = "template"
+	PhrasedByLLM      PhrasedBy = "llm"
+)
+
+// PhrasedBys mirrors questions_phrased_by_check.
+var PhrasedBys = []PhrasedBy{PhrasedByTemplate, PhrasedByLLM}
+
+// AnswerSource says where an answer came from.
+type AnswerSource string
+
+// The answer sources.
+const (
+	// AnswerHuman is a person's answer.
+	AnswerHuman AnswerSource = "human"
+	// AnswerReuse copies a person's earlier answer to a similar question.
+	AnswerReuse AnswerSource = "reuse"
+)
+
+// AnswerSources mirrors answers_source_check.
+var AnswerSources = []AnswerSource{AnswerHuman, AnswerReuse}
+
+// Risk is how much review a decision needs.
+type Risk string
+
+// The risk levels.
+const (
+	RiskLow  Risk = "low"
+	RiskHigh Risk = "high"
+)
+
+// Risks mirrors decisions_risk_check and decisions_risk_stated_check.
+var Risks = []Risk{RiskLow, RiskHigh}
+
+// Valid reports whether r is a known level.
+func (r Risk) Valid() bool { return slices.Contains(Risks, r) }
+
+// DecisionStatus is where a decision is in its life.
+type DecisionStatus string
+
+// The decision states. proposed moves to accepted or rejected by review, and
+// accepted moves to superseded when a later accepted decision replaces it.
+const (
+	DecisionProposed   DecisionStatus = "proposed"
+	DecisionAccepted   DecisionStatus = "accepted"
+	DecisionRejected   DecisionStatus = "rejected"
+	DecisionSuperseded DecisionStatus = "superseded"
+)
+
+// DecisionStatuses mirrors decisions_status_check.
+var DecisionStatuses = []DecisionStatus{DecisionProposed, DecisionAccepted, DecisionRejected, DecisionSuperseded}
+
+// Valid reports whether s is a known state.
+func (s DecisionStatus) Valid() bool { return slices.Contains(DecisionStatuses, s) }
+
+// Verdict is a reviewer's call on a decision.
+type Verdict string
+
+// The verdicts.
+const (
+	VerdictApproved Verdict = "approved"
+	VerdictRejected Verdict = "rejected"
+)
+
+// Verdicts mirrors decision_reviews_verdict_check.
+var Verdicts = []Verdict{VerdictApproved, VerdictRejected}
+
+// Valid reports whether v is a known verdict.
+func (v Verdict) Valid() bool { return slices.Contains(Verdicts, v) }
