@@ -45,6 +45,7 @@ The coordinator does not connect as the table owner. It connects as `zentri_coor
 
 - It can read and insert rows in `audit_log`, and nothing else. A test checks that it cannot rewrite the log.
 - Most tables allow it no `DELETE`. The one exception is `slack_links`, so a person can unlink Slack.
+- Slack deliveries older than 30 days are deleted by `prune_slack_deliveries()`, a `SECURITY DEFINER` function owned by the `NOLOGIN` role `zentri_retention`. The coordinator may only call it. It takes no argument and reads the database's clock, so no caller can make it delete a younger row.
 - The owner role runs migrations only. Keep its password where migrations run, not in the server's environment.
 
 See [Requirements and sizing](/self-hosting/#postgres).
@@ -69,7 +70,7 @@ A user token has the scope of its user's role. A session token has only the scop
 | `checks:read` | The merge check. |
 | `metrics:read` | `GET /metrics`. |
 
-An admin creates an integration token with `POST /v1/integration-tokens`. The response shows the token once. Admins list tokens with `GET /v1/tokens` and revoke one with `POST /v1/tokens/{token_id}/revoke`. The HTTP API reference lists each route.
+An admin creates an integration token with `POST /v1/integration-tokens`. The response shows the token once. Admins list tokens with `GET /v1/tokens` and revoke one with `POST /v1/tokens/{token_id}/revoke`. The [HTTP API reference](/reference/http-api/) lists each route.
 
 `zt` never takes a token as a flag and never prints one. It refuses a config file that other users can read.
 
@@ -170,6 +171,7 @@ Rate limits are token buckets held in memory, per process. A refused call gets `
 | Session token | Token | 20 a second, burst 60 | `rate_limited` | `session_token` |
 | User, admin or integration token | Token | 10 a second, burst 30 | `rate_limited` | `user_token` |
 | Anonymous calls and failed logins | Client IP | 5 a second, burst 20 | `rate_limited` | `anonymous` |
+| Each Slack user the bot acts for | Slack team and user | 1 a second, burst 10 | `rate_limited` | `slack_user` |
 | Claim requests | Session | 60 a minute, burst 60 | `claim_rate_limited` | `claims` |
 | Notes | Session | 10 a minute, burst 10 | `note_rate_limited` | Not counted |
 | Plans | Session | 30 a minute, burst 30 | `plan_rate_limited` | Not counted |

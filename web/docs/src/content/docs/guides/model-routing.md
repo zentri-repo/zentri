@@ -149,7 +149,7 @@ With `"llm": true` and no LLM on the coordinator, the tiebreak line says:
 
 The coordinator records each change in the audit log as `router.update`, with the switches, the agents, and the terms, but not the model names.
 
-`zt router set` calls `PUT /v1/projects/{project_id}/router`, and `zt router show` calls `GET` on the same path. Both are in the HTTP API under [Reference](/reference/).
+`zt router set` calls `PUT /v1/projects/{project_id}/router`, and `zt router show` calls `GET` on the same path. Both are in the [HTTP API reference](/reference/http-api/).
 
 ## 4. Start a routed session
 

@@ -122,7 +122,7 @@ See [sessions and forks](/concepts/sessions-and-forks/).
 
 ## Not built yet
 
-- No `zt` command resolves an escalated intent. Leads get the notice and settle it with the people involved. The owner or a lead can end an intent that has no live session, as `done` or `abandoned`, with `POST /v1/intents/{intent_id}/status`. The HTTP API reference, under [Reference](/reference/), describes it.
+- No `zt` command resolves an escalated intent. Leads get the notice and settle it with the people involved. The owner or a lead can end an intent that has no live session, as `done` or `abandoned`, with `POST /v1/intents/{intent_id}/status`. The [HTTP API reference](/reference/http-api/operations/setintentstatus/) describes it.
 
 ## Related
 

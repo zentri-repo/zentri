@@ -30,7 +30,7 @@ No real Slack workspace has run the bot. Read this before you depend on it.
 | Installing `manifest.yaml` in a workspace | Not done. |
 | CI | Has not run the Slack end-to-end script. |
 
-`SLACK_MODE` defaults to `socket` in the bot's code, but Socket Mode is the part that has never run. Set `SLACK_MODE` explicitly when you run the bot, and know that `http` is the mode the tests cover. HTTP mode needs a public HTTPS URL that ends in `/slack/events`.
+`SLACK_MODE` defaults to `http`, the mode the tests cover. HTTP mode needs a public HTTPS URL that ends in `/slack/events`. Socket Mode is opt-in with `SLACK_MODE=socket`, and it has never run.
 
 ## 1. Link your Slack account
 
@@ -165,6 +165,7 @@ Or `zt slack unlink` from a terminal, which prints `Unlinked your Slack account.
 | `The matching work changed. Choose again.` | Another registration changed the match while you chose. Pick from the new choices. |
 | `No choice is open to you here. Ask a project lead.` | Your role allows none of the choices for this match. |
 | `Zentri is not reachable right now. Try again in a minute.` | The bot could not reach the coordinator. |
+| `Too many requests. Try again in N s.` | The coordinator allows each Slack user 1 request a second, with bursts of 10. `/zentri link` attempts count too. Wait the seconds shown. |
 | `This question is already closed.` or `This decision was already reviewed.` | Someone else got there first. |
 
 The bot delivers each message at least once, so a crash of the bot can post one message twice.
@@ -172,7 +173,8 @@ The bot delivers each message at least once, so a crash of the bot can post one 
 ## Limitations
 
 - Everything in [what has run and what has not](#what-has-run-and-what-has-not) applies.
-- The bot sends questions and decisions to Slack. Intent notices do not go to Slack: you are not told in Slack when someone starts, merges, or finishes your request. Ask the developer, or check `zt ls`.
+- Slack gets questions, decisions, and three intent notices: someone watches your work, a match was escalated to you as a lead, and the work your queued request waited on ended. You are not told in Slack when someone starts, merges, or finishes your request. Ask the developer, or check `zt ls`.
+- The coordinator deletes a Slack delivery 30 days after it was queued, sent or not. A bot that is down that long loses those messages. The notices stay in `zt status`.
 - A new request sends no notice to anyone. Developers find it with `zt ls`.
 - The bot serves one workspace, the one `SLACK_TEAM_ID` names.
 - A pending choice lives only in the bot's memory for 15 minutes.
