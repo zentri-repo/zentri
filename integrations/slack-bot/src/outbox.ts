@@ -3,7 +3,14 @@ import { z } from 'zod';
 import type { AckOutcome, Coordinator } from './coordinator.js';
 import { parseJson } from './json.js';
 import type { Logger } from './log.js';
-import { decisionMessage, questionMessage, textMessage } from './render.js';
+import {
+  decisionMessage,
+  escalatedMessage,
+  questionMessage,
+  textMessage,
+  unblockedMessage,
+  watcherMessage,
+} from './render.js';
 import type { Message, SlackApi, SlackFailure } from './slack.js';
 
 export const BATCH_SIZE = 10;
@@ -36,6 +43,16 @@ const DecisionPayload = z.object({
   title: z.string(),
   by,
   reminder,
+});
+const intentId = z.string().min(1).max(255);
+const IntentPayload = z.object({
+  intent_id: intentId,
+  matched_intent_id: intentId.optional().catch(undefined),
+});
+const UnblockedPayload = z.object({
+  intent_id: intentId,
+  summary: z.string().optional().catch(undefined),
+  waited_on_status: z.string().max(50).optional().catch(undefined),
 });
 
 export interface OutboxOptions {
@@ -161,6 +178,31 @@ export function renderDelivery({
           title: decision.data.title,
           by: decision.data.by,
           reminder: decision.data.reminder === true,
+        });
+      }
+      break;
+    }
+    case 'intent_watcher':
+    case 'intent_escalated': {
+      const intent = IntentPayload.safeParse(data);
+      if (intent.success) {
+        const render = kind === 'intent_watcher' ? watcherMessage : escalatedMessage;
+        return render({
+          text,
+          intentId: intent.data.intent_id,
+          matchedIntentId: intent.data.matched_intent_id,
+        });
+      }
+      break;
+    }
+    case 'intent_unblocked': {
+      const unblocked = UnblockedPayload.safeParse(data);
+      if (unblocked.success) {
+        return unblockedMessage({
+          text,
+          intentId: unblocked.data.intent_id,
+          summary: unblocked.data.summary,
+          waitedOnStatus: unblocked.data.waited_on_status,
         });
       }
       break;

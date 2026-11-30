@@ -23,7 +23,7 @@ while IFS= read -r -d '' file; do
     failed=1
   fi
 done < <(find . \
-  \( -name .git -o -name node_modules -o -name vendor -o -name dist -o -name bin \) -prune -o \
+  \( -name .git -o -name node_modules -o -name vendor -o -name dist -o -name bin -o -name .astro \) -prune -o \
   -type f \( -name '*.go' -o -name '*.ts' -o -name '*.tsx' -o -name '*.sh' \) -print0)
 
 if [ "$failed" -ne 0 ]; then

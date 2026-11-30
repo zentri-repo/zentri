@@ -25,6 +25,7 @@ type Metrics struct {
 	intents      *prometheus.CounterVec
 	degraded     *prometheus.CounterVec
 	deliveries   *prometheus.CounterVec
+	pruned       prometheus.Counter
 }
 
 // NewMetrics registers the coordinator's metrics plus the Go runtime and
@@ -65,13 +66,17 @@ func NewMetrics() *Metrics {
 			Name: "zentri_slack_deliveries_total",
 			Help: "Slack delivery acknowledgements and expiries: delivered, retried, dead.",
 		}, []string{"outcome"}),
+		pruned: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "zentri_slack_deliveries_pruned_total",
+			Help: "Slack delivery rows the retention prune deleted for being older than 30 days.",
+		}),
 	}
 	m.reg.MustRegister(
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 		m.httpRequests, m.httpDuration, m.claims, m.abandoned, m.rateLimited, m.intents, m.degraded,
 	)
-	m.reg.MustRegister(m.deliveries)
+	m.reg.MustRegister(m.deliveries, m.pruned)
 	return m
 }
 
@@ -142,4 +147,13 @@ func (m *Metrics) SlackDelivery(outcome string, n int) {
 		return
 	}
 	m.deliveries.WithLabelValues(outcome).Add(float64(n))
+}
+
+// SlackDeliveriesPruned counts n Slack delivery rows the retention prune
+// deleted.
+func (m *Metrics) SlackDeliveriesPruned(n int64) {
+	if m == nil || n == 0 {
+		return
+	}
+	m.pruned.Add(float64(n))
 }

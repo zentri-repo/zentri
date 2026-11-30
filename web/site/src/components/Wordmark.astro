@@ -1,0 +1,41 @@
+---
+// SPDX-License-Identifier: Apache-2.0
+// The "zentri" wordmark: square monoline letters on a 2.6-unit stroke, drawn
+// as paths so it needs no font. The dot of the i is the one accent square.
+// public/favicon.svg reuses the z and the dot.
+interface Props {
+  class?: string;
+}
+const { class: className } = Astro.props;
+---
+
+<svg
+  class={className}
+  viewBox="0 0 76 20"
+  role="img"
+  aria-label="Zentri"
+  xmlns="http://www.w3.org/2000/svg"
+>
+  <g
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2.6"
+    stroke-linecap="square"
+    stroke-linejoin="miter"
+    stroke-miterlimit="2"
+  >
+    <path d="M1.3 6H11.3L1.3 18H11.3"></path>
+    <path d="M26.9 18H16.9V6H26.9V12H16.9"></path>
+    <path d="M32.5 18V6H42.5V18"></path>
+    <path d="M51.1 1.3V18H55.6M48.1 6H55.6"></path>
+    <path d="M61.2 18V6H68.2"></path>
+    <path d="M73.8 6V18"></path>
+  </g>
+  <rect class="wordmark-dot" x="72.5" y="0" width="2.6" height="2.6"></rect>
+</svg>
+
+<style>
+  .wordmark-dot {
+    fill: var(--accent-mark);
+  }
+</style>

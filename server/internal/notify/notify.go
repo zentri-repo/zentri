@@ -14,7 +14,6 @@ import (
 
 	"zentri.dev/zentri/server/internal/domain"
 	"zentri.dev/zentri/server/internal/notices"
-	"zentri.dev/zentri/server/internal/slack"
 )
 
 // Message is one notification to one recipient.
@@ -76,8 +75,8 @@ func (b *Batch) Messages() []Message {
 }
 
 // Commit writes every message as an in-app notice inside tx. A user message
-// to someone with a Slack link also gets a row in the Slack outbox, in the
-// same transaction (ADR-0010 section 6).
+// to someone with a Slack link also gets a row in the Slack outbox, which
+// notices.InsertUser writes in the same transaction (ADR-0010 section 6).
 func (b *Batch) Commit(ctx context.Context, tx pgx.Tx, now time.Time) error {
 	for _, m := range b.msgs {
 		var err error
@@ -86,9 +85,6 @@ func (b *Batch) Commit(ctx context.Context, tx pgx.Tx, now time.Time) error {
 			err = notices.Insert(ctx, tx, now, m.SessionID, m.Kind, m.DedupKey, m.Payload)
 		case m.UserID != uuid.Nil && m.SessionID == uuid.Nil:
 			err = notices.InsertUser(ctx, tx, now, m.UserID, m.Kind, m.Payload)
-			if err == nil {
-				err = slack.EnqueueUser(ctx, tx, now, m.UserID, m.Kind, m.Text, m.Payload)
-			}
 		default:
 			err = fmt.Errorf("notify: %s message names %v and %v, want exactly one recipient", m.Kind, m.UserID, m.SessionID)
 		}

@@ -36,7 +36,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - run: make lint-go
+      - run: make lint-go lint-workflows
 
   integration:
     runs-on: ubuntu-latest
@@ -79,6 +79,19 @@ jobs:
           persist-credentials: false
       # shellcheck is preinstalled on ubuntu-latest.
       - run: find scripts deploy integrations -name '*.sh' -print0 | xargs -0 -r shellcheck
+
+  # install.sh, and install.ps1 under the preinstalled pwsh, against signed
+  # fake releases on 127.0.0.1. ZENTRI_TEST_REQUIRE_PWSH fails the job if
+  # pwsh goes missing instead of skipping its cases.
+  install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: make test-install
+        env:
+          ZENTRI_TEST_REQUIRE_PWSH: "1"
 
   license-headers:
     runs-on: ubuntu-latest
@@ -141,6 +154,13 @@ jobs:
       - name: Skip until web/${{ matrix.app }}/package.json exists
         if: hashFiles(format('web/{0}/package.json', matrix.app)) == ''
         run: echo "web/${{ matrix.app }} has no package.json yet (M6)."
+      - uses: actions/setup-node@v7
+        if: hashFiles(format('web/{0}/package.json', matrix.app)) != ''
+        with:
+          node-version: 22
+      # The docs build fails on a broken internal link (ADR-0012). test:e2e
+      # runs the WCAG 2.2 AA checks and lighthouse fails under 95 in any
+      # category, both on the built output with the runner's Google Chrome.
       - name: Install, lint, test, build
         if: hashFiles(format('web/{0}/package.json', matrix.app)) != ''
         working-directory: web/${{ matrix.app }}
@@ -150,6 +170,8 @@ jobs:
           pnpm run --if-present lint
           pnpm run --if-present test
           pnpm run --if-present build
+          pnpm run --if-present test:e2e
+          pnpm run --if-present lighthouse
 
   # The accounts Worker. The Playwright test signs up, verifies by magic link,
   # approves as the admin, and generates a license on wrangler dev with a

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"github.com/spf13/cobra"
@@ -17,11 +18,17 @@ import (
 )
 
 func newRootCmd() *cobra.Command {
-	name := filepath.Base(os.Args[0])
-	if name != "zt" {
-		name = "zentri"
+	return app.NewRoot(commandName(os.Args[0]), app.SystemDeps())
+}
+
+// commandName is "zt" when the binary runs as zt (a symlink, or the zt.exe
+// hard link the Windows installer makes) and "zentri" otherwise.
+func commandName(arg0 string) string {
+	name := strings.TrimSuffix(strings.ToLower(filepath.Base(arg0)), ".exe")
+	if name == "zt" {
+		return "zt"
 	}
-	return app.NewRoot(name, app.SystemDeps())
+	return "zentri"
 }
 
 func main() {

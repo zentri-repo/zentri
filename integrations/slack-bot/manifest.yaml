@@ -1,12 +1,18 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# Slack app manifest for the Zentri bot in Socket Mode (ADR-0010 section 9).
-# Create the app from this file at https://api.slack.com/apps.
+# Slack app manifest for the Zentri bot in HTTP mode, the default
+# (ADR-0010 section 9). Create the app from this file at
+# https://api.slack.com/apps.
 #
-# HTTP mode changes three lines, each marked "HTTP mode" below:
-#   1. features.slash_commands[0].url gets https://<your host>/slack/events.
-#   2. settings.interactivity.request_url gets https://<your host>/slack/events.
-#   3. settings.socket_mode_enabled becomes false.
+# Replace https://bot.example.com in both URLs with the public HTTPS origin
+# that reaches the bot. Slack sends every slash command and every click to
+# <origin>/slack/events.
+#
+# Socket Mode (SLACK_MODE=socket) changes three lines, each marked
+# "Socket Mode" below:
+#   1. Drop features.slash_commands[0].url.
+#   2. Drop settings.interactivity.request_url.
+#   3. settings.socket_mode_enabled becomes true.
 _metadata:
   major_version: 2
   minor_version: 1
@@ -24,10 +30,11 @@ features:
     always_online: false
   slash_commands:
     - command: /zentri
+      # Socket Mode: drop this line.
+      url: https://bot.example.com/slack/events
       description: Link your account, ask for work, or get help
       usage_hint: link <code> | request <project> <what you need> | unlink | help
       should_escape: false
-      # HTTP mode: url: https://<your host>/slack/events
 oauth_config:
   scopes:
     bot:
@@ -36,8 +43,9 @@ oauth_config:
 settings:
   interactivity:
     is_enabled: true
-    # HTTP mode: request_url: https://<your host>/slack/events
+    # Socket Mode: drop this line.
+    request_url: https://bot.example.com/slack/events
   org_deploy_enabled: false
-  # HTTP mode: socket_mode_enabled: false
-  socket_mode_enabled: true
+  # Socket Mode: socket_mode_enabled: true
+  socket_mode_enabled: false
   token_rotation_enabled: false

@@ -140,7 +140,7 @@ Environment:
 	}
 	cmd.Flags().StringVar(&addr, "addr", envOr(envAddr, ":8080"), "listen address (env "+envAddr+")")
 	cmd.Flags().BoolVar(&noMigrate, "no-migrate", false, "skip applying migrations at start")
-	cmd.Flags().DurationVar(&sweepInterval, "sweep-interval", time.Minute, "how often to abandon stale sessions, expire claims, and run the question and decision sweeps")
+	cmd.Flags().DurationVar(&sweepInterval, "sweep-interval", time.Minute, "how often to abandon stale sessions, expire claims, run the question and decision sweeps, and prune Slack deliveries older than 30 days")
 	cmd.Flags().DurationVar(&reembedInterval, "reembed-interval", time.Minute, "how often to embed intents stored while the embedder was down")
 	return cmd
 }
@@ -215,6 +215,7 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 	questionSvc := questions.NewService(pool, clk, questions.Config{Intents: intentSvc, Phraser: models.Phraser,
 		Notifier: notifier}, log)
 	decisionSvc := decisions.NewService(pool, clk, decisions.Config{Intents: intentSvc, Notifier: notifier}, log)
+	slackSvc := slack.NewService(pool, clk, metrics, log, retryBase)
 
 	if _, err := authSvc.Bootstrap(ctx, os.Getenv(envAdminToken), stdout); err != nil {
 		return err
@@ -256,7 +257,7 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 			Log:           log,
 			Clock:         clk,
 			// Identity links and the delivery outbox (ADR-0010).
-			Slack:   slack.NewService(pool, clk, metrics, retryBase),
+			Slack:   slackSvc,
 			License: licenseSvc,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
@@ -273,6 +274,7 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 	go questionSvc.Run(sweepCtx, cfg.sweepInterval)
 	go decisionSvc.Run(sweepCtx, cfg.sweepInterval)
 	go licenseSvc.Run(sweepCtx, time.Hour)
+	go slackSvc.Run(sweepCtx, cfg.sweepInterval)
 
 	go func() {
 		<-ctx.Done()

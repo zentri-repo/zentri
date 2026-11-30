@@ -1,0 +1,20 @@
+---
+// SPDX-License-Identifier: Apache-2.0
+import { getEntry, render } from 'astro:content';
+import Prose from '../layouts/Prose.astro';
+import { pages } from '../lib/pages';
+import { site } from '../site.config';
+
+const entry = await getEntry('changelog', 'changelog');
+if (!entry) throw new Error('CHANGELOG.md did not load');
+const { Content } = await render(entry);
+---
+
+<Prose page={pages.changelog}>
+  <p slot="meta" class="mt-6 text-lg sm:text-xl">
+    This page is built from <a href={`${site.repoUrl}/blob/main/CHANGELOG.md`}>CHANGELOG.md</a> when
+    the site is built. Zentri is pre-alpha and has no release yet, so every change is under
+    Unreleased.
+  </p>
+  <Content />
+</Prose>

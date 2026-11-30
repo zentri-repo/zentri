@@ -9,24 +9,27 @@ All participants follow the [Code of Conduct](CODE_OF_CONDUCT.md). Report securi
 You need:
 
 - Go, at the version in `go.mod` or newer
-- Node 22.19 or later and pnpm, for the Slack bot in `integrations/slack-bot`. `corepack enable` provides the pnpm version that its `package.json` pins
+- Node 22.19 or later and pnpm, for the Slack bot in `integrations/slack-bot`, and Node 22.23.4 or later for the site and docs in `web/site` and `web/docs`. `corepack enable` provides the pnpm version that each `package.json` pins
+- Google Chrome, for the web packages' accessibility tests in `make test` and for `make lighthouse`
 - Docker with Compose v2, for `make dev`, `make test-integration`, and `make e2e`
 - `shellcheck`, for `make lint`
 - `make`, `git`, `curl`, `jq`, `openssl`, and `python3`, the last three for `make e2e`
 
-`make lint` and `make release-dry-run` run golangci-lint and GoReleaser through `go run` at pinned versions, so you do not install them.
+`make lint` and `make release-dry-run` run golangci-lint, actionlint, and GoReleaser through `go run` at pinned versions, and `make release-dry-run` builds its pinned Syft into `bin/tools`, so you do not install them. `make release-dry-run` also needs Docker, `ssh-keygen` from OpenSSH 8.1 or later, and `python3`.
 
 | Target | What it does |
 | --- | --- |
 | `make help` | List the targets |
-| `make build` | Build `bin/zentri`, `bin/zentri-server`, and the `bin/zt` symlink (static, `CGO_ENABLED=0`), and the Slack bot into `integrations/slack-bot/dist` |
-| `make test` | Go unit tests with the race detector, the terminal kit's smoke test, and the Slack bot's Vitest suite |
+| `make build` | Build `bin/zentri`, `bin/zentri-server`, and the `bin/zt` symlink (static, `CGO_ENABLED=0`), the Slack bot into `integrations/slack-bot/dist`, and the site and docs into `web/*/dist` |
+| `make test` | Go unit tests with the race detector, the terminal kit's smoke test, the Slack bot's Vitest suite, the web unit and accessibility tests, and the installer tests (`install.ps1` too when `pwsh` is on PATH) |
 | `make test-integration` | Tests behind the `integration` build tag. They read `ZENTRI_TEST_DATABASE_URL`, or start a throwaway Postgres container. |
-| `make lint` | golangci-lint, shellcheck, the license-header check, the OpenShell policy check, and ESLint, `tsc`, and Prettier on the Slack bot |
+| `make lint` | golangci-lint, shellcheck, the license-header check, the OpenShell policy check, actionlint on the workflows, ESLint, `tsc`, and Prettier on the Slack bot, and ESLint, `astro check`, and Prettier on the site and docs |
 | `make dev` | Run Postgres (pgvector) and the coordinator with Docker Compose |
 | `make e2e` | One end-to-end script per milestone, `scripts/e2e-m0.sh` to `scripts/e2e-m5b.sh`. Each brings up its own Compose project and removes it. Run `make build` first. |
-| `make release-dry-run` | A GoReleaser snapshot build into `dist/`. Nothing is published. |
-| `make clean` | Remove `bin/`, `dist/`, and `integrations/slack-bot/dist/` |
+| `make release-dry-run` | A GoReleaser snapshot of every release artifact into `dist/`, signed with a throwaway key, then checked and installed from `127.0.0.1` ([ADR-0014](docs/adr/0014-distribution-and-deploy.md)). Nothing is published. |
+| `make docs-gen` | Regenerate the docs reference pages from the code. `go test` fails while one is stale. |
+| `make lighthouse` | Lighthouse CI on the built site and docs. Every category must score 95 or more. |
+| `make clean` | Remove `bin/`, `dist/`, `integrations/slack-bot/dist/`, and `web/*/dist/` |
 
 To run the stack locally:
 

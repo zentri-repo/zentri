@@ -1,0 +1,47 @@
+{
+  "name": "zentri-docs",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The docs.zentri.dev documentation site (ADR-0012).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "packageManager": "pnpm@11.1.1",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build && pnpm run linkcheck",
+    "preview": "astro preview",
+    "lint": "eslint . && astro check && prettier --check .",
+    "format": "prettier --write .",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "lighthouse": "lhci autorun",
+    "linkcheck": "linkinator dist --recurse --skip '^(https?:)?//(?!(localhost|127\\.0\\.0\\.1)[:/])' --verbosity error"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "0.43.2",
+    "astro": "7.4.13",
+    "sharp": "0.35.6",
+    "starlight-links-validator": "0.27.1",
+    "starlight-openapi": "0.27.1"
+  },
+  "devDependencies": {
+    "@astrojs/check": "0.9.12",
+    "@axe-core/playwright": "4.14.1",
+    "@eslint/js": "10.0.1",
+    "@lhci/cli": "0.16.1",
+    "@playwright/test": "1.65.1",
+    "@types/node": "22.20.7",
+    "eslint": "10.16.0",
+    "eslint-plugin-astro": "3.2.3",
+    "eslint-plugin-jsx-a11y-x": "0.2.0",
+    "linkinator": "8.1.0",
+    "prettier": "3.10.1",
+    "prettier-plugin-astro": "1.1.2",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0",
+    "vitest": "5.1.2"
+  }
+}

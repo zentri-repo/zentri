@@ -1,0 +1,192 @@
+---
+// SPDX-License-Identifier: Apache-2.0
+import Base from '../layouts/Base.astro';
+import { pages } from '../lib/pages';
+import { placeholders as p, site } from '../site.config';
+
+const file = (path: string) => `${site.repoUrl}/blob/main/${path}`;
+const adr0002 = file('docs/adr/0002-open-core-boundary.md');
+
+// ADR-0002, decision 1.
+const core = [
+  'The intent registry and duplicate detection',
+  'File claims and live overlap detection',
+  'Questions, decisions, PRDs, and single-approver approvals',
+  'The MCP server, every agent kit, and the git pre-commit hook',
+  'The OpenShell and local-dev launchers',
+  'The CLI, the GitHub merge check, and the Slack bot',
+  'The model router, metrics, zt stats, and the hash-chained audit log',
+];
+
+// ADR-0002, decision 2.
+const ee = [
+  'SSO with OIDC and SAML, and SCIM provisioning',
+  'Audit log export and streaming to a SIEM',
+  'Several organizations in one install',
+  'Approval policy rules, such as several approvers, rules per path, and separation of duties',
+  'Slack intake channels, triage queues, and digests',
+  'Analytics and cost reports across projects',
+];
+---
+
+<Base page={pages.openSource}>
+  <section class="wrap pt-14 sm:pt-20" aria-labelledby="os-title">
+    <h1 id="os-title" class="text-4xl sm:text-6xl">
+      Open source
+    </h1>
+    <p class="mt-6 max-w-2xl text-lg sm:text-xl">
+      Everything outside the <code>ee/</code> directory is Apache-2.0. The line is drawn so a team
+      can stop duplicate work, claim files, sandbox sessions, and block bad merges without paying.
+    </p>
+    <p class="mt-4 max-w-2xl">
+      <a href={adr0002}>ADR-0002</a> sets the boundary. Its rules are below.
+    </p>
+  </section>
+
+  <div class="wrap mt-14 grid gap-6 lg:grid-cols-2">
+    <section class="side side-core" aria-labelledby="core">
+      <h2 id="core" class="text-2xl sm:text-3xl">
+        The core: Apache-2.0
+      </h2>
+      <p class="mt-3">
+        You can use, change, and share it under the <a href={file('LICENSE')}>Apache License 2.0</a>
+        . It includes:
+      </p>
+      <ul class="list mt-5">
+        {core.map((item) => (
+          <li>{item}</li>
+        ))}
+      </ul>
+    </section>
+    <section class="side" aria-labelledby="ee">
+      <h2 id="ee" class="text-2xl sm:text-3xl">
+        <code>ee/</code>: source-available
+      </h2>
+      <p class="mt-3">
+        Code under <code>ee/</code> will use the Zentri Enterprise License. The directory holds no
+        code yet. It is planned to cover:
+      </p>
+      <ul class="list mt-5">
+        {ee.map((item) => (
+          <li>{item}</li>
+        ))}
+      </ul>
+    </section>
+  </div>
+
+  <div class="wrap mt-20">
+    <div class="prose">
+      <h2 id="ee-license">
+        The <code>ee/</code> license is a draft
+      </h2>
+      <p class="notice">
+        The license text in <a href={file('ee/LICENSE')}>ee/LICENSE</a> is a placeholder. It is not
+        in force. It needs legal review and the licensor's legal entity name. It grants no rights
+        and imposes no obligations until a final version replaces it.
+      </p>
+      <p>The draft terms, which the owner approved, say in short that you may:</p>
+      <ul>
+        <li>read, copy, and study the source;</li>
+        <li>use it for development and testing without a license key;</li>
+        <li>use it in production only with a valid license key;</li>
+        <li>change it for your own internal use.</li>
+      </ul>
+      <p>
+        You may not redistribute it or offer it as a hosted service, and you may not work around the
+        license key check.
+      </p>
+
+      <h2 id="rules">How the line holds</h2>
+      <ul>
+        <li>
+          Core code never imports <code>ee/</code>. Packages in <code>ee/</code> register through
+          interfaces the core defines.
+        </li>
+        <li>
+          A license key gates <code>ee/</code> features at runtime. Core features never change
+          behavior because of license state.
+        </li>
+        <li>
+          The key is signed with Ed25519, and the coordinator checks it offline. It never phones
+          home. When a key expires, <code>ee/</code> features stop after a 30-day grace period.
+        </li>
+        <li>
+          A build with <code>-tags oss</code> leaves <code>ee/</code> out, for a binary that is
+          Apache-2.0 only.
+        </li>
+        <li>
+          A security fix in the core never waits on a change in <code>ee/</code>.
+        </li>
+        <li>
+          New features go in the core by default. A pull request that adds code to <code>ee/</code>{' '}
+          must say why.
+        </li>
+      </ul>
+      <p>
+        These are the rules ADR-0002 sets. Since <code>ee/</code> has no code yet, the license key
+        check and the <code>-tags oss</code> build are not built yet either.
+      </p>
+
+      <h2 id="governance">Governance</h2>
+      <p>
+        Zentri is early, and one lead maintainer, the project owner, has the final say on the
+        roadmap, design decisions, releases, and merges. Decisions happen in public, in issues, pull
+        requests, and ADRs. Security reports are the one exception.
+      </p>
+      <p>
+        Most changes merge after one maintainer approves and CI passes. A decision that is hard to
+        reverse needs an ADR, which anyone can propose.
+      </p>
+      <p>
+        A contributor can become a maintainer after at least three months of sustained
+        contributions, such as code, reviews, docs, or triage. When the project has at least three
+        active maintainers, one of them from outside {p.legalEntity}, a maintainer council will
+        replace the single lead. <a href={file('GOVERNANCE.md')}>Read GOVERNANCE.md</a>.
+      </p>
+
+      <h2 id="contribute">How to contribute</h2>
+      <ul>
+        <li>
+          Sign off every commit with <code>git commit -s</code>. The sign-off certifies the
+          Developer Certificate of Origin 1.1.
+        </li>
+        <li>
+          Write commit messages as Conventional Commits, for example{' '}
+          <code>feat(cli): add zt claim</code>.
+        </li>
+        <li>Keep each pull request to one change, with tests for the behavior it changes.</li>
+        <li>Add a line to CHANGELOG.md for any change a user can see.</li>
+        <li>Start every source file with an SPDX license header.</li>
+        <li>
+          Propose a decision that is hard to reverse as an ADR in <code>docs/adr/</code>.
+        </li>
+        <li>
+          Follow the <a href={file('CODE_OF_CONDUCT.md')}>Code of Conduct</a>.
+        </li>
+      </ul>
+      <p>
+        <a href={file('CONTRIBUTING.md')}>CONTRIBUTING.md</a> has the development setup and every
+        make target. Report security issues privately, as the <a href="/security/">security page</a>{' '}
+        says, never in a public issue.
+      </p>
+    </div>
+  </div>
+</Base>
+
+<style>
+  .side {
+    padding: 1.75rem;
+    border: 1px solid var(--line);
+    border-radius: 0.5rem;
+  }
+
+  .side-core {
+    border-color: var(--accent-edge);
+    box-shadow: inset 0 4px 0 var(--accent-mark);
+  }
+
+  .list li {
+    padding-block: 0.625rem;
+    border-top: 1px solid var(--line);
+  }
+</style>

@@ -8,6 +8,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- The `zentri.dev` marketing site (M6 slice A, [ADR-0012](docs/adr/0012-website-and-docs.md)) in `web/site`, with Astro and Tailwind: home, pricing, open source, security, an MDX blog with the launch post as a draft, a changelog page read from this file, drafts of the Terms, Privacy, and Acceptable Use pages marked for legal review, `/.well-known/security.txt`, the `go-import` page for `zentri.dev/zentri`, a sitemap, `robots.txt`, RSS, and an Open Graph image for each page. It has dark and light mode and a text wordmark, and makes no third-party request. Analytics stay off unless a build sets `PUBLIC_ANALYTICS`. Every placeholder lives in `web/site/src/site.config.ts`.
+- The `docs.zentri.dev` documentation in `web/docs`, with Astro Starlight and Pagefind search: getting started, concepts, guides, agents, integrations, self-hosting, compliance, contributing, and reference. Tests named `TestReferenceDocs*` generate the CLI, server CLI, MCP tools, configuration, environment, and metrics references from the code. `make docs-gen` rewrites them, and `go test` fails while one is stale or the code gains something its page would miss. The HTTP API reference renders from `openapi.yaml`.
+- Web checks in `make build test lint` and the CI `web` job: ESLint, `astro check`, Prettier, Vitest, a link check on every build, Playwright with axe for WCAG 2.2 AA in light and dark mode, and Lighthouse CI at 95 or more in every category. Nothing is deployed.
+- Installers (M6 slice C, [ADR-0014](docs/adr/0014-distribution-and-deploy.md)). `deploy/install/install.sh`, POSIX sh, and `install.ps1`, for Windows PowerShell 5.1 and PowerShell 7, pick the archive for the OS and CPU, download it from GitHub Releases, check `checksums.txt.sig` with `ssh-keygen -Y verify` against the release key they embed and the archive's SHA-256 against that list, and install `zentri` and `zt`. Each check fails closed. `make test-install` runs 21 cases for `install.sh`, and 10 more for `install.ps1` when `pwsh` is on PATH, against signed fake releases on `127.0.0.1`. The release key is a placeholder until the owner's key ceremony, so every install stops at the signature check until then.
+- A release pipeline that has never published. `.goreleaser.yaml` builds ten version-less archives, an SPDX SBOM for each, `checksums.txt` and its SSH signature, a multi-arch `zentri-server` image for GHCR, and a Homebrew cask for `zentri-repo/homebrew-tap`. `make release-dry-run` runs it as a snapshot signed with a throwaway key, checks every archive, checksum, SBOM, the signature, the cask, and both images, and installs from the snapshot through `install.sh`. `release.yml` publishes a draft release only for a `v*` tag, with `ZENTRI_RELEASE_ENABLED` set and an approval of the `release` environment, and signs the images with keyless cosign.
+- Deploys as code for `zentri.dev`, `docs.`, `get.`, and `accounts.`, never run. `deploy/cloudflare` holds a `wrangler.jsonc` per Pages project, and `get` serves the installers as `text/plain`, with `/` returning `install.sh`. `deploy-web.yml` runs only by hand on `main`, with `ZENTRI_DEPLOY_ENABLED` set and an approval of its environment. [DEPLOY.md](docs/plan/DEPLOY.md) is the owner's runbook, with the DNS records, the key ceremony, and the first release.
+- `make lint` runs actionlint on the workflows.
+- The coordinator deletes `slack_deliveries` rows more than 30 days old on each sweep through `prune_slack_deliveries()`, a function owned by the new NOLOGIN role `zentri_retention`, and counts them in `zentri_slack_deliveries_pruned_total`. The app role still cannot delete from the table. Migration `00012` must run as a superuser or a member of `zentri_retention`.
+- Watcher, escalation, and unblocked notices reach a linked user in Slack through the outbox, written with the notice in `notices.InsertUser`.
+- Each Slack user the bot acts for has a rate limit of their own, 1 a second with bursts of 10, inside the bot token's. A refusal is 429 with `Retry-After`, counted as `zentri_rate_limited_total{limiter="slack_user"}`, and the bot tells the person how long to wait.
+- `scripts/e2e-m5b.sh` shows a watcher notice reach Slack and the first sweep prune a 31-day-old delivery.
 - The Slack bot (M5 slice B), as ADR-0010 designs it, in `integrations/slack-bot` with Slack Bolt, TypeScript, and Node 22.19 or later. `/zentri link`, `request`, `unlink`, and `help`, an **Answer** form for questions, and **Approve** and **Reject** for decisions. Each call goes to the coordinator as the verified Slack user in `Zentri-Slack-User`, so `authorize()` decides it, and a refusal comes back as a private message. A request shows the duplicate check and a button for each choice the coordinator allows. The outbox loop leases deliveries, posts them as direct messages, and acknowledges each as delivered, retry (with Slack's `Retry-After`), or failed. HTTP mode verifies Slack's signature, a 5 minute window, replays, and the team. Logs carry no message text and no token. Its Vitest suite runs it against a fake Slack and a fake coordinator, and `scripts/e2e-m5b.sh` runs it between a fake Slack and the real coordinator. No real Slack workspace has run it. `make build`, `make test`, and `make lint` include it, and CI runs it in the `slack-bot` job.
 - The coordinator side of the Slack bot (M5 slice B), designed in ADR-0010:
   - Identity links. `zt slack link` prints a single-use code once, valid for 10 minutes, and the person types `/zentri link <code>` in Slack. An admin mints one for another user with `--user <handle>`. Linking again replaces the old link. `zt slack unlink [--user <handle>]` and `zt slack status`. Every link, replacement, and unlink is in the audit chain.
@@ -127,6 +138,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The Slack bot runs in HTTP mode by default. Socket Mode is opt-in with `SLACK_MODE=socket`, and `manifest.yaml` is the HTTP manifest.
+- `--sweep-interval` also paces the prune of Slack deliveries.
 - `/metrics` needs a bearer token when the coordinator listens beyond loopback, which includes Compose, where it listens on `:8080` in its container. An admin token passes, and so does an integration token with the new scope `metrics:read` (`POST /v1/integration-tokens`). On `127.0.0.1`, `::1`, or `localhost` it stays public (ADR-0008).
 - `zt done` no longer says that M4 automates the push and the pull request. Zentri does not push or open one.
 - `zt done` refuses a session with uncommitted work, where M4 deleted a sandbox's uncommitted work. Without `--push` it says that it pushed nothing and how to push.
@@ -151,5 +164,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Apache-2.0 `LICENSE` and `NOTICE`, and a draft `ee/LICENSE` that is not in force.
 - `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` (Contributor Covenant 2.1), `SECURITY.md`, and `GOVERNANCE.md`.
 - ADR-0001 to ADR-0004: languages and monorepo layout, open-core boundary, auth model and tokens, and sandbox strategy.
+
+### Fixed
+
+- `scripts/e2e-m5b.sh` no longer fails when a pending-request key starts with a dash.
 
 [Unreleased]: https://github.com/zentri-repo/zentri/commits/main

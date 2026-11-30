@@ -1,0 +1,47 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Starlight's search button is named "Search" but also shows its shortcut,
+   so its visible text is not part of its accessible name (WCAG 2.5.3, axe
+   label-content-name-mismatch). Hide the hint. aria-keyshortcuts still
+   announces Ctrl+K, and the shortcut still works. */
+site-search button[data-open-modal] > kbd {
+  display: none !important;
+}
+
+/* starlight-openapi colors its "required" labels --sl-color-red, which is
+   3.1:1 on the HTTP API pages' panels (WCAG 1.4.3 needs 4.5:1). The high
+   variant passes in both themes. !important beats the plugin's scoped
+   selector without copying its generated attribute. */
+.sl-openapi-key-required,
+.sl-openapi-request-body-required {
+  color: var(--sl-color-red-high) !important;
+}
+
+/* The plugin also paints its example code blocks --sl-color-gray-5.
+   Expressive Code tunes its syntax colors for its own background, and some
+   fall to 3.4:1 on the gray. Give the examples that background back. */
+.sl-openapi-example div.expressive-code .frame pre {
+  background-color: var(--ec-codeBg) !important;
+}
+
+/* Starlight's tabs show unselected labels in --sl-color-gray-3, which is
+   4.48:1 on the plugin's gray panels in dark mode. Gray-2 passes. */
+.sl-openapi-section-panel starlight-tabs [role='tab'][aria-selected='false'] {
+  color: var(--sl-color-gray-2) !important;
+}
+
+/* The plugin scrolls a long operation path sideways in a box that cannot
+   take focus, so a keyboard cannot scroll it (axe
+   scrollable-region-focusable). Wrap the path instead. */
+.sl-openapi-operation-method-path {
+  overflow-x: visible !important;
+  overflow-wrap: anywhere;
+}
+
+/* Long identifiers in tables (environment variables, metric names, flags)
+   may break anywhere, so a reference table fits the column on a desktop
+   screen instead of scrolling. A table that still scrolls on a narrow
+   screen is made focusable by the script in astro.config.mjs. */
+.sl-markdown-content :is(td, th) code {
+  overflow-wrap: anywhere;
+}
