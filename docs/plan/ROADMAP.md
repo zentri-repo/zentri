@@ -190,7 +190,7 @@ Nothing is deployed, published, or pointed at DNS without the owner's approval.
 ## Known limitations and stubs
 
 - `ee/LICENSE` is a placeholder. It is not in force until the owner approves the wording.
-- Release publishing (GHCR, Homebrew, signatures) is configured but disabled until the owner approves.
+- Release publishing (GHCR, Homebrew, signatures) and the Cloudflare deploys are built but gated on a tag or a manual run, a repository variable, and an environment approval. [DEPLOY.md](DEPLOY.md) lists what the owner must do first.
 - The `zentri.dev/zentri` vanity import path does not resolve until `zentri.dev` serves a `go-import` meta tag.
-- `goreleaser check` needs Go 1.27.4 or later for GoReleaser v2.20.3, so it was not run locally on the M3 build tags. `scripts/check-cgo.sh` checks the tags and `CGO_ENABLED` in `.goreleaser.yaml`.
+- GoReleaser v2.20.3 needs Go 1.27.4, which `go run` fetches through `GOTOOLCHAIN`. `make release-dry-run` runs the full config as a snapshot and checks every artifact ([ADR-0014](../adr/0014-distribution-and-deploy.md)). Nothing has been published, and `release.yml` and `deploy-web.yml` have never run.
 - A plain `go build` of the CLI outside `make` links every gotreesitter grammar. `make` and the release config pass the four-grammar `GO_TAGS`.

@@ -14,18 +14,18 @@ You need:
 - `shellcheck`, for `make lint`
 - `make`, `git`, `curl`, `jq`, `openssl`, and `python3`, the last three for `make e2e`
 
-`make lint` and `make release-dry-run` run golangci-lint and GoReleaser through `go run` at pinned versions, so you do not install them.
+`make lint` and `make release-dry-run` run golangci-lint, actionlint, and GoReleaser through `go run` at pinned versions, and `make release-dry-run` builds its pinned Syft into `bin/tools`, so you do not install them. `make release-dry-run` also needs Docker, `ssh-keygen` from OpenSSH 8.1 or later, and `python3`.
 
 | Target | What it does |
 | --- | --- |
 | `make help` | List the targets |
 | `make build` | Build `bin/zentri`, `bin/zentri-server`, and the `bin/zt` symlink (static, `CGO_ENABLED=0`), and the Slack bot into `integrations/slack-bot/dist` |
-| `make test` | Go unit tests with the race detector, the terminal kit's smoke test, and the Slack bot's Vitest suite |
+| `make test` | Go unit tests with the race detector, the terminal kit's smoke test, the Slack bot's Vitest suite, and the installer tests (`install.ps1` too when `pwsh` is on PATH) |
 | `make test-integration` | Tests behind the `integration` build tag. They read `ZENTRI_TEST_DATABASE_URL`, or start a throwaway Postgres container. |
-| `make lint` | golangci-lint, shellcheck, the license-header check, the OpenShell policy check, and ESLint, `tsc`, and Prettier on the Slack bot |
+| `make lint` | golangci-lint, shellcheck, the license-header check, the OpenShell policy check, actionlint on the workflows, and ESLint, `tsc`, and Prettier on the Slack bot |
 | `make dev` | Run Postgres (pgvector) and the coordinator with Docker Compose |
 | `make e2e` | One end-to-end script per milestone, `scripts/e2e-m0.sh` to `scripts/e2e-m5b.sh`. Each brings up its own Compose project and removes it. Run `make build` first. |
-| `make release-dry-run` | A GoReleaser snapshot build into `dist/`. Nothing is published. |
+| `make release-dry-run` | A GoReleaser snapshot of every release artifact into `dist/`, signed with a throwaway key, then checked and installed from `127.0.0.1` ([ADR-0014](docs/adr/0014-distribution-and-deploy.md)). Nothing is published. |
 | `make clean` | Remove `bin/`, `dist/`, and `integrations/slack-bot/dist/` |
 
 To run the stack locally:
