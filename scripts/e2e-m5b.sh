@@ -17,7 +17,8 @@
 #    refused, and the code they carried still works. A used code links nobody.
 # 2. ben starts ENG-601. pam asks for the same work from Slack, sees that it
 #    duplicates work in progress, and chooses to watch it. Her new request is
-#    queued. A Slack user with no link is refused.
+#    queued. A Slack user with no link is refused. ben, an engineer, cannot
+#    start pam's queued work, and lea, a lead, starts it with zt start --queued.
 # 3. ben's agent asks him a question. The bot posts it to ben with an Answer
 #    button, ben answers in the modal, and the agent reads his answer. A
 #    stranger and pam, whose role is below the question's floor, cannot.
@@ -436,6 +437,18 @@ reply_to "$res" >/dev/null
 wait_outcomes request "choices_shown,registered:queued,not_linked"
 [[ $(sql "SELECT count(*) FROM intents") == 3 ]] || fail "the stranger's request registered an intent"
 echo "work asked for from Slack waits in the queue; the unlinked user was refused"
+
+echo "--- 2. ben and lea try to start the work pam asked for"
+dark_intent=$(sql "SELECT id FROM intents WHERE normalized_text ILIKE '%dark mode%'")
+zt_as ben start-dark-ben start --queued "$dark_intent" --agent "$tmp/bin/claude"
+[[ $(code start-dark-ben) != 0 ]] || fail "ben, an engineer, started pam's queued intent: $(out start-dark-ben)"
+want_out start-dark-ben "coordinator answered 403 forbidden"
+[[ $(sql "SELECT status FROM intents WHERE id = '$dark_intent'") == queued ]] || fail "ben's refused start changed pam's intent"
+start lea start-dark "" --queued "$dark_intent"
+row=$(sql "SELECT i.status || ',' || u.handle FROM intents i JOIN sessions s ON s.intent_id = i.id JOIN users u ON u.id = s.user_id WHERE i.id = '$dark_intent'")
+[[ $row == "active,lea" ]] || fail "lea's start of pam's intent: $row"
+grep -qi "dark mode" "$tmp/lea/tmux/claude.argv" || fail "lea's agent did not get pam's task: $(cat "$tmp/lea/tmux/claude.argv")"
+echo "an engineer cannot start another person's queued work; lea, a lead, started it, and her agent got pam's task"
 
 # --- 3. ben answers his agent's question from Slack ---------------------------
 
