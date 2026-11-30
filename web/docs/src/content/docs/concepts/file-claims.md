@@ -188,7 +188,7 @@ To let edits go ahead during an outage, a lead or an admin sets `edits_fail_open
 curl -s -X PATCH -H 'Authorization: Bearer zt_u_...' -d '{"edits_fail_open":true}' $API/v1/projects/$P | jq
 ```
 
-To list claims, call `GET /v1/sessions/{session_id}/claims` for one session or `GET /v1/projects/{project_id}/claims` for the project. The HTTP API reference, under [Reference](/reference/), lists every endpoint. The [MCP tools reference](/reference/mcp-tools/) lists `zentri_claim_file` and `zentri_release_file`.
+To list claims, call `GET /v1/sessions/{session_id}/claims` for one session or `GET /v1/projects/{project_id}/claims` for the project. The [HTTP API reference](/reference/http-api/) lists every endpoint. The [MCP tools reference](/reference/mcp-tools/) lists `zentri_claim_file` and `zentri_release_file`.
 
 ## Limitations
 

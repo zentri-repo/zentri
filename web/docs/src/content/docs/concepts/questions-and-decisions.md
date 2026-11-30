@@ -147,7 +147,7 @@ zt decisions approve 0192f3b7 --comment "ok with the backfill plan"
 zt decisions reject 0192f3b7 --comment "keep the old column until the backfill ends"
 ```
 
-An ID is a full ID or its end, as the list prints it. `zt stats --days 30` prints the answers reused, the median and 90th percentile time to answer, and counts of questions and decisions by status. The [CLI reference](/reference/cli/) lists every flag, and the HTTP API reference, under [Reference](/reference/), lists every route, such as `POST /v1/questions/{question_id}/answer` and `POST /v1/decisions/{decision_id}/review`.
+An ID is a full ID or its end, as the list prints it. `zt stats --days 30` prints the answers reused, the median and 90th percentile time to answer, and counts of questions and decisions by status. The [CLI reference](/reference/cli/) lists every flag, and the [HTTP API reference](/reference/http-api/) lists every route, such as `POST /v1/questions/{question_id}/answer` and `POST /v1/decisions/{decision_id}/review`.
 
 ### Limits
 

@@ -208,6 +208,6 @@ The App serves `POST /webhook` and `GET /healthz`. It checks the webhook signatu
 
 - [The three catches](/concepts/three-catches/) and [File claims](/concepts/file-claims/)
 - [Questions and decisions](/concepts/questions-and-decisions/) for the `decision` rule
-- The HTTP API reference, under Reference in the sidebar, for `POST /v1/projects/{project_id}/merge-check` and `POST /v1/integration-tokens`
+- The [HTTP API reference](/reference/http-api/), for `POST /v1/projects/{project_id}/merge-check` and `POST /v1/integration-tokens`
 - [Agents](/agents/) for what each agent kit can and cannot enforce
 - [Hardening](/self-hosting/hardening/)

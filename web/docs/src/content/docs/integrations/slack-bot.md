@@ -154,6 +154,6 @@ On the coordinator, `ZENTRI_SLACK_RETRY_BASE` sets the first retry delay of a fa
 - [Questions and decisions](/concepts/questions-and-decisions/) and [Approving decisions](/guides/approving-decisions/)
 - [Integrations](/integrations/) for how integration tokens work
 - [CLI reference](/reference/cli/) for `zt slack`
-- The HTTP API reference, under Reference in the sidebar, for the Slack routes and `POST /v1/integration-tokens`
+- The [HTTP API reference](/reference/http-api/), for the Slack routes and `POST /v1/integration-tokens`
 - [Webhooks](/integrations/webhooks/) for the inbound request URL in HTTP mode
 - [Vendor terms](/compliance/vendor-terms/) for the Slack API terms

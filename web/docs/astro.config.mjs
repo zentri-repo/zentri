@@ -17,7 +17,12 @@ export default defineConfig({
       lastUpdated: false,
       customCss: ['./src/styles/custom.css'],
       plugins: [
-        starlightLinksValidator(),
+        // The validator sees only content pages, not the routes
+        // starlight-openapi injects, so it cannot check links to them.
+        // linkinator checks them in the built site instead (pnpm build).
+        starlightLinksValidator({
+          exclude: ['/reference/http-api/', '/reference/http-api/**'],
+        }),
         starlightOpenAPI([
           {
             base: 'reference/http-api',

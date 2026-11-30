@@ -143,7 +143,7 @@ Create an integration token. The response holds the token once, in `token`.
 curl -s -H "Authorization: Bearer $ADMIN" -d '{"label":"github-check","scope":"checks:read"}' $API/v1/integration-tokens | jq -r .token
 ```
 
-List tokens with `GET /v1/tokens`, and revoke one with `POST /v1/tokens/{token_id}/revoke`. The HTTP API reference, under [Reference](/reference/), has every route, and the [environment reference](/reference/environment/) has every variable.
+List tokens with `GET /v1/tokens`, and revoke one with `POST /v1/tokens/{token_id}/revoke`. The [HTTP API reference](/reference/http-api/) has every route, and the [environment reference](/reference/environment/) has every variable.
 
 :::note[The bootstrap admin]
 On its first start, the coordinator creates the org `default`, the user `admin`, and an admin token labelled `bootstrap`. It prints the token once, as `zt_a_...`, or reads it from the file that `ZENTRI_BOOTSTRAP_ADMIN_TOKEN_FILE` names. Once an admin exists, it ignores that file.

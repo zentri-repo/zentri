@@ -139,4 +139,4 @@ mkdir -p ~/.agents/skills && cp -R adapters/skills/zentri-prd adapters/skills/ze
 - [Approving decisions](/guides/approving-decisions/) walks a lead through a review.
 - The agent pages for [Claude Code](/agents/claude-code/), [Codex](/agents/codex/), [OpenCode](/agents/opencode/), and [generic MCP clients](/agents/generic-mcp/) cover each kit.
 - The [MCP tools reference](/reference/mcp-tools/) lists every field of `zentri_update_prd` and `zentri_propose_decision`.
-- The HTTP API reference, under [Reference](/reference/), documents the PRD routes.
+- The [HTTP API reference](/reference/http-api/) documents the PRD routes.

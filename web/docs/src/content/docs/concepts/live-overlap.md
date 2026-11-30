@@ -134,7 +134,7 @@ An agent answers an overlap with `zentri_post_note`. The note's `text` is 1 to 1
 
 ## Use it
 
-Submit a plan before the agent starts. These are the `zentri_submit_plan` arguments. `POST /v1/sessions/{session_id}/plans` takes the same body. The HTTP API reference, under [Reference](/reference/), lists every endpoint.
+Submit a plan before the agent starts. These are the `zentri_submit_plan` arguments. `POST /v1/sessions/{session_id}/plans` takes the same body. The [HTTP API reference](/reference/http-api/) lists every endpoint.
 
 ```json
 {

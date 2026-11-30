@@ -177,7 +177,7 @@ zt login --server https://zentri.your-tailnet.ts.net --project web --invite -
 zt doctor
 ```
 
-The user token lasts 90 days. There is no renewal, so after that the person logs in again with a new invite. Anyone can revoke their own token with `POST /v1/tokens/{token_id}/revoke`. An admin can revoke any token in the org. The HTTP API reference, under [Reference](/reference/), lists every endpoint.
+The user token lasts 90 days. There is no renewal, so after that the person logs in again with a new invite. Anyone can revoke their own token with `POST /v1/tokens/{token_id}/revoke`. An admin can revoke any token in the org. The [HTTP API reference](/reference/http-api/) lists every endpoint.
 
 ## 5. Set project rules
 

@@ -33,6 +33,6 @@ Create each token once and store it in a file with mode `0600`. The GitHub App a
 
 ## Related pages
 
-- The HTTP API reference, under Reference in the sidebar, for `POST /v1/integration-tokens` and the routes each integration calls
+- The [HTTP API reference](/reference/http-api/), for `POST /v1/integration-tokens` and the routes each integration calls
 - [Roles and skill levels](/concepts/roles-and-skill-levels/)
 - [Hardening](/self-hosting/hardening/)

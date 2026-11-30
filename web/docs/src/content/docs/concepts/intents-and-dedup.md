@@ -141,7 +141,7 @@ Run `reembed --all` after you change `ZENTRI_EMBEDDER` or `ZENTRI_EMBED_MODEL`. 
 openssl rand -hex 32 > zentri-data-key
 ```
 
-[Environment](/reference/environment/) lists every variable, and [server CLI](/reference/server-cli/) every flag. The HTTP API reference, under [Reference](/reference/), lists every endpoint.
+[Environment](/reference/environment/) lists every variable, and [server CLI](/reference/server-cli/) every flag. The [HTTP API reference](/reference/http-api/) lists every endpoint.
 
 ## Limitations
 
