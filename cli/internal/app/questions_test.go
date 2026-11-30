@@ -499,6 +499,22 @@ func TestStatsSaysEachMetric(t *testing.T) {
 	}
 }
 
+func TestStatsSaysOneAnswer(t *testing.T) {
+	h := newHarness(t)
+	h.login()
+	h.api.handle("GET /v1/projects/{id}/stats", reply(200, map[string]any{
+		"project_id": projectID, "days": 30, "since": "2026-10-25T10:00:00Z", "until": "2026-11-24T10:00:00Z",
+		"time_to_answer": map[string]any{"count": 1, "median_seconds": 4, "p90_seconds": 4},
+	}))
+	out, _, err := h.run("stats")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "Time to answer: median 4s, 90th percentile 4s, over 1 answer\n"; !strings.Contains(out, want) {
+		t.Fatalf("stats lack %q:\n%s", want, out)
+	}
+}
+
 func TestQuestionAndDecisionJSONIsTheServersObject(t *testing.T) {
 	h := newHarness(t)
 	h.login()

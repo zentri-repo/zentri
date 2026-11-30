@@ -70,7 +70,11 @@ func (d Deps) stats(ctx context.Context, project string, days int, asJSON bool) 
 	t := s.TimeToAnswer
 	answered := "no answers yet"
 	if t.Count > 0 && t.MedianSeconds != nil && t.P90Seconds != nil {
-		answered = fmt.Sprintf("median %s, 90th percentile %s, over %d answers", seconds(*t.MedianSeconds), seconds(*t.P90Seconds), t.Count)
+		unit := "answers"
+		if t.Count == 1 {
+			unit = "answer"
+		}
+		answered = fmt.Sprintf("median %s, 90th percentile %s, over %d %s", seconds(*t.MedianSeconds), seconds(*t.P90Seconds), t.Count, unit)
 	}
 	metric("Time to answer", answered, "How long people took from a question to its answer. Reused answers are not counted.")
 	q := s.Questions
