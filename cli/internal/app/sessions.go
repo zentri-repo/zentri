@@ -331,8 +331,10 @@ push. With --pr, it also opens a pull request into the branch the session
 started from, or the default branch, through the forge that serves the
 remote. On GitHub that is your gh login, or else GH_TOKEN or GITHUB_TOKEN
 with the REST API; the token goes to GitHub and never to the coordinator.
-When a push or the pull request fails after the session is done, rerun zt
-done with the same flags and the session ID.`,
+--pr opens pull requests on github.com only. Support for GitHub Enterprise
+Server waits for a user to ask for it. When a push or the pull request
+fails after the session is done, rerun zt done with the same flags and the
+session ID.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.push = o.push || o.pr
@@ -353,7 +355,7 @@ done with the same flags and the session ID.`,
 	}
 	cmd.Flags().BoolVar(&o.push, "push", false, "push the branch to the remote once the session is done")
 	cmd.Flags().StringVar(&o.remote, "remote", "origin", "the git remote that --push pushes to")
-	cmd.Flags().BoolVar(&o.pr, "pr", false, "push, then open a pull request (implies --push)")
+	cmd.Flags().BoolVar(&o.pr, "pr", false, "push, then open a pull request on github.com (implies --push)")
 	cmd.Flags().BoolVar(&o.discard, "discard", false, "drop the uncommitted work of a sandbox whose agent has exited")
 	cmd.Flags().BoolVar(&o.yes, "yes", false, "discard without asking")
 	return cmd
