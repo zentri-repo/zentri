@@ -402,3 +402,92 @@ var Verdicts = []Verdict{VerdictApproved, VerdictRejected}
 
 // Valid reports whether v is a known verdict.
 func (v Verdict) Valid() bool { return slices.Contains(Verdicts, v) }
+
+// AgentKind is the coding agent a session runs, named by its program.
+type AgentKind string
+
+// The agents the model router knows.
+const (
+	AgentClaude   AgentKind = "claude"
+	AgentCodex    AgentKind = "codex"
+	AgentOpenCode AgentKind = "opencode"
+)
+
+// AgentKinds mirrors session_routes_agent_check.
+var AgentKinds = []AgentKind{AgentClaude, AgentCodex, AgentOpenCode}
+
+// Valid reports whether k is a known agent.
+func (k AgentKind) Valid() bool { return slices.Contains(AgentKinds, k) }
+
+// AgentAuth is how a session's agent signs in to its model provider, as
+// the user declares it. Zentri never reads the credential itself.
+type AgentAuth string
+
+// The ways an agent signs in. Only an API key session may be routed
+// (ADR-0011, spec 1.3).
+const (
+	AuthAPIKey       AgentAuth = "api_key"
+	AuthSubscription AgentAuth = "subscription"
+)
+
+// AgentAuths mirrors session_routes_auth_check.
+var AgentAuths = []AgentAuth{AuthAPIKey, AuthSubscription}
+
+// Valid reports whether a is a known way to sign in.
+func (a AgentAuth) Valid() bool { return slices.Contains(AgentAuths, a) }
+
+// RouteTier is the class of model the router picks for a task.
+type RouteTier string
+
+// The tiers.
+const (
+	TierCheap    RouteTier = "cheap"
+	TierFrontier RouteTier = "frontier"
+)
+
+// RouteTiers mirrors session_routes_tier_check.
+var RouteTiers = []RouteTier{TierCheap, TierFrontier}
+
+// RouteRule names the router rule that picked the tier (ADR-0011, section 3).
+type RouteRule string
+
+// The rules, in the order the router tries them.
+const (
+	RuleFrontierTerm RouteRule = "frontier_term"
+	RuleLongPrompt   RouteRule = "long_prompt"
+	RuleCheapTerm    RouteRule = "cheap_term"
+	RuleShortPrompt  RouteRule = "short_prompt"
+	RuleDefault      RouteRule = "default"
+)
+
+// RouteRules mirrors session_routes_rule_check.
+var RouteRules = []RouteRule{RuleFrontierTerm, RuleLongPrompt, RuleCheapTerm, RuleShortPrompt, RuleDefault}
+
+// RouteClassifier names what settled the tier: the rules alone, or the LLM
+// tiebreak after the default rule.
+type RouteClassifier string
+
+// The classifiers.
+const (
+	ClassifierRules RouteClassifier = "rules"
+	ClassifierLLM   RouteClassifier = "llm"
+)
+
+// RouteClassifiers mirrors session_routes_classifier_check.
+var RouteClassifiers = []RouteClassifier{ClassifierRules, ClassifierLLM}
+
+// RouteSkip says why a route picked no model for the agent.
+type RouteSkip string
+
+// The reasons. SkipDisabled is only returned: a project with the router off
+// records no route.
+const (
+	SkipDisabled     RouteSkip = "disabled"
+	SkipSubscription RouteSkip = "subscription"
+	SkipNoModel      RouteSkip = "no_model"
+	SkipNoPrompt     RouteSkip = "no_prompt"
+)
+
+// RouteSkips mirrors session_routes_skipped_check: the reasons a recorded
+// route can carry.
+var RouteSkips = []RouteSkip{SkipSubscription, SkipNoModel, SkipNoPrompt}

@@ -48,6 +48,12 @@ func TestEnumsMatchMigrations(t *testing.T) {
 		"decisions_risk_stated_check":      strs(domain.Risks),
 		"decisions_status_check":           strs(domain.DecisionStatuses),
 		"decision_reviews_verdict_check":   strs(domain.Verdicts),
+		"session_routes_agent_check":       strs(domain.AgentKinds),
+		"session_routes_auth_check":        strs(domain.AgentAuths),
+		"session_routes_tier_check":        strs(domain.RouteTiers),
+		"session_routes_rule_check":        strs(domain.RouteRules),
+		"session_routes_classifier_check":  strs(domain.RouteClassifiers),
+		"session_routes_skipped_check":     strs(domain.RouteSkips),
 	}
 
 	// Later migrations may redefine a constraint, so the last definition wins.
