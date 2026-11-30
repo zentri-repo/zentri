@@ -3,11 +3,12 @@
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { createApp, type Deps } from '../src/app.ts';
-import { sha256Base64url } from '../src/crypto.ts';
+import { hmacHex, sha256Base64url, toHex } from '../src/crypto.ts';
 import type { EmailMessage } from '../src/email/sender.ts';
 import type { GitHubClient, GitHubIdentity } from '../src/github.ts';
 import { base64urlDecode, keyId, type Tier } from '../src/license/sign.ts';
 import type { LogEntry } from '../src/log.ts';
+import { paddleMerchant } from '../src/merchant.ts';
 import { z } from 'zod';
 
 export const ORIGIN = 'https://accounts.example.com';
@@ -44,13 +45,21 @@ export interface Harness {
   readonly clock: { now: number };
   readonly turnstile: { pass: boolean; actions: string[] };
   readonly github: FakeGitHub;
+  /** The Paddle webhook secret, made fresh for each harness. */
+  readonly paddleSecret: string;
   request(request: Request): Promise<Response>;
   browser(ip?: string): Browser;
 }
 
 export function harness(
-  options: { email?: boolean; github?: boolean; overrides?: Partial<Deps> } = {},
+  options: {
+    email?: boolean;
+    github?: boolean;
+    merchant?: boolean;
+    overrides?: Partial<Deps>;
+  } = {},
 ): Harness {
+  const paddleSecret = `pdl_ntfset_${toHex(crypto.getRandomValues(new Uint8Array(24)))}`;
   const emails: EmailMessage[] = [];
   const logs: LogEntry[] = [];
   const clock = { now: START };
@@ -75,6 +84,7 @@ export function harness(
       },
     },
     github: options.github === false ? null : github,
+    merchant: options.merchant === false ? null : paddleMerchant(paddleSecret),
     logger: {
       log(entry) {
         logs.push(entry);
@@ -90,6 +100,7 @@ export function harness(
     clock,
     turnstile,
     github,
+    paddleSecret,
     async request(request) {
       const ctx = createExecutionContext();
       const response = await app.fetch(request, env, ctx);
@@ -270,4 +281,9 @@ export async function verifyLicense(
     expectedKid: await keyId(base64urlDecode(env.TEST_LICENSE_PUBLIC_KEY)),
     claims: JSON.parse(new TextDecoder().decode(base64urlDecode(envelope.claims))),
   };
+}
+
+/** A `Paddle-Signature` header for `body`, signed the way Paddle signs. */
+export async function paddleSignature(secret: string, ts: number, body: string): Promise<string> {
+  return `ts=${String(ts)};h1=${await hmacHex(secret, `${String(ts)}:${body}`)}`;
 }

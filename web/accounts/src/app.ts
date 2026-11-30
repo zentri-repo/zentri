@@ -19,11 +19,13 @@ import { errorPage } from './pages/layout.ts';
 import { adminRoutes } from './routes/admin.ts';
 import { authRoutes } from './routes/auth.ts';
 import { dashboardRoutes } from './routes/dashboard.ts';
+import { webhookRoutes } from './routes/webhooks.ts';
 
 export type { Deps } from './context.ts';
 
 const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com';
 const FORM_BODY_LIMIT = 16 * 1024;
+const WEBHOOK_BODY_LIMIT = 256 * 1024;
 
 function isWebhook(path: string): boolean {
   return path.startsWith('/webhooks/');
@@ -73,14 +75,16 @@ export function createApp(deps: Deps): Hono<AppEnv> {
   );
 
   app.use(async (c, next) => {
-    if (c.req.method !== 'POST' || isWebhook(c.req.path)) {
+    if (c.req.method !== 'POST') {
       await next();
       return undefined;
     }
-    if (!sameOrigin(c)) return refuse(c, deps, 403, 'request', 'bad_origin');
+    // A webhook comes from the merchant, not a browser, and proves itself by its signature.
+    const webhook = isWebhook(c.req.path);
+    if (!webhook && !sameOrigin(c)) return refuse(c, deps, 403, 'request', 'bad_origin');
     return bodyLimit({
-      maxSize: FORM_BODY_LIMIT,
-      onError: () => refuse(c, deps, 413, 'request', 'invalid_body'),
+      maxSize: webhook ? WEBHOOK_BODY_LIMIT : FORM_BODY_LIMIT,
+      onError: () => refuse(c, deps, 413, webhook ? 'webhook' : 'request', 'invalid_body'),
     })(c, next);
   });
 
@@ -95,6 +99,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
   app.route('/', authRoutes(deps));
   app.route('/', dashboardRoutes(deps));
   app.route('/', adminRoutes(deps));
+  app.route('/', webhookRoutes(deps));
 
   app.notFound((c) => refuse(c, deps, 404, 'request', 'not_found'));
 

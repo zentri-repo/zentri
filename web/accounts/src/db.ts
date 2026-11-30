@@ -5,6 +5,7 @@ import { AGENT_IDS, TEAM_SIZES } from './domain.ts';
 import type { CompleteForm, ProfileForm } from './forms.ts';
 import { LicenseId, OrgId, UserId } from './ids.ts';
 import { TIERS, type Feature, type Tier } from './license/sign.ts';
+import type { BillingEvent } from './merchant.ts';
 
 const Agents = z
   .string()
@@ -574,6 +575,24 @@ export async function exportAccount(db: D1Database, user: User): Promise<Account
     sessions: z.array(ExportedSession).parse(sessions?.results ?? []),
     magic_links: z.array(ExportedLink).parse(links?.results ?? []),
   };
+}
+
+// Billing
+
+/** Records a webhook event once. Returns false when the event was already recorded. */
+export async function recordBillingEvent(
+  db: D1Database,
+  event: BillingEvent,
+  nowSec: number,
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `INSERT INTO billing_events (provider, event_id, type, received_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT (provider, event_id) DO NOTHING`,
+    )
+    .bind(event.provider, event.eventId, event.type, nowSec)
+    .run();
+  return result.meta.changes === 1;
 }
 
 /** Deletes the user and everything tied to them in one batch, which D1 runs as a transaction. */

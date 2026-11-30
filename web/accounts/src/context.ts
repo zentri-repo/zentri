@@ -11,6 +11,7 @@ import type { EmailMessage, EmailSender } from './email/sender.ts';
 import type { GitHubClient } from './github.ts';
 import type { RequestId, UserId } from './ids.ts';
 import type { ErrorCode, LogEvent, Logger } from './log.ts';
+import type { MerchantOfRecord } from './merchant.ts';
 import { hit, type LimitName } from './ratelimit.ts';
 import { errorPage, type ErrorStatus, type PageContext } from './pages/layout.ts';
 import type { TurnstileVerifier } from './turnstile.ts';
@@ -24,6 +25,8 @@ export interface Deps {
   readonly turnstile: TurnstileVerifier;
   /** Null when GitHub sign-in is not configured. */
   readonly github: GitHubClient | null;
+  /** Null when no webhook secret is configured, so the webhook route answers 404. */
+  readonly merchant: MerchantOfRecord | null;
   readonly logger: Logger;
 }
 

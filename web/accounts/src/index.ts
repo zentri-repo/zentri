@@ -4,10 +4,14 @@ import type { Hono } from 'hono';
 import { createApp } from './app.ts';
 import { readSettings, type Settings } from './config.ts';
 import type { AppEnv, Deps } from './context.ts';
+import { newHexId } from './crypto.ts';
 import { consoleSender, resendSender, type EmailSender } from './email/sender.ts';
 import type { Fetch } from './fetch.ts';
 import { githubClient } from './github.ts';
+import { RequestId } from './ids.ts';
 import { jsonLogger } from './log.ts';
+import { paddleMerchant } from './merchant.ts';
+import { runRetention } from './retention.ts';
 import { turnstileVerifier } from './turnstile.ts';
 
 // Workers rejects a bare `fetch` reference called with another `this`.
@@ -48,23 +52,38 @@ export function realDeps(env: Env): Deps {
       clientId !== null && clientSecret !== null
         ? githubClient({ clientId, clientSecret, fetch: fetcher })
         : null,
+    merchant:
+      settings.PADDLE_WEBHOOK_SECRET === null
+        ? null
+        : paddleMerchant(settings.PADDLE_WEBHOOK_SECRET),
     logger: jsonLogger(write),
   };
 }
 
-const apps = new WeakMap<Env, Hono<AppEnv>>();
+const workers = new WeakMap<Env, { deps: Deps; app: Hono<AppEnv> }>();
 
-function appFor(env: Env): Hono<AppEnv> {
-  let app = apps.get(env);
-  if (app === undefined) {
-    app = createApp(realDeps(env));
-    apps.set(env, app);
+function workerFor(env: Env): { deps: Deps; app: Hono<AppEnv> } {
+  let worker = workers.get(env);
+  if (worker === undefined) {
+    const deps = realDeps(env);
+    worker = { deps, app: createApp(deps) };
+    workers.set(env, worker);
   }
-  return app;
+  return worker;
 }
 
 export default {
   fetch(request, env, ctx) {
-    return appFor(env).fetch(request, env, ctx);
+    return workerFor(env).app.fetch(request, env, ctx);
+  },
+  scheduled(_controller, env, ctx) {
+    const { deps } = workerFor(env);
+    ctx.waitUntil(
+      runRetention(env.DB, {
+        nowSec: deps.now(),
+        logger: deps.logger,
+        requestId: RequestId.parse(`req_${newHexId(deps.random)}`),
+      }),
+    );
   },
 } satisfies ExportedHandler<Env>;
