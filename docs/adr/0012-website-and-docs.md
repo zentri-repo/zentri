@@ -94,6 +94,17 @@ The forces are these.
 - **A live stars badge from shields.io and fonts from Google Fonts.** Rejected. Both are third-party requests on every page view.
 - **Checking external links in CI.** Rejected, for the reason in decision 6.
 
+## Measured on 2026-11-30
+
+`make lighthouse` on macOS, from the built sites, with Lighthouse 13.6.0's defaults: mobile form factor and simulated throttling, one run per page. Every page scored 100 in every category, so every assertion passed.
+
+| Site | Pages | Performance | Accessibility | Best practices | SEO |
+| --- | --- | --- | --- | --- | --- |
+| zentri.dev | `/`, `/pricing/`, `/open-source/`, `/security/`, `/blog/`, the first post, `/changelog/`, the three legal drafts, `/zentri/`, `/404.html` | 100 | 100 | 100 | 100 |
+| docs.zentri.dev | `/`, the quickstart, the three catches, an engineer's day, compliance, the CLI reference, the HTTP API overview, and one HTTP API operation | 100 | 100 | 100 | 100 |
+
+The pages are the `url` lists in `web/site/lighthouserc.json` and `web/docs/lighthouserc.json`. The other docs pages are not measured by Lighthouse. The accessibility test checks all 137 of them with axe instead.
+
 ## Versions targeted
 
 Checked on 2026-11-30 against each project's documentation and package metadata.
