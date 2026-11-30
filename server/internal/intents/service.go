@@ -25,6 +25,7 @@ import (
 	"zentri.dev/zentri/server/internal/modelclient"
 	"zentri.dev/zentri/server/internal/notices"
 	"zentri.dev/zentri/server/internal/projects"
+	"zentri.dev/zentri/server/internal/router"
 	"zentri.dev/zentri/server/internal/sessions"
 	"zentri.dev/zentri/server/internal/store"
 	"zentri.dev/zentri/server/internal/telemetry"
@@ -79,6 +80,9 @@ type Config struct {
 	Sealer *Sealer
 	// Timeout bounds each model call. Zero means DefaultTimeout.
 	Timeout time.Duration
+	// Router routes the sessions intents start (ADR-0011). Without one, a
+	// route request is ignored.
+	Router *router.Service
 }
 
 // DefaultTimeout bounds one model call (ADR-0006). The calls of one check
@@ -107,6 +111,7 @@ type Service struct {
 	judge   Comparer
 	sealer  *Sealer
 	timeout time.Duration
+	router  *router.Service
 	// budget is CheckModelBudget, shorter in tests.
 	budget  time.Duration
 	metrics *telemetry.Metrics
@@ -125,7 +130,7 @@ func NewService(db store.DB, c clock.Clock, cfg Config, m *telemetry.Metrics, lo
 		log = slog.New(slog.DiscardHandler)
 	}
 	return &Service{db: db, clock: c, emb: cfg.Embedder, llm: cfg.LLM, judge: cfg.Judge, sealer: cfg.Sealer,
-		timeout: cfg.Timeout, budget: CheckModelBudget, metrics: m, log: log}
+		timeout: cfg.Timeout, router: cfg.Router, budget: CheckModelBudget, metrics: m, log: log}
 }
 
 // EmbeddingModel names the configured embedder.
@@ -160,6 +165,8 @@ type RegisterInput struct {
 	// `zt start --yes` does. It is applied under the registration lock, so
 	// it answers the match as it is then.
 	AcceptDefault bool `json:"accept_default"`
+	// Route asks for a model for the session, when one starts (ADR-0011).
+	Route *router.Request `json:"route,omitempty"`
 }
 
 // RegisterResult is the outcome of a registration. When Registered is false
@@ -173,6 +180,9 @@ type RegisterResult struct {
 	Session   *sessions.Session `json:"session"`
 	Token     string            `json:"token,omitempty"`
 	TokenInfo *auth.TokenInfo   `json:"token_info,omitempty"`
+	// Route is the session's route, when a session started and one was
+	// asked for.
+	Route *router.Route `json:"route,omitempty"`
 }
 
 // Reasons a registration did not happen.
@@ -383,6 +393,10 @@ func (s *Service) Register(ctx context.Context, caller auth.Principal, project p
 	if err != nil {
 		return RegisterResult{}, err
 	}
+	route, err := s.route(ctx, project.ID, in.Route, in.Prompt)
+	if err != nil {
+		return RegisterResult{}, err
+	}
 	var sealed []byte
 	var out RegisterResult
 	err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
@@ -428,6 +442,9 @@ func (s *Service) Register(ctx context.Context, caller auth.Principal, project p
 				return err
 			}
 			out.Session, out.Token, out.TokenInfo = &created.Session, created.Token, &created.TokenInfo
+			if out.Route, err = recordRoute(ctx, tx, created.Session.ID, project.ID, now, route); err != nil {
+				return err
+			}
 		}
 		if err := notify(ctx, tx, now, caller, project, id, row, top); err != nil {
 			return err

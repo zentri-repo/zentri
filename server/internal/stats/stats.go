@@ -50,6 +50,15 @@ type Decisions struct {
 	AutoAccepted int `json:"auto_accepted"`
 }
 
+// Routing counts the sessions the model router routed in the window
+// (ADR-0011). Cheap and Frontier got that tier's model. Skipped got none,
+// for a subscription, an agent with no models, or no prompt to read.
+type Routing struct {
+	Cheap    int `json:"cheap"`
+	Frontier int `json:"frontier"`
+	Skipped  int `json:"skipped"`
+}
+
 // Stats is a project's value metrics over Days days.
 type Stats struct {
 	ProjectID           uuid.UUID    `json:"project_id"`
@@ -62,6 +71,7 @@ type Stats struct {
 	TimeToAnswer        TimeToAnswer `json:"time_to_answer"`
 	Questions           Questions    `json:"questions"`
 	Decisions           Decisions    `json:"decisions"`
+	Routing             Routing      `json:"routing"`
 }
 
 // Service computes stats.
@@ -113,7 +123,13 @@ func (s *Service) Project(ctx context.Context, projectID uuid.UUID, days int) (S
 		  (SELECT count(*) FILTER (WHERE r.verdict = 'rejected') FROM decision_reviews r JOIN decisions d ON d.id = r.decision_id, w
 		   WHERE d.project_id = $1 AND r.created_at > w.since AND r.created_at <= w.until),
 		  (SELECT count(*) FROM decisions d, w
-		   WHERE d.project_id = $1 AND d.risk = 'low' AND d.created_at > w.since AND d.created_at <= w.until)
+		   WHERE d.project_id = $1 AND d.risk = 'low' AND d.created_at > w.since AND d.created_at <= w.until),
+		  (SELECT count(*) FROM session_routes r, w
+		   WHERE r.project_id = $1 AND r.skipped IS NULL AND r.tier = 'cheap' AND r.created_at > w.since AND r.created_at <= w.until),
+		  (SELECT count(*) FROM session_routes r, w
+		   WHERE r.project_id = $1 AND r.skipped IS NULL AND r.tier = 'frontier' AND r.created_at > w.since AND r.created_at <= w.until),
+		  (SELECT count(*) FROM session_routes r, w
+		   WHERE r.project_id = $1 AND r.skipped IS NOT NULL AND r.created_at > w.since AND r.created_at <= w.until)
 		FROM (
 		  SELECT count(*) AS n,
 		         percentile_cont(0.5) WITHIN GROUP (ORDER BY secs) AS median,
@@ -125,7 +141,8 @@ func (s *Service) Project(ctx context.Context, projectID uuid.UUID, days int) (S
 		&st.DuplicatesPrevented, &st.ConflictsAvoided, &st.AnswersReused,
 		&st.TimeToAnswer.Count, &st.TimeToAnswer.MedianSeconds, &st.TimeToAnswer.P90Seconds,
 		&st.Questions.Open, &st.Questions.Answered, &st.Questions.Expired,
-		&st.Decisions.Pending, &st.Decisions.Approved, &st.Decisions.Rejected, &st.Decisions.AutoAccepted)
+		&st.Decisions.Pending, &st.Decisions.Approved, &st.Decisions.Rejected, &st.Decisions.AutoAccepted,
+		&st.Routing.Cheap, &st.Routing.Frontier, &st.Routing.Skipped)
 	if err != nil {
 		return Stats{}, fmt.Errorf("stats: %w", err)
 	}

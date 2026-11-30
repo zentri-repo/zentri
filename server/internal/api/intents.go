@@ -14,6 +14,7 @@ import (
 	"zentri.dev/zentri/server/internal/domain"
 	"zentri.dev/zentri/server/internal/intents"
 	"zentri.dev/zentri/server/internal/projects"
+	"zentri.dev/zentri/server/internal/router"
 )
 
 // fullProject is project() for handlers that need the project's settings.
@@ -148,6 +149,10 @@ func setIntentStatus(c *call) (int, any, error) {
 	return http.StatusOK, out, nil
 }
 
+type startIntentRequest struct {
+	Route *router.Request `json:"route"`
+}
+
 // startIntent starts a queued intent: it becomes active and gets a new
 // session, as an active registration would.
 func startIntent(c *call) (int, any, error) {
@@ -155,7 +160,11 @@ func startIntent(c *call) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	out, err := c.s.d.Intents.Start(c.r.Context(), c.p, i)
+	var in startIntentRequest
+	if err := c.decode(&in); err != nil {
+		return 0, nil, err
+	}
+	out, err := c.s.d.Intents.Start(c.r.Context(), c.p, i, in.Route)
 	if err != nil {
 		return 0, nil, err
 	}

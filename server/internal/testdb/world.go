@@ -34,6 +34,7 @@ import (
 	"zentri.dev/zentri/server/internal/prd"
 	"zentri.dev/zentri/server/internal/projects"
 	"zentri.dev/zentri/server/internal/questions"
+	"zentri.dev/zentri/server/internal/router"
 	"zentri.dev/zentri/server/internal/sessions"
 	"zentri.dev/zentri/server/internal/stats"
 	"zentri.dev/zentri/server/internal/store"
@@ -68,6 +69,8 @@ type World struct {
 	Decisions *decisions.Service
 	PRD       *prd.Service
 	Stats     *stats.Service
+	// Router has no model for the tiebreak. Intents routes through it.
+	Router *router.Service
 	// Notifier hands committed notices to Channel, which records them.
 	Notifier *notify.Notifier
 	Channel  *Recorder
@@ -87,7 +90,7 @@ var DataKey = bytes.Repeat([]byte{0x5a}, 32)
 
 // IntentsWith builds an intents service on the World's database, clock,
 // metrics, and logs. A nil Embedder means the hash embedder, and a nil
-// Sealer means one holding DataKey.
+// Sealer means one holding DataKey. A nil Router means the World's.
 func (w *World) IntentsWith(t testing.TB, cfg intents.Config) *intents.Service {
 	t.Helper()
 	if cfg.Sealer == nil {
@@ -96,6 +99,9 @@ func (w *World) IntentsWith(t testing.TB, cfg intents.Config) *intents.Service {
 			t.Fatal(err)
 		}
 		cfg.Sealer = s
+	}
+	if cfg.Router == nil {
+		cfg.Router = w.Router
 	}
 	return intents.NewService(w.App, w.Clock, cfg, w.Metrics, w.log)
 }
@@ -171,6 +177,7 @@ func NewWorld(t testing.TB) *World {
 	w.MergeCheck = mergecheck.NewService(db.App, w.Clock)
 	w.PRD = prd.NewService(db.App, w.Clock)
 	w.Stats = stats.NewService(db.App, w.Clock)
+	w.Router = router.NewService(db.App, w.Clock, nil)
 	w.Channel = &Recorder{}
 	w.Notifier = notify.New(log, w.Channel)
 	w.log = log
