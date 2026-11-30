@@ -54,6 +54,10 @@ func TestEnumsMatchMigrations(t *testing.T) {
 		"session_routes_rule_check":        strs(domain.RouteRules),
 		"session_routes_classifier_check":  strs(domain.RouteClassifiers),
 		"session_routes_skipped_check":     strs(domain.RouteSkips),
+
+		// 00007, the Slack outbox.
+		"slack_deliveries_status_check":          strs(domain.DeliveryStatuses),
+		"slack_deliveries_last_error_type_check": strs(domain.DeliveryErrorTypes),
 	}
 
 	// Later migrations may redefine a constraint, so the last definition wins.

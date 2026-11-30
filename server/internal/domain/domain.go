@@ -491,3 +491,36 @@ const (
 // RouteSkips mirrors session_routes_skipped_check: the reasons a recorded
 // route can carry.
 var RouteSkips = []RouteSkip{SkipSubscription, SkipNoModel, SkipNoPrompt}
+
+// DeliveryStatus is where a Slack delivery is in its life (ADR-0010).
+type DeliveryStatus string
+
+// The delivery states. pending moves to delivered by an ack, or to dead by a
+// failed ack or its last attempt.
+const (
+	DeliveryPending   DeliveryStatus = "pending"
+	DeliveryDelivered DeliveryStatus = "delivered"
+	DeliveryDead      DeliveryStatus = "dead"
+)
+
+// DeliveryStatuses mirrors slack_deliveries_status_check.
+var DeliveryStatuses = []DeliveryStatus{DeliveryPending, DeliveryDelivered, DeliveryDead}
+
+// DeliveryErrorType names why a Slack delivery attempt failed. The bot sends
+// one of these, never Slack's own words.
+type DeliveryErrorType string
+
+// The delivery error types.
+const (
+	DeliverySlackRateLimited DeliveryErrorType = "slack_rate_limited"
+	DeliverySlackUnavailable DeliveryErrorType = "slack_unavailable"
+	DeliverySlackRejected    DeliveryErrorType = "slack_rejected"
+	DeliveryTimeout          DeliveryErrorType = "timeout"
+)
+
+// DeliveryErrorTypes mirrors slack_deliveries_last_error_type_check.
+var DeliveryErrorTypes = []DeliveryErrorType{DeliverySlackRateLimited, DeliverySlackUnavailable, DeliverySlackRejected,
+	DeliveryTimeout}
+
+// Valid reports whether e is a known error type.
+func (e DeliveryErrorType) Valid() bool { return slices.Contains(DeliveryErrorTypes, e) }
