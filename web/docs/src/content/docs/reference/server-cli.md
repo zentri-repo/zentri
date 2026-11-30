@@ -187,7 +187,7 @@ Flags:
 | `--addr` | `string` | `:8080` | listen address (env ZENTRI_ADDR) |
 | `--no-migrate` | `bool` | `false` | skip applying migrations at start |
 | `--reembed-interval` | `duration` | `1m0s` | how often to embed intents stored while the embedder was down |
-| `--sweep-interval` | `duration` | `1m0s` | how often to abandon stale sessions, expire claims, and run the question and decision sweeps |
+| `--sweep-interval` | `duration` | `1m0s` | how often to abandon stale sessions, expire claims, run the question and decision sweeps, and prune Slack deliveries older than 30 days |
 
 ## zentri-server version
 

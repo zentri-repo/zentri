@@ -18,7 +18,7 @@ import (
 // coordinator's registry gathers.
 func TestReferenceDocsMetrics(t *testing.T) {
 	m := NewMetrics()
-	ours := []prometheus.Collector{m.httpRequests, m.httpDuration, m.claims, m.abandoned, m.rateLimited, m.intents, m.degraded, m.deliveries}
+	ours := []prometheus.Collector{m.httpRequests, m.httpDuration, m.claims, m.abandoned, m.rateLimited, m.intents, m.degraded, m.deliveries, m.pruned}
 	// A vector with no children gathers nothing, so a collector missing
 	// from ours would drop off the page unseen.
 	collector, registry := reflect.TypeFor[prometheus.Collector](), reflect.TypeFor[*prometheus.Registry]()

@@ -20,6 +20,7 @@ The registry also holds the standard Go runtime (`go_`) and process (`process_`)
 | `zentri_intents_registered_total` | counter | `class`, `resolution` | Registered intents by class and resolution. |
 | `zentri_rate_limited_total` | counter | `limiter` | Requests rejected by a rate limit, by limiter. |
 | `zentri_sessions_abandoned_total` | counter | none | Sessions the sweeper marked abandoned. |
+| `zentri_slack_deliveries_pruned_total` | counter | none | Slack delivery rows the retention prune deleted for being older than 30 days. |
 | `zentri_slack_deliveries_total` | counter | `outcome` | Slack delivery acknowledgements and expiries: delivered, retried, dead. |
 
 A histogram also exports `_bucket`, `_sum` and `_count` series. The bucket upper bounds are:
