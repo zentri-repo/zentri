@@ -169,6 +169,18 @@ Demo: `make build e2e`. `scripts/e2e-m5.sh` has an agent ask over MCP and a pers
 
 ## M6: Website, docs, registration
 
+Owner decisions, 2026-11-30 (M5 follow-ups, built in M6 slice C):
+- Slack bot defaults to HTTP mode until Socket Mode has run against real Slack.
+- `slack_deliveries` rows are pruned after 30 days by the coordinator (a scoped role, not a DELETE grant to the app role).
+- Escalations, new watchers and unblocked work notices reach Slack through the outbox.
+- Rate limits per Slack user, on top of the bot token's limit.
+
+Slices (parallel, each on its own branch, merged by the lead):
+- A. Marketing site (`web/site`) and docs site (`web/docs`) with generated CLI, HTTP, MCP and config references, link check, Lighthouse CI. ADR-0012.
+- B. Accounts Worker (`web/accounts`, Workers + D1): sign-up, magic link, optional GitHub OAuth, Turnstile, rate limits, dashboard, admin view, GDPR export/delete, merchant-of-record stub; Ed25519 license keys verified offline by the coordinator; `zt admin license install`. ADR-0013.
+- C. Install scripts (sh, PowerShell), GoReleaser dry run (checksums, SBOM, signatures, Homebrew formula, multi-arch GHCR images), deploy-as-code (wrangler, Pages), `docs/plan/DEPLOY.md`; the M5 follow-ups above. ADR-0014.
+Nothing is deployed, published, or pointed at DNS without the owner's approval.
+
 - [ ] Marketing site, docs site with generated references, accounts Worker, install scripts, release dry run, `DEPLOY.md`
 
 ## M7: Launch readiness
