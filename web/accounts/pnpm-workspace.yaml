@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# Refuse to install on a Node older than package.json engines. The license
+# scripts run as TypeScript on bare Node, which needs Node 22.18 or later.
+engineStrict: true
+# Wrangler and the Workers test runner need the esbuild and workerd binaries.
+allowBuilds:
+  esbuild: true
+  workerd: true

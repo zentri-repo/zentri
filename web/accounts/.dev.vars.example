@@ -1,0 +1,13 @@
+# Copy to .dev.vars for `pnpm dev`. Every value is a placeholder or a public Turnstile test key.
+ENVIRONMENT=development
+PUBLIC_URL=http://localhost:8787
+# Cloudflare's always-pass Turnstile test keys.
+TURNSTILE_SITE_KEY=1x00000000000000000000AA
+TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
+# One line of JSON from `pnpm license:keygen --out <path>` (the private JWK). Use a throwaway key.
+LICENSE_SIGNING_KEY=replace-with-a-throwaway-private-jwk
+# Any long random string, for example the output of `openssl rand -hex 32`.
+RATE_LIMIT_SECRET=replace-with-a-random-string
+ADMIN_EMAIL=admin@example.com
+# Leave empty: development prints email to the terminal instead of sending it.
+RESEND_API_KEY=

@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: Apache-2.0
+// The accounts Worker (ADR-0013). Nothing here is deployed until the owner runs DEPLOY.md.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "zentri-accounts",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-27",
+  "observability": { "enabled": true },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "zentri-accounts",
+      // Placeholder until the owner creates the database.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations",
+    },
+  ],
+  "triggers": { "crons": ["17 3 * * *"] },
+  "vars": {
+    "PUBLIC_URL": "https://accounts.zentri.dev",
+    "ENVIRONMENT": "production",
+    "TURNSTILE_SITE_KEY": "",
+    "GITHUB_CLIENT_ID": "",
+    "EMAIL_FROM": "Zentri <accounts@zentri.dev>",
+    "TERMS_URL": "https://zentri.dev/terms",
+    "TERMS_VERSION": "2026-11-30",
+    "PRIVACY_URL": "https://zentri.dev/privacy",
+    "PRIVACY_VERSION": "2026-11-30",
+    "DOCS_URL": "https://zentri.dev/docs",
+    "LICENSE_VALIDITY_DAYS": "365",
+  },
+  // GITHUB_CLIENT_SECRET and PADDLE_WEBHOOK_SECRET are optional: set them with
+  // `wrangler secret put` to turn on GitHub sign-in and the Paddle webhook.
+  "secrets": {
+    "required": [
+      "LICENSE_SIGNING_KEY",
+      "TURNSTILE_SECRET_KEY",
+      "RATE_LIMIT_SECRET",
+      "ADMIN_EMAIL",
+      "RESEND_API_KEY",
+    ],
+  },
+}

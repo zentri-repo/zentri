@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "lib": ["es2024", "dom"],
+    "types": ["node"]
+  },
+  "include": ["scripts", "e2e", "vitest.config.ts", "playwright.config.ts"]
+}
