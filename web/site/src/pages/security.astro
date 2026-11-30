@@ -1,0 +1,277 @@
+---
+// SPDX-License-Identifier: Apache-2.0
+import Base from '../layouts/Base.astro';
+import { pages } from '../lib/pages';
+import { placeholders as p, site } from '../site.config';
+
+const file = (path: string) => `${site.repoUrl}/blob/main/${path}`;
+const advisory = `${site.repoUrl}/security/advisories/new`;
+
+// A summary of docs/plan/THREAT_MODEL.md. Each row names its threat ID.
+const threats = [
+  {
+    id: 'T1',
+    threat: 'A compromised agent reads or changes another session',
+    answer:
+      'A session token is bound to one session, and every route checks it. Peers in the same project see summaries, plus the plan and diff they need to coordinate. Another project is refused, and another organization sees nothing.',
+  },
+  {
+    id: 'T2',
+    threat: 'An agent approves its own high-risk decision',
+    answer:
+      'Session tokens cannot review a decision. A review needs a lead who did not propose it, and the authorization check, the update, and a database constraint each refuse a self-review.',
+  },
+  {
+    id: 'T3',
+    threat: 'An agent sends code or secrets out over the network',
+    answer:
+      'In an OpenShell sandbox, egress is denied by default and every rule is enforced. The agent can still send what it reads to its own model vendor, which it does by design.',
+  },
+  {
+    id: 'T5',
+    threat: 'An agent skips the git hook with --no-verify',
+    answer:
+      'The hook only warns. The merge check recomputes claims on the coordinator, and it is a gate once branch protection requires it.',
+  },
+  {
+    id: 'T8',
+    threat: 'A token leaks through logs, the process table, or shell history',
+    answer:
+      'Tokens are stored hashed, logs redact them, and no command prints one or takes one from a flag. Session tokens expire within 24 hours and are revoked when the session ends.',
+  },
+  {
+    id: 'T13',
+    threat: 'The coordinator itself is compromised',
+    answer:
+      'It holds no model or git credentials, so an attacker gets coordination state, not the power to push code. It runs as non-root with a read-only root filesystem and no Linux capabilities.',
+  },
+  {
+    id: 'T14',
+    threat: 'Someone with database access rewrites the audit log',
+    answer:
+      "Each audit row stores a SHA-256 hash of the previous row's hash and its own content. zentri-server audit verify walks the chain and finds a changed row.",
+  },
+  {
+    id: 'T17',
+    threat: 'Zentri collects subscription tokens',
+    answer:
+      'No API accepts a model or subscription credential, and a test fails if a field like one appears. Agents sign in through their own sign-in flow.',
+  },
+];
+---
+
+<Base page={pages.security}>
+  <section class="wrap pt-14 sm:pt-20" aria-labelledby="security-title">
+    <h1 id="security-title" class="text-4xl sm:text-6xl">
+      Security
+    </h1>
+    <p class="mt-6 max-w-2xl text-lg sm:text-xl">
+      Zentri runs coding agents and holds tokens for your repositories. This page sums up how it is
+      built to contain them, and how to report a problem.
+    </p>
+    <p class="mt-4 max-w-2xl">
+      Zentri is pre-alpha. Its <a href={file('docs/plan/THREAT_MODEL.md')}>threat model</a> is a
+      draft that is reviewed at every milestone.
+    </p>
+    <div class="mt-8 flex flex-wrap gap-3">
+      <a class="btn btn-primary" href="#report">
+        Report a vulnerability
+      </a>
+      <a class="btn" href="/.well-known/security.txt">
+        security.txt
+      </a>
+    </div>
+  </section>
+
+  <section class="wrap mt-20 grid gap-8 lg:grid-cols-[1fr_1.6fr]" aria-labelledby="self-hosted">
+    <h2 id="self-hosted" class="text-3xl sm:text-4xl">
+      Self-hosted first
+    </h2>
+    <div class="space-y-4 text-lg">
+      <p>
+        The coordinator, its Postgres database, and every agent session run on machines you control.
+        There is no hosted Zentri service, and Zentri sends no usage data to its makers.
+      </p>
+      <p>
+        Every user brings their own agent credentials. Zentri never collects, proxies, stores, or
+        resells model access or subscription tokens, and it holds no git credentials.
+      </p>
+      <p>
+        Data leaves your network only through integrations you turn on: Slack, GitHub, an LLM judge
+        on a model you choose, or traces sent to the <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> you
+        set.
+      </p>
+    </div>
+  </section>
+
+  <section class="mt-20 border-y border-line bg-surface py-16" aria-labelledby="threats">
+    <div class="wrap">
+      <h2 id="threats" class="text-3xl sm:text-4xl">
+        Threat model summary
+      </h2>
+      <p class="mt-4 max-w-2xl text-lg">
+        The full model lists each threat, how it is handled, and the tests that check it. Here are
+        eight of them.
+      </p>
+      <dl class="threats mt-10">
+        {threats.map((t) => (
+          <div class="threat">
+            <dt>
+              <span class="threat-id">{t.id}</span>
+              {t.threat}
+            </dt>
+            <dd>{t.answer}</dd>
+          </div>
+        ))}
+      </dl>
+      <p class="mt-8">
+        <a href={file('docs/plan/THREAT_MODEL.md')}>Read the full threat model</a>
+      </p>
+    </div>
+  </section>
+
+  <div class="wrap mt-20">
+    <div class="prose">
+      <h2 id="sandboxing">Sandboxing</h2>
+      <p>Zentri starts each agent session through one of two launchers.</p>
+      <h3>openshell</h3>
+      <p>
+        Runs the agent in an NVIDIA OpenShell sandbox as uid 1000. Egress is denied by default, and
+        every network rule is set to enforce:
+      </p>
+      <ul>
+        <li>
+          only the <code>zentri</code> binary reaches the coordinator;
+        </li>
+        <li>only the agent and the commands it starts reach its vendor's hosts;</li>
+        <li>
+          only <code>git</code> reaches the origin, and no package registry is allowed.
+        </li>
+      </ul>
+      <p>
+        The agent kit sits in read-only config, so the agent cannot remove its hooks. The session
+        token is a <code>0600</code> file, never an environment variable. The sandbox gets only the
+        OpenShell providers you name. At <code>zt done</code>, the branch comes home as a git bundle
+        that is checked and merged fast-forward only.
+      </p>
+      <p>
+        This launcher has been tested with a stub agent in a real sandbox, not yet with a real
+        agent.
+      </p>
+      <h3>local-dev</h3>
+      <p>
+        Runs the agent directly on your machine with your user's permissions. It is{' '}
+        <strong>not sandboxed</strong> and has no egress policy. It prints an INSECURE banner on
+        every start, and the coordinator records which launcher each session used.
+      </p>
+
+      <h2 id="data">Data handling</h2>
+      <ul>
+        <li>User, session, admin, and integration tokens are stored hashed.</li>
+        <li>
+          Raw task prompts are encrypted with a data key, using AES-256-GCM bound to the project and
+          the task.
+        </li>
+        <li>
+          Notes, plans, diffs, questions, answers, and decisions pass a secret scanner before they
+          are stored. A match is redacted, and an audit row records the kinds of secret found, never
+          the text.
+        </li>
+        <li>The audit log is hash-chained, so a change to a past row is detectable.</li>
+        <li>
+          The CLI keeps your token in a <code>0600</code> file and refuses a config that others can
+          read.
+        </li>
+      </ul>
+
+      <h2 id="report">Report a vulnerability</h2>
+      <p>
+        Do not open a public issue, discussion, or pull request for a security problem. Report it
+        privately in one of two ways:
+      </p>
+      <ul>
+        <li>
+          a <a href={advisory}>GitHub private vulnerability report</a>, or
+        </li>
+        <li>
+          email to <a href={`mailto:${p.securityEmail}`}>{p.securityEmail}</a>.
+        </li>
+      </ul>
+      <p>
+        Include what you found, the affected version or commit, steps to reproduce, and the impact
+        you expect. A proof of concept helps.
+      </p>
+      <h3>What happens next</h3>
+      <ul>
+        <li>We acknowledge your report within 3 business days.</li>
+        <li>
+          We confirm or reject the issue, and agree on a severity with you, within 10 business days.
+        </li>
+        <li>
+          We aim to release a fix within 90 days of your report. If we need longer, we explain why
+          and agree on a new date with you.
+        </li>
+        <li>
+          When the fix ships, we publish a GitHub security advisory, request a CVE when the issue
+          warrants one, and credit you unless you ask us not to.
+        </li>
+      </ul>
+      <p>
+        Please give us the 90 days before you disclose publicly. If the issue is being exploited,
+        tell us, and we will move faster.
+      </p>
+      <h3>Supported versions</h3>
+      <p>
+        Zentri has no stable release yet. Until 1.0, only the latest release and the{' '}
+        <code>main</code> branch receive security fixes.
+      </p>
+      <h3>Safe harbor</h3>
+      <p>
+        We will not take legal action against research done in good faith under this policy. Good
+        faith means you avoid privacy violations, data destruction, and service disruption, you test
+        only against installs you own, and you give us the time above to fix the issue.
+      </p>
+      <p>
+        <a href={file('SECURITY.md')}>SECURITY.md</a> has the full policy, including what is in and
+        out of scope. The same contact is in <a href="/.well-known/security.txt">security.txt</a>.
+      </p>
+    </div>
+  </div>
+</Base>
+
+<style>
+  .threats {
+    display: grid;
+    gap: 0 3rem;
+    border-top: 1px solid var(--line);
+  }
+
+  @media (min-width: 52rem) {
+    .threats {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+
+  .threat {
+    padding-block: 1.25rem;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .threat dt {
+    font-size: 1.125rem;
+    font-weight: 600;
+  }
+
+  .threat dd {
+    margin-top: 0.375rem;
+  }
+
+  .threat-id {
+    display: inline-block;
+    min-width: 2.75rem;
+    margin-right: 0.5rem;
+    font-family: var(--font-mono);
+    font-size: 0.875rem;
+    color: var(--accent-mark);
+  }
+</style>
