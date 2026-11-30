@@ -8,8 +8,9 @@ import { ogSlug, pages, type PageMeta } from '../../lib/pages';
 const entries: PageMeta[] = [...Object.values(pages), ...(await allPosts()).map(postMeta)];
 
 // The renderer reads font files relative to the working directory, which is
-// web/site for every build script.
-const fonts = ['./public/fonts/IBMPlexSans-SemiBold.ttf', './public/fonts/IBMPlexSans-Regular.ttf'];
+// web/site for every build script. They sit outside public/ so the built site
+// does not ship 400 KB of fonts that no page loads.
+const fonts = ['./src/og-fonts/IBMPlexSans-SemiBold.ttf', './src/og-fonts/IBMPlexSans-Regular.ttf'];
 
 export const { getStaticPaths, GET } = await OGImageRoute({
   pages: Object.fromEntries(entries.map((page) => [ogSlug(page.path), page])),

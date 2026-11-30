@@ -48,5 +48,7 @@ Third-party fonts in the website
 The zentri.dev marketing site (web/site) serves and renders its social
 images with IBM Plex Sans (https://github.com/IBM/plex),
 Copyright 2017 IBM Corp. with Reserved Font Name "Plex", licensed under the
-SIL Open Font License, Version 1.1. The license text ships with the font
-files in web/site/public/fonts/OFL.txt.
+SIL Open Font License, Version 1.1, from github.com/IBM/plex at commit
+ba3013d72a8419a22c758cc51c44e04ac7ea565b. The license text ships with the
+font files, in web/site/public/fonts/OFL.txt (the Latin-1 web subsets) and
+web/site/src/og-fonts/OFL.txt (the TrueType files for the social images).
