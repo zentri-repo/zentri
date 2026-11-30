@@ -285,6 +285,25 @@ func (c *Client) Me(ctx context.Context) (Me, error) {
 	return out, c.do(ctx, http.MethodGet, "/v1/me", nil, nil, &out)
 }
 
+// Users lists the org's users. It needs a lead or admin token.
+func (c *Client) Users(ctx context.Context) ([]User, error) {
+	var out struct {
+		Users []User `json:"users"`
+	}
+	return out.Users, c.do(ctx, http.MethodGet, "/v1/users", nil, nil, &out)
+}
+
+// SetSkillLevel sets a user's skill level and returns the user. A nil level
+// clears it, so the user's role decides again. Only an admin, or the user
+// for themself, may set it; anyone else gets a 403.
+func (c *Client) SetSkillLevel(ctx context.Context, userID string, level *string) (User, error) {
+	in := struct {
+		SkillLevel *string `json:"skill_level"`
+	}{level}
+	var out User
+	return out, c.do(ctx, http.MethodPut, "/v1/users/"+url.PathEscape(userID)+"/skill-level", nil, in, &out)
+}
+
 // Server reports the coordinator's version and embedder. It needs a user
 // or admin token.
 func (c *Client) Server(ctx context.Context) (ServerInfo, error) {

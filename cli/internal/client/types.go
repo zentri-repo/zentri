@@ -60,12 +60,17 @@ type TokenInfo struct {
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 }
 
-// User is a member of the org.
+// User is a member of the org. A nil SkillLevel means the role decides how
+// questions are phrased for them.
 type User struct {
-	ID     string `json:"id"`
-	Handle string `json:"handle"`
-	Role   string `json:"role"`
+	ID         string  `json:"id"`
+	Handle     string  `json:"handle"`
+	Role       string  `json:"role"`
+	SkillLevel *string `json:"skill_level,omitempty"`
 }
+
+// SkillLevels are the levels PUT /v1/users/{user_id}/skill-level takes.
+var SkillLevels = []string{"plain", "technical"}
 
 // Redeemed is the answer to an invite redemption.
 type Redeemed struct {
