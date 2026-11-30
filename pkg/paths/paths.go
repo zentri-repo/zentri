@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package paths normalizes repository-relative file paths. The CLI and the
-// coordinator share it, and the coordinator normalizes again on every request
+// Package paths normalizes repository-relative file paths and finds them in
+// prose. The CLI and the coordinator share it, and the coordinator normalizes again on every request
 // instead of trusting the client (ADR-0005).
 //
 // Symlinks are the client's job: only the client sees the worktree, so it
