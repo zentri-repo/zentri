@@ -1,0 +1,24 @@
+---
+// SPDX-License-Identifier: Apache-2.0
+// The Go vanity import path. go get asks https://zentri.dev/zentri/...?go-get=1,
+// and public/_redirects serves this page for every path under /zentri/.
+// The page is left out of the sitemap (astro.config.mjs).
+import Prose from '../../layouts/Prose.astro';
+import { goImport, goSource } from '../../lib/go-import';
+import { pages } from '../../lib/pages';
+import { site } from '../../site.config';
+---
+
+<Prose page={pages.goImport}>
+  <Fragment slot="head">
+    <meta name="go-import" content={goImport(site.repoUrl)} />
+    <meta name="go-source" content={goSource(site.repoUrl)} />
+  </Fragment>
+  <p>
+    <code>zentri.dev/zentri</code> is the Go module path of Zentri. The Go tools fetch it from{' '}
+    <a href={site.repoUrl}>{site.repoLabel}</a> on GitHub.
+  </p>
+  <p>
+    To install Zentri, follow the <a href={site.getStartedUrl}>quickstart</a>.
+  </p>
+</Prose>
