@@ -62,6 +62,7 @@ e2e: ## Run the end-to-end tests (needs make build, Docker, git, curl, jq, opens
 	scripts/e2e-m2.sh
 	scripts/e2e-m3.sh
 	scripts/e2e-m4.sh
+	scripts/e2e-m5.sh
 
 e2e-openshell: build ## Run the stub agent in a real OpenShell sandbox (needs Docker, Go, git, curl, jq and openssl; not part of e2e)
 	LDFLAGS='$(LDFLAGS)' scripts/e2e-openshell.sh

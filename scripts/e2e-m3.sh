@@ -414,7 +414,7 @@ jq -e '.result.serverInfo.name and (.result.instructions | length) > 0 and (.res
 notify notifications/initialized
 tools=$(rpc 2 tools/list '{}')
 names=$(jq -r '[.result.tools[].name] | sort | join(" ")' <<<"$tools")
-want="zentri_check_inbox zentri_claim_file zentri_context zentri_get_session_diff zentri_heartbeat zentri_list_active_sessions zentri_post_note zentri_release_file zentri_submit_plan"
+want="zentri_ask zentri_check_inbox zentri_claim_file zentri_context zentri_get_session_diff zentri_heartbeat zentri_list_active_sessions zentri_post_note zentri_propose_decision zentri_release_file zentri_search_decisions zentri_submit_plan zentri_update_prd"
 [[ $names == "$want" ]] || fail "tools/list through the shim: $names, want $want"
 # The schemas ride in every session's context (ADR-0007, Consequences).
 tools_bytes=$(jq -c '.result.tools' <<<"$tools" | wc -c | tr -d ' ')
@@ -422,7 +422,7 @@ claim=$(call 3 zentri_claim_file '{"paths":["src/report.go"]}')
 jq -e '.isError != true' <<<"$claim" >/dev/null || fail "ana's claim failed: $claim"
 expect 200 GET "/v1/sessions/$ana_session/claims" "$ana_token" | jq -e '[.claims[].path] | index("src/report.go")' >/dev/null ||
   fail "ana does not hold src/report.go after zentri_claim_file"
-echo "initialize and tools/list pass through the shim (9 tools, $tools_bytes bytes of tool JSON); ana holds src/report.go"
+echo "initialize and tools/list pass through the shim (13 tools, $tools_bytes bytes of tool JSON); ana holds src/report.go"
 
 # --- ben's pre-edit hook --------------------------------------------------------
 
