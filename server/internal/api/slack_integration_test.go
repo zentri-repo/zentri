@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -938,5 +939,100 @@ func TestPruneRoleIsScoped(t *testing.T) {
 	var roles int
 	if err := second.Owner.QueryRow(ctx, `SELECT count(*) FROM pg_roles WHERE rolname = 'zentri_retention'`).Scan(&roles); err != nil || roles != 1 {
 		t.Fatalf("zentri_retention roles after a second migration = %d %v", roles, err)
+	}
+}
+
+// Every user notice reaches a linked recipient's outbox in the transaction
+// that writes it, not only the notices a batch carries. A watcher tells the
+// matched intent's owner, an escalation tells each lead, and the end of an
+// intent tells the owner of the intent queued behind it. A recipient with no
+// link gets the notice and no delivery, and a rolled-back escalation leaves
+// neither.
+func TestIntentNoticesReachTheOutbox(t *testing.T) {
+	w := testdb.NewWorld(t)
+	ctx := testdb.Ctx(t)
+	proj := w.Project(t, "core")
+	bot := slackBot(t, w)
+	alice := w.User(t, "alice", domain.RoleEngineer)
+	bob := w.User(t, "bob", domain.RoleEngineer)
+	carol := w.User(t, "carol", domain.RoleEngineer)
+	lee := w.User(t, "lee", domain.RoleLead)
+	lou := w.User(t, "lou", domain.RoleLead)
+	linkSlack(t, w, bot, alice, "T0ACME:U0ALICE")
+	linkSlack(t, w, bot, lee, "T0ACME:U0LEE")
+
+	register := func(c testdb.Caller, prompt string, in intents.RegisterInput) (intents.RegisterResult, error) {
+		t.Helper()
+		w.Clock.Advance(6 * time.Second)
+		in.Input = intents.Input{Prompt: prompt}
+		return w.Intents.Register(ctx, c.P, proj, in)
+	}
+	const prompt = "LED-40 add pagination to the audit log API in server/internal/api/audit.go"
+	first, err := register(alice, prompt, intents.RegisterInput{})
+	if err != nil || first.Session == nil {
+		t.Fatalf("first = %+v %v", first, err)
+	}
+	watch, err := register(bob, prompt, intents.RegisterInput{AcceptDefault: true})
+	if err != nil || *watch.Intent.Resolution != domain.ResolutionJoinAsWatcher || *watch.Intent.MatchedIntentID != first.Intent.ID {
+		t.Fatalf("watcher = %+v %v", watch, err)
+	}
+	esc, err := register(carol, prompt, intents.RegisterInput{Resolution: domain.ResolutionEscalate})
+	if err != nil || esc.Intent.Status != domain.IntentEscalated {
+		t.Fatalf("escalation = %+v %v", esc, err)
+	}
+	queued, err := register(alice, prompt, intents.RegisterInput{Resolution: domain.ResolutionQueue})
+	if err != nil || queued.Intent.Status != domain.IntentQueued || *queued.Intent.MatchedIntentID != first.Intent.ID {
+		t.Fatalf("queued = %+v %v", queued, err)
+	}
+	for _, to := range []domain.SessionStatus{domain.SessionRunning, domain.SessionDone} {
+		if _, err := w.Sessions.Transition(ctx, alice.P.Actor(), first.Session.ID, to); err != nil {
+			t.Fatalf("session to %s: %v", to, err)
+		}
+	}
+
+	type sent struct{ user, kind, intent string }
+	var got []sent
+	for _, d := range lease(t, w, bot, 50) {
+		var p struct {
+			IntentID string `json:"intent_id"`
+		}
+		if err := json.Unmarshal(d.Payload, &p); err != nil {
+			t.Fatal(err)
+		}
+		if d.TeamID != "T0ACME" || d.Text == "" {
+			t.Errorf("delivery %s: team %q, text %q", d.Kind, d.TeamID, d.Text)
+		}
+		got = append(got, sent{d.SlackUserID, d.Kind, p.IntentID})
+	}
+	want := []sent{
+		{"U0ALICE", string(domain.NoticeIntentWatcher), watch.Intent.ID.String()},
+		{"U0LEE", string(domain.NoticeIntentEscalated), esc.Intent.ID.String()},
+		{"U0ALICE", string(domain.NoticeIntentUnblocked), queued.Intent.ID.String()},
+	}
+	slices.SortFunc(got, func(a, b sent) int { return strings.Compare(a.kind, b.kind) })
+	slices.SortFunc(want, func(a, b sent) int { return strings.Compare(a.kind, b.kind) })
+	if !slices.Equal(got, want) {
+		t.Fatalf("deliveries = %v, want %v", got, want)
+	}
+	if n := count(t, w, `SELECT count(*) FROM notices WHERE user_id = $1 AND kind = 'intent_escalated'`, lou.P.UserID); n != 1 {
+		t.Fatalf("lou has %d escalation notices, want 1 with no delivery", n)
+	}
+
+	for _, sql := range []string{
+		`CREATE FUNCTION fail_at_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+		 BEGIN RAISE EXCEPTION 'this test fails the commit'; END $$`,
+		`CREATE CONSTRAINT TRIGGER fail_at_commit AFTER INSERT ON intents
+		 DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fail_at_commit()`,
+	} {
+		if _, err := w.Owner.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	notices, deliveries := count(t, w, `SELECT count(*) FROM notices`), count(t, w, `SELECT count(*) FROM slack_deliveries`)
+	if _, err := register(carol, prompt, intents.RegisterInput{Resolution: domain.ResolutionEscalate}); err == nil {
+		t.Fatal("the escalation committed past the failing trigger")
+	}
+	if n, d := count(t, w, `SELECT count(*) FROM notices`), count(t, w, `SELECT count(*) FROM slack_deliveries`); n != notices || d != deliveries {
+		t.Fatalf("a rolled-back escalation left notices %d -> %d, deliveries %d -> %d", notices, n, deliveries, d)
 	}
 }

@@ -15,7 +15,7 @@ The bot decides nothing. It sends each request to the coordinator as the Slack u
 | `/zentri unlink` | Removes the link. |
 | `/zentri help` | Lists the commands. |
 
-Questions and decisions arrive as direct messages from the app. The coordinator keeps them in an outbox, and the bot leases them, posts them, and acknowledges each one. A message is delivered at least once, so a bot crash can post one twice.
+Questions and decisions arrive as direct messages from the app. So do the other notices Zentri keeps for you: someone watching your work instead of starting a duplicate, a duplicate escalated to you as a lead, and queued work whose blocker ended, with the `zt start --queued` command that starts it. The coordinator keeps them in an outbox, and the bot leases them, posts them, and acknowledges each one. A message is delivered at least once, so a bot crash can post one twice. The coordinator deletes a delivery's record 30 days after it was queued.
 
 ## Set up the app
 

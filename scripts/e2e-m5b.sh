@@ -16,8 +16,8 @@
 #    /zentri link <code>. A forged signature and a stale timestamp are
 #    refused, and the code they carried still works. A used code links nobody.
 # 2. ben starts ENG-601. pam asks for the same work from Slack, sees that it
-#    duplicates work in progress, and chooses to watch it. Her new request is
-#    queued. A Slack user with no link is refused. ben, an engineer, cannot
+#    duplicates work in progress, and chooses to watch it. The outbox tells ben
+#    in Slack that she watches it. Her new request is queued. A Slack user with no link is refused. ben, an engineer, cannot
 #    start pam's queued work, and lea, a lead, starts it with zt start --queued.
 # 3. ben's agent asks him a question. The bot posts it to ben with an Answer
 #    button, ben answers in the modal, and the agent reads his answer. A
@@ -426,7 +426,14 @@ jq -e '.replace_original == true and (.text | contains("You are watching the mat
   fail "pam's choice reply: $reply"
 row=$(sql "SELECT i.status || ',' || i.class || ',' || i.resolution || ',' || i.matched_intent_id FROM intents i JOIN users u ON u.id = i.user_id WHERE u.handle = 'pam'")
 [[ $row == "watching,active_duplicate,join_as_watcher,$ben_intent" ]] || fail "pam's intent: $row"
-echo "pam saw that it duplicates ben's work in progress, was offered watch or escalate, and now watches it"
+pam_intent=$(sql "SELECT i.id FROM intents i JOIN users u ON u.id = i.user_id WHERE u.handle = 'pam'")
+watched=$(await "the watcher notice in ben's DM" "[.calls[] | select(.method == \"chat.postMessage\" and .args.channel == \"$ben_slack\")] | last")
+jq -e --arg mine "Your intent $ben_intent" --arg theirs "Their request $pam_intent" '
+  ([.args.blocks[] | select(.text.type? == "mrkdwn") | .text.text] == ["*Someone is watching your work*"])
+  and ([.args.blocks[] | .text? | select(.type? == "plain_text") | .text] | any(startswith("@pam joined your intent as a watcher")))
+  and ([.args.blocks[] | select(.type == "context") | .elements[].text] == [$mine, $theirs])' <<<"$watched" >/dev/null ||
+  fail "the watcher notice to ben: $watched"
+echo "pam saw that it duplicates ben's work in progress, was offered watch or escalate, and now watches it; ben was told in Slack"
 
 echo "--- 2. pam asks for new work; a Slack user with no link asks too"
 res=$(slack "$pam_slack" command --text "request demo Add a dark mode toggle to the settings page")
@@ -461,7 +468,7 @@ asked=$(expect 201 POST "/v1/sessions/$ben_session/questions" "$ben_token" "$(jq
 jq -e '.status == "pending" and .question.recipient.handle == "ben"' <<<"$asked" >/dev/null || fail "the ask: $asked"
 question_id=$(jq -r .question.id <<<"$asked")
 [[ $question_id =~ $uuid_re ]] || fail "the question ID is not a UUID: $asked"
-post=$(await "the question in ben's DM" "[.calls[] | select(.method == \"chat.postMessage\" and .args.channel == \"$ben_slack\")] | last")
+post=$(await "the question in ben's DM" "[.calls[] | select(.method == \"chat.postMessage\" and .args.channel == \"$ben_slack\" and (.args.blocks | tostring | contains(\"zentri_answer\")))] | last")
 jq -e --arg q "$question_id" '.authorized and ([.. | objects | select(.action_id? == "zentri_answer") | .value] == [$q])' <<<"$post" >/dev/null ||
   fail "the question post: $post"
 delivered=$(sql "SELECT status || ',' || attempts FROM slack_deliveries WHERE kind = 'question_asked' AND slack_user_id = '$ben_slack'")
@@ -529,7 +536,7 @@ retries=$(jq -Rr 'fromjson? | select(.event == "delivery" and .kind == "decision
 [[ $retries == "retry:slack_unavailable,delivered:" ]] || fail "the bot's delivery log: $retries"
 metrics=$(expect 200 GET /metrics "$admin")
 grep -qx 'zentri_slack_deliveries_total{outcome="retried"} 1' <<<"$metrics" || fail "the retried counter: $(grep zentri_slack_deliveries <<<"$metrics")"
-grep -qx 'zentri_slack_deliveries_total{outcome="delivered"} 2' <<<"$metrics" || fail "the delivered counter: $(grep zentri_slack_deliveries <<<"$metrics")"
+grep -qx 'zentri_slack_deliveries_total{outcome="delivered"} 3' <<<"$metrics" || fail "the delivered counter: $(grep zentri_slack_deliveries <<<"$metrics")"
 echo "the coordinator raised it to high; the first post to lea got a 503, and the outbox delivered it on attempt 2, a second or more later"
 
 echo "--- 4. a stranger, ben and pam try to review it from Slack"

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
 import { RESOLUTIONS, type IntentCheck } from '../src/coordinator.js';
+import { renderDelivery } from '../src/outbox.js';
 import {
   ACTION,
   answerModal,
@@ -173,5 +174,52 @@ describe('render', () => {
 
   it('escapes notices built from coordinator messages', () => {
     expect(noticeMessage('<!channel> hi').text).toBe('&lt;!channel&gt; hi');
+  });
+});
+
+describe('intent notices', () => {
+  const intent = { intent_id: 'i-2', matched_intent_id: 'i-1' };
+  const notices = [
+    { kind: 'intent_watcher', text: `@${HOSTILE} joined your intent`, payload: intent },
+    { kind: 'intent_escalated', text: `@${HOSTILE} escalated a duplicate`, payload: intent },
+    {
+      kind: 'intent_unblocked',
+      text: `The intent your queued intent waited on is done. ${HOSTILE}`,
+      payload: { intent_id: 'i-2', summary: HOSTILE, waited_on_status: 'done' },
+    },
+  ];
+
+  it('renders watcher, escalation, and unblocked notices with user text as plain text', () => {
+    for (const notice of notices) {
+      const message = renderDelivery(notice);
+      for (const text of texts(message)) {
+        expect(text).not.toMatch(/[<>]/);
+      }
+      expect(texts(message).join('\n')).toContain('&lt;@U0ADMIN&gt;');
+      const [heading, ...rest] = message.blocks;
+      expect(heading).toMatchObject({ type: 'section', text: { type: 'mrkdwn' } });
+      expect(JSON.stringify(heading)).not.toContain('U0ADMIN');
+      expect(JSON.stringify(rest)).not.toContain('"mrkdwn"');
+      expect(buttons(message)).toEqual([]);
+    }
+  });
+
+  it('names the intents and tells the owner how to start unblocked work', () => {
+    const [watcher, escalated, unblocked] = notices.map((notice) => texts(renderDelivery(notice)));
+    expect(watcher).toContain('Your intent i-1');
+    expect(watcher).toContain('Their request i-2');
+    expect(escalated).toContain('It duplicates intent i-1');
+    expect(unblocked).toContain('The work it waited on is done.');
+    expect(unblocked?.join('\n')).toContain('zt start --queued i-2');
+  });
+
+  it('falls back to the notice text when the payload does not parse', () => {
+    for (const notice of notices) {
+      const message = renderDelivery({ ...notice, payload: { intent_id: 7 } });
+      expect(message.blocks).toHaveLength(1);
+      expect(message.blocks[0]).toMatchObject({ type: 'section', text: { type: 'plain_text' } });
+      expect(texts(message)).toEqual([message.text, message.text]);
+      expect(message.text).not.toMatch(/[<>]/);
+    }
   });
 });

@@ -202,6 +202,65 @@ export function textMessage(text: string): Message {
   return message(text, [plainSection(text)]);
 }
 
+export function watcherMessage({
+  text,
+  intentId,
+  matchedIntentId,
+}: {
+  text: string;
+  intentId: string;
+  matchedIntentId: string | undefined;
+}): Message {
+  return message(text, [
+    markdownSection('*Someone is watching your work*'),
+    plainSection(text),
+    context([
+      ...(matchedIntentId === undefined ? [] : [`Your intent ${matchedIntentId}`]),
+      `Their request ${intentId}`,
+    ]),
+  ]);
+}
+
+export function escalatedMessage({
+  text,
+  intentId,
+  matchedIntentId,
+}: {
+  text: string;
+  intentId: string;
+  matchedIntentId: string | undefined;
+}): Message {
+  return message(text, [
+    markdownSection('*A duplicate request was escalated to you*'),
+    plainSection(text),
+    context([
+      `Their request ${intentId}`,
+      ...(matchedIntentId === undefined ? [] : [`It duplicates intent ${matchedIntentId}`]),
+    ]),
+  ]);
+}
+
+export function unblockedMessage({
+  text,
+  intentId,
+  summary,
+  waitedOnStatus,
+}: {
+  text: string;
+  intentId: string;
+  summary: string | undefined;
+  waitedOnStatus: string | undefined;
+}): Message {
+  return message(text, [
+    markdownSection('*Your queued work can start now*'),
+    plainSection(summary === undefined || summary.trim() === '' ? text : summary),
+    context([
+      `The work it waited on is ${waitedOnStatus ?? 'ended'}.`,
+      `Start it with zt start --queued ${intentId}, or ask a project lead to.`,
+    ]),
+  ]);
+}
+
 export function choicesMessage({
   projectName,
   prompt,
