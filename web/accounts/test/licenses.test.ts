@@ -79,7 +79,7 @@ describe('dashboard', () => {
 
     expect(downloads).toContain('curl -fsSL https://get.zentri.dev | sh');
     expect(downloads).toContain('irm https://get.zentri.dev/install.ps1 | iex');
-    expect(downloads).toContain('href="https://zentri.dev/docs"');
+    expect(downloads).toContain('href="https://docs.zentri.dev/"');
     expect(downloads).toContain('href="https://github.com/zentri-repo/zentri/releases"');
   });
 
