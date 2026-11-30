@@ -133,10 +133,18 @@ Demo: `make demo` plays the collision scenario. `make e2e-openshell` runs a stub
 
 ## M5: Humans in the loop
 
+Owner decisions, 2026-11-29:
+- `zt done` refuses to finish a session with uncommitted work and lists the files. Nothing is lost silently.
+- Push and PR return as an opt-in `zt done --push` (with `--pr`), in M5.
+- Judge timeout stays 5 s (25 s documented as the slower, more thorough setting). Symbol trigram threshold stays 0.63.
+- PRD and ADR template skills for agents ship in M5 with their tools (ADR-0007).
+
+
 - [ ] Questions, PRDs, ADRs, approvals, rephrasing by skill level, answer reuse, timeouts
 - [ ] Slack bot
 - [ ] Model router (optional)
 - [ ] `zt stats` value metrics
+- [ ] `zt done` refuses uncommitted work; opt-in `--push` and `--pr`
 
 ## M6: Website, docs, registration
 
