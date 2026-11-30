@@ -1,0 +1,354 @@
+---
+// SPDX-License-Identifier: Apache-2.0
+import Base from '../layouts/Base.astro';
+import { pages } from '../lib/pages';
+import { labels, placeholders as p, site } from '../site.config';
+
+const talkToUs = `mailto:${p.contactEmail}`;
+
+// What the Apache-2.0 core already does (README, ADR-0002).
+const community = [
+  'The intent check that runs before an agent starts',
+  'File claims, refused edits, and overlap alerts',
+  'The GitHub merge check',
+  'Questions, decisions, and single-approver approvals',
+  'The MCP server and the kits for Claude Code, Codex, and OpenCode',
+  'The OpenShell and local-dev launchers',
+  'The Slack bot, the model router, and zt stats',
+  'The hash-chained audit log',
+];
+
+const paid = [
+  {
+    id: 'team',
+    name: 'Team',
+    price: '$15',
+    unit: 'per active engineer per month, billed annually',
+    note: undefined,
+  },
+  {
+    id: 'business',
+    name: 'Business',
+    price: '$35',
+    unit: 'per active engineer per month, billed annually',
+    note: 'Minimum 25 active engineers.',
+  },
+];
+
+// The source-available ee/ scope from ADR-0002. None of it is built yet.
+const eeScope = [
+  'SSO with OIDC and SAML, and SCIM provisioning',
+  'Audit log export and streaming to a SIEM',
+  'Several organizations in one install',
+  'Approval policy rules, such as several approvers or rules per path',
+  'Slack intake channels, triage queues, and digests',
+  'Analytics and cost reports across projects',
+];
+---
+
+<Base page={pages.pricing}>
+  <section class="wrap pt-14 sm:pt-20" aria-labelledby="pricing-title">
+    <h1 id="pricing-title" class="text-4xl sm:text-6xl">
+      Pricing
+    </h1>
+    <p class="mt-6 max-w-2xl text-lg sm:text-xl">
+      The open-source core is free, and you run it on your own machines. Paid plans are in early
+      access and are not on sale yet. Zentri is pre-alpha.
+    </p>
+    <p class="mt-4 max-w-2xl">
+      Every plan runs on your own agent credentials. Zentri never collects, proxies, stores, or
+      resells model access or subscription tokens.
+    </p>
+  </section>
+
+  <section class="wrap mt-14" aria-label="Plans">
+    <ul class="plans">
+      <li class="plan plan-free">
+        <h2 id="community" class="text-2xl">
+          Community
+        </h2>
+        <p class="price">Free</p>
+        <p class="unit">Self-hosted. Apache-2.0.</p>
+        <p class="mt-6">Everything a team needs to stop duplicate work and file collisions.</p>
+        <ul class="ticks mt-4">
+          {community.map((item) => (
+            <li>{item}</li>
+          ))}
+        </ul>
+        <p class="mt-auto pt-8">
+          <a class="btn btn-primary" href={site.getStartedUrl}>
+            Get started
+          </a>
+        </p>
+      </li>
+      {paid.map((plan) => (
+        <li class="plan">
+          <h2 id={plan.id} class="text-2xl">
+            {plan.name}
+          </h2>
+          <p class="price">{plan.price}</p>
+          <p class="unit">{plan.unit}</p>
+          {plan.note && <p class="mt-2 font-semibold">{plan.note}</p>}
+          <p class="mt-6">
+            Everything in Community, plus features from the source-available <code>ee/</code>{' '}
+            directory. Which features each paid plan includes is not decided yet.
+          </p>
+          <p class="mt-auto pt-8">
+            <a class="btn" href={talkToUs}>
+              {labels.earlyAccess}
+            </a>
+          </p>
+        </li>
+      ))}
+    </ul>
+
+    <div class="setup mt-6">
+      <div>
+        <h2 id="setup" class="text-2xl">
+          Setup package
+        </h2>
+        <p class="mt-2 max-w-xl">
+          One-time help to get Zentri running on your own infrastructure. What the package includes
+          is still being defined.
+        </p>
+      </div>
+      <div class="sm:text-right">
+        <p class="price">$8,000</p>
+        <p class="unit">one-time</p>
+        <p class="mt-4">
+          <a class="btn" href={talkToUs}>
+            {labels.earlyAccess}
+          </a>
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <div class="wrap mt-24 grid gap-10 lg:grid-cols-2">
+    <section aria-labelledby="ee-scope">
+      <h2 id="ee-scope" class="text-3xl">
+        What the paid plans add
+      </h2>
+      <p class="mt-4">
+        <a href={`${site.repoUrl}/blob/main/docs/adr/0002-open-core-boundary.md`}>ADR-0002</a> sets
+        the line between the free core and the paid code. These features are planned for the{' '}
+        <code>ee/</code> directory. None of them is built yet.
+      </p>
+      <ul class="ticks mt-6">
+        {eeScope.map((item) => (
+          <li>{item}</li>
+        ))}
+      </ul>
+      <p class="mt-6 text-muted">
+        Safety features stay in the free core. A paid plan never changes how a core feature behaves.
+      </p>
+    </section>
+    <section aria-labelledby="active-engineer">
+      <h2 id="active-engineer" class="text-3xl">
+        What counts as an active engineer
+      </h2>
+      <p class="notice mt-6">Draft: this definition may change before paid plans go on sale.</p>
+      <p class="mt-6 text-lg">
+        An active engineer is a person who starts at least one Zentri session with{' '}
+        <code>zt start</code> during the month.
+      </p>
+      <p class="mt-4">
+        You pay for the people who ran agents through Zentri that month, not for every account in
+        the install.
+      </p>
+    </section>
+  </div>
+
+  <section class="wrap mt-24" aria-labelledby="faq">
+    <h2 id="faq" class="text-3xl sm:text-4xl">
+      Questions
+    </h2>
+    <div class="faq mt-8 max-w-3xl">
+      <details>
+        <summary>Can I host Zentri myself?</summary>
+        <div>
+          <p>
+            Yes. Zentri is self-hosted on every plan. The coordinator, its Postgres database, and
+            the agent sessions run on machines you control. There is no hosted Zentri service.
+          </p>
+          <p>
+            The Community plan is the whole Apache-2.0 core. To install it, follow the{' '}
+            <a href={site.getStartedUrl}>quickstart</a>.
+          </p>
+        </div>
+      </details>
+      <details>
+        <summary>Where does my data go?</summary>
+        <div>
+          <p>
+            Tasks, file claims, questions, decisions, and the audit log stay in your own database.
+            Data leaves your infrastructure only through integrations you turn on, such as Slack,
+            GitHub, an LLM judge on a model you choose, or a tracing endpoint you set.
+          </p>
+          <p>
+            Zentri sends no usage data to its makers. The planned license keys for the
+            <code>ee/</code> features are checked offline and never phone home.
+          </p>
+        </div>
+      </details>
+      <details>
+        <summary>Whose agent credentials does Zentri use?</summary>
+        <div>
+          <p>
+            Yours. Every user brings their own agent credentials. Each engineer runs Claude Code,
+            Codex, OpenCode, or another agent with their own login or API key.
+          </p>
+          <p>
+            Zentri never collects, proxies, stores, or resells model access or subscription tokens.
+            Your agents talk to your model provider directly, and Zentri never sees that traffic.
+          </p>
+        </div>
+      </details>
+      <details>
+        <summary>Why doesn't Zentri resell model usage?</summary>
+        <div>
+          <p>
+            Reselling would put Zentri between your agents and your model provider, and in the path
+            of your prompts and your code. Zentri stays out of that path on purpose.
+          </p>
+          <p>
+            You keep your own contract and your own rates with your provider. Zentri is priced per
+            active engineer, so its price does not change with how many tokens your agents use.
+          </p>
+        </div>
+      </details>
+      <details>
+        <summary>Can I buy a paid plan today?</summary>
+        <div>
+          <p>
+            Not yet. Team, Business, and the setup package are in early access. Email{' '}
+            <a href={talkToUs}>{p.contactEmail}</a> to talk about them.
+          </p>
+        </div>
+      </details>
+    </div>
+  </section>
+</Base>
+
+<style>
+  .plans {
+    display: grid;
+    gap: 1.5rem;
+  }
+
+  /* Community holds the long list, so it takes the left column and the two
+     paid plans stack on the right. */
+  @media (min-width: 52rem) {
+    .plans {
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .plan-free {
+      grid-row: span 2;
+    }
+  }
+
+  .plan {
+    display: flex;
+    flex-direction: column;
+    padding: 1.75rem;
+    border: 1px solid var(--line);
+    border-radius: 0.5rem;
+  }
+
+  .plan-free {
+    border-color: var(--accent-edge);
+    box-shadow: inset 0 4px 0 var(--accent-mark);
+  }
+
+  .price {
+    margin-top: 1rem;
+    font-size: 3rem;
+    font-weight: 600;
+    line-height: 1;
+  }
+
+  .unit {
+    margin-top: 0.5rem;
+    color: var(--muted);
+  }
+
+  .setup {
+    display: grid;
+    gap: 1.5rem;
+    padding: 1.75rem;
+    border: 1px solid var(--line);
+    border-radius: 0.5rem;
+    background: var(--surface);
+  }
+
+  @media (min-width: 40rem) {
+    .setup {
+      grid-template-columns: 1fr auto;
+      align-items: end;
+    }
+  }
+
+  .ticks li {
+    position: relative;
+    padding-left: 1.5rem;
+  }
+
+  .ticks li + li {
+    margin-top: 0.5rem;
+  }
+
+  .ticks li::before {
+    content: '';
+    position: absolute;
+    top: 0.45em;
+    left: 0.125rem;
+    width: 0.75rem;
+    height: 0.4rem;
+    border-bottom: 2px solid var(--accent-mark);
+    border-left: 2px solid var(--accent-mark);
+    transform: rotate(-45deg);
+  }
+
+  .faq details {
+    border-top: 1px solid var(--line);
+  }
+
+  .faq details:last-child {
+    border-bottom: 1px solid var(--line);
+  }
+
+  .faq summary {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    min-height: 2.75rem;
+    padding-block: 1rem;
+    font-size: 1.125rem;
+    font-weight: 600;
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .faq summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .faq summary::after {
+    content: '+' / '';
+    flex: none;
+    font-weight: 400;
+  }
+
+  .faq details[open] summary::after {
+    content: '\2212' / '';
+  }
+
+  .faq details > div {
+    padding-bottom: 1.25rem;
+  }
+
+  .faq details > div > p + p {
+    margin-top: 0.75rem;
+  }
+</style>
