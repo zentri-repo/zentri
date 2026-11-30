@@ -13,12 +13,13 @@ Zentri is one repository. The coordinator and the CLI are Go. The Slack bot and 
 | --- | --- | --- |
 | Go | The `go` line in `go.mod` (1.26) or later | Everything |
 | `make`, `git` | Any recent | Everything |
-| Docker with Compose v2 | A local engine | `make dev`, `make test-integration`, `make e2e` |
+| Docker with Compose v2 | A local engine, with buildx for `make release-dry-run` | `make dev`, `make test-integration`, `make e2e`, `make release-dry-run` |
 | Node | 22.23.4 or later | The web packages. The Slack bot needs 22.19 or later. |
 | pnpm | The `packageManager` pin (11.1.1), through `corepack enable` | The Slack bot and the web packages |
 | Google Chrome | Installed, not downloaded | The web accessibility tests and Lighthouse |
 | `shellcheck` | Any recent | `make lint` |
-| `curl`, `jq`, `openssl`, `python3` | Any recent | `make e2e` |
+| `curl`, `jq`, `openssl`, `python3` | Any recent | `make e2e`. `make release-dry-run` needs `python3` too. |
+| `ssh-keygen` | OpenSSH 8.1 or later | `make test-install`, `make release-dry-run` |
 
 You do not install golangci-lint, actionlint, or GoReleaser. `make lint` and `make release-dry-run` run them with `go run` at versions pinned in the `Makefile`.
 
