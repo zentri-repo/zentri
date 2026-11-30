@@ -5,6 +5,7 @@
 package decisions_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"zentri.dev/zentri/server/internal/audit"
 	"zentri.dev/zentri/server/internal/decisions"
 	"zentri.dev/zentri/server/internal/domain"
+	"zentri.dev/zentri/server/internal/intents"
 	"zentri.dev/zentri/server/internal/projects"
 	"zentri.dev/zentri/server/internal/testdb"
 )
@@ -312,6 +314,43 @@ func TestSearch(t *testing.T) {
 	none, err := f.svc.Search(ctx, f.w.Project(t, "empty").ID, decisions.SearchQuery{Q: "anything"})
 	if err != nil || none == nil || len(none) != 0 {
 		t.Fatalf("empty project = %v %v", none, err)
+	}
+}
+
+// sentEmbedder is the hash embedder, and it keeps every text it was sent.
+type sentEmbedder struct {
+	intents.Hash
+	sent []string
+}
+
+func (e *sentEmbedder) Embed(ctx context.Context, texts []string) ([][]float32, error) {
+	e.sent = append(e.sent, texts...)
+	return e.Hash.Embed(ctx, texts)
+}
+
+// A search query may reach a hosted embedder, so a credential in it is
+// redacted first, as it is in every stored field.
+func TestSearchQueryIsScannedBeforeEmbedding(t *testing.T) {
+	f := setup(t)
+	ctx := testdb.Ctx(t)
+	emb := &sentEmbedder{Hash: intents.NewHash()}
+	f.svc = decisions.NewService(f.w.App, f.w.Clock, decisions.Config{Intents: f.w.IntentsWith(t, intents.Config{Embedder: emb})}, nil)
+	queue := f.propose(t, input("Use Postgres for the job queue", "Store background jobs in a Postgres table."))
+	token := "ghp_" + strings.Repeat("a", 36)
+	hits, err := f.svc.Search(ctx, f.project.ID, decisions.SearchQuery{Q: "job queue " + token})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 1 || hits[0].ID != queue.ID {
+		t.Fatalf("hits = %v", ids(hits))
+	}
+	if len(emb.sent) == 0 {
+		t.Fatal("the query was never embedded")
+	}
+	for _, s := range emb.sent {
+		if strings.Contains(s, token) {
+			t.Fatalf("the embedder was sent the credential: %q", s)
+		}
 	}
 }
 

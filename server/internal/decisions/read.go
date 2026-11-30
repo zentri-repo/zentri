@@ -14,6 +14,7 @@ import (
 
 	"zentri.dev/zentri/server/internal/apperr"
 	"zentri.dev/zentri/server/internal/domain"
+	"zentri.dev/zentri/server/internal/secretscan"
 	"zentri.dev/zentri/server/internal/store"
 )
 
@@ -120,9 +121,13 @@ func (s *Service) Search(ctx context.Context, projectID uuid.UUID, sq SearchQuer
 		return collect(rows, false)
 	}
 
+	// The query may reach a hosted embedder, so it is scanned like every
+	// stored field. Stored text is redacted the same way, so trigrams still
+	// match.
+	q, _ := secretscan.Redact(sq.Q)
 	// An embedding failure falls back to trigram ranking for every row.
 	var vec, model *string
-	if v, m, err := s.intents.EmbedText(ctx, sq.Q); err != nil {
+	if v, m, err := s.intents.EmbedText(ctx, q); err != nil {
 		s.log.WarnContext(ctx, "decisions: query embedding failed; trigram ranking only", "project_id", projectID, "err", err)
 	} else {
 		vec, model = &v, &m
@@ -133,7 +138,7 @@ func (s *Service) Search(ctx context.Context, projectID uuid.UUID, sq SearchQuer
 	            ELSE greatest(similarity(d.title, $5), word_similarity($5, d.title || ' ' || d.decision)) END AS score
 		`+fromDecision+`
 		WHERE d.project_id = $1 AND d.status = ANY($2)
-		ORDER BY score DESC, d.created_at DESC, d.id DESC LIMIT $6`, projectID, statuses, vec, model, sq.Q, sq.Limit)
+		ORDER BY score DESC, d.created_at DESC, d.id DESC LIMIT $6`, projectID, statuses, vec, model, q, sq.Limit)
 	if err != nil {
 		return nil, fmt.Errorf("decisions: search: %w", err)
 	}
