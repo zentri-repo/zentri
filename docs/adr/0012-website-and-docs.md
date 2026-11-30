@@ -56,7 +56,7 @@ The forces are these.
    | Unit | Vitest | The analytics flag, the docs frontmatter, and no em dashes in docs pages |
    | Accessibility | Playwright with `@axe-core/playwright` on the built output | No WCAG 2.0, 2.1, or 2.2 A or AA violation on every site page and the key docs pages, in light and dark mode |
    | Lighthouse | Lighthouse CI on the built output, mobile profile | 95 or more in performance, accessibility, best practices, and SEO on every site page and the key docs pages. Reports go to `.lighthouseci/reports` only. `temporary-public-storage` is never used, because it uploads the report to a public bucket. |
-   | Links | `starlight-links-validator` at docs build time, then `linkinator` over `dist/` | Every internal link and anchor resolves. External links are skipped. |
+   | Links | `starlight-links-validator` at docs build time, then `linkinator` over `dist/` | Every internal link and anchor resolves. External links are skipped. The validator cannot see the routes that `starlight-openapi` injects, so it skips links under `/reference/http-api/`, and linkinator checks those in the built site. |
 
    The tests serve `dist/` with a small Node server (`test/e2e/serve.mjs`), because `astro preview` leaves a child process running after Playwright exits. They use the installed Google Chrome, so nothing is downloaded.
 

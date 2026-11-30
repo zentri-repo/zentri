@@ -17,13 +17,20 @@ Zentri never invents these values. Each entry says what it is for and the milest
 | Where a session reads `edits_fail_open`. In local-dev the agent could edit `.zentri/session.json` and flip it | Fail-closed edits in local-dev | Done. Owner decided in the M3 slice 2 brief on 2026-11-28. The launcher writes it into a `0600` state file next to the session token, outside the worktree, and the hooks refuse a state file that others can read or that names another session. In local-dev the agent runs as the same user and can still change that file, so this is defense in depth only. The M4 sandbox keeps the file out of the agent's reach ([ADR-0007](../adr/0007-mcp-and-agent-adapters.md#slice-2-as-built)). |
 | What `zt done` does with uncommitted work in a worktree or a sandbox. M4 brought home commits only and deleted the rest with the sandbox | The `local-dev` and `openshell` launchers | Done. Owner decided in the M5 slice A brief on 2026-11-29. `zt done` refuses, lists the files, and changes nothing, and push and pull request are opt-in flags ([ADR-0009](../adr/0009-questions-decisions-approvals.md#11-zt-done)). A sandbox whose agent has exited can only be dropped with its uncommitted work, since nothing can commit there. A flag to keep or discard that work is open. |
 
+| Legal review of the website's Terms, Privacy, and Acceptable Use drafts in `web/site/src/pages/legal/` | Before the site is deployed | Open. Each page says "DRAFT: requires legal review" at the top ([ADR-0012](../adr/0012-website-and-docs.md)). |
+| The home page headline. ADR-0012 picked option B and lists options A, C, and D | The marketing site | Open. Change `headline` in `web/site/src/site.config.ts` to pick another. |
+| Whether the site uses analytics, and which: Plausible or Cloudflare Web Analytics | The marketing site | Open. Off by default, and the site makes no third-party request. `PUBLIC_ANALYTICS` at build time turns one on ([ADR-0012](../adr/0012-website-and-docs.md) decision 7). |
+| Renew `securityTxtExpires` in `web/site/src/site.config.ts` before 2027-11-29 | A valid `/.well-known/security.txt` (RFC 9116) | Open. A unit test fails once the date passes. |
+
 ## Placeholders
+
+The website reads all of its placeholders from `web/site/src/site.config.ts`, so each one is filled in there once.
 
 | Placeholder | Used in |
 | --- | --- |
-| `<CONTACT_EMAIL>` | `CODE_OF_CONDUCT.md` |
+| `<CONTACT_EMAIL>` | `CODE_OF_CONDUCT.md`, the website's pricing, legal, and contact links |
 | `<SECURITY_EMAIL>` (planned: security@zentri.dev) | `SECURITY.md`, website security page, `security.txt` |
-| `<LEGAL_ENTITY_NAME>`, `<ADDRESS>`, `<COUNTRY_OF_INCORPORATION>` | `ee/LICENSE`, legal pages (M6) |
+| `<LEGAL_ENTITY_NAME>`, `<ADDRESS>`, `<COUNTRY_OF_INCORPORATION>` | `ee/LICENSE`, the website's legal pages and footer |
 
 ## Credentials and accounts
 
@@ -31,7 +38,7 @@ Never paste these into chat or commit them. Each one goes into a CI secret or a 
 
 | Credential | Needed for | Milestone |
 | --- | --- | --- |
-| A `go-import` meta tag served at `https://zentri.dev/zentri?go-get=1` | `go install zentri.dev/zentri/...` | M6 |
+| A `go-import` meta tag served at `https://zentri.dev/zentri?go-get=1` | `go install zentri.dev/zentri/...`. The marketing site builds the tag (M6 slice A). It needs the site deployed and the repository public | M6 |
 | Optional. An OpenAI-compatible endpoint and key for a hosted embedding model or LLM | Calibrating a hosted embedding model, and checking the LLM extractor against a real model. M2 and M2.5 need neither. The offline hash embedder and the heuristic extractor are the defaults, the clients are tested against fake servers, and the local Ollama embedders and the `qwen3:4b-instruct` judge were calibrated without a key ([ADR-0006](../adr/0006-intent-pipeline.md#calibrated-defaults)). OpenAI's `text-embedding-3` models and hosted judges are not measured. Put a key in a `0600` file and set `ZENTRI_EMBED_API_KEY_FILE` or `ZENTRI_LLM_API_KEY_FILE`. | M2 (optional) |
 | A push of `main` to GitHub, which runs `.github/workflows/openshell.yml` on `ubuntu-latest` | Done. The first Linux run of `make e2e-openshell` failed at `e4e0be8`, because a bridge supervisor cannot reach a native Linux gateway on loopback. With the supervisor on the host network, OpenShell's default, run 46319718637 passed on 2026-11-29. The sandbox reached a coordinator on 127.0.0.1 through `host.openshell.internal`, and the egress checks held ([ADR-0008](../adr/0008-sandbox-launcher-and-merge-check.md#deviations), 25) | M4 |
 | Optional. OpenShell providers on the gateway for Claude Code, Codex, and OpenCode, made from test accounts, never the owner's, and named in `ZENTRI_OPENSHELL_PROVIDERS` | A smoke test of each vendor image with its real agent in a sandbox. The three images built on arm64 on 2026-11-29, and no vendor agent has run in one. Whether Codex's own `bwrap` sandbox starts inside OpenShell is a guess | M4 (optional) |
