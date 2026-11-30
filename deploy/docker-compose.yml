@@ -111,7 +111,7 @@ services:
     restart: unless-stopped
 
   ollama:
-    image: ollama/ollama:0.40.17
+    image: ollama/ollama:0.40.19
     profiles: ["ollama"]
     volumes:
       - ollama-data:/root/.ollama
