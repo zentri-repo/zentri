@@ -1,18 +1,238 @@
 ---
 // SPDX-License-Identifier: Apache-2.0
-import '../styles/global.css';
+import HowItWorks from '../components/HowItWorks.astro';
+import TerminalDemo from '../components/TerminalDemo.astro';
+import Base from '../layouts/Base.astro';
+import { pages } from '../lib/pages';
+import { site } from '../site.config';
+
+// Plain text names and what each one does with Zentri. No logos (ADR-0012).
+// The role text is our own static HTML, for its inline code.
+const worksWith = [
+  {
+    names: 'Claude Code, Codex, and OpenCode',
+    role: 'Each gets a kit that connects the agent to the coordinator over MCP and claims a file before every edit.',
+  },
+  {
+    names: 'Grok Build and other agent CLIs',
+    role: '<code>zt start --agent</code> runs any agent command and passes the task as its last argument. These agents get the git hooks and the merge check, but not the edit hook. Zentri has not been tested with Grok Build.',
+  },
+  {
+    names: 'OpenShell',
+    role: 'The <code>openshell</code> launcher runs each session in an OpenShell sandbox with deny-by-default egress. It has been tested with a stub agent so far.',
+  },
+  {
+    names: 'Tailscale',
+    role: 'The design keeps the coordinator on a private network that engineers reach over Tailscale or TLS. The CLI allows plain HTTP only to a loopback host.',
+  },
+  {
+    names: 'Slack',
+    role: 'People who never open a terminal ask for work, answer agent questions, and review decisions in Slack. The bot has been tested against a fake Slack only.',
+  },
+  {
+    names: 'GitHub',
+    role: 'The merge check runs as a GitHub Action on each pull request, and <code>zt done --pr</code> opens the pull request with your own <code>gh</code> login.',
+  },
+];
+
+// The fields of zt stats (server/internal/stats/stats.go), defined in
+// docs/architecture/schema.md#value-metrics. No numbers: there are none yet.
+const metrics = [
+  {
+    field: 'duplicates_prevented',
+    means:
+      'Duplicate tasks that were merged, queued, watched, or escalated instead of run again. It is a floor, since a duplicate the matcher missed is not counted.',
+  },
+  {
+    field: 'conflicts_avoided',
+    means: 'Edits refused because another session held the file, counted once per holder.',
+  },
+  {
+    field: 'answers_reused',
+    means: 'Agent questions answered at once from an earlier answer by a person.',
+  },
+  {
+    field: 'time_to_answer',
+    means:
+      'How long people took to answer agent questions: the count, the median, and the 90th percentile, in seconds.',
+  },
+  { field: 'questions', means: 'Agent questions by state: open, answered, and expired.' },
+  {
+    field: 'decisions',
+    means: 'Agent decisions by state: pending, approved, rejected, and accepted automatically.',
+  },
+  { field: 'routing', means: 'Model routes by tier: cheap, frontier, and skipped.' },
+];
 ---
 
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Zentri</title>
-    <meta name="description" content="Coordinate parallel AI coding agents." />
-  </head>
-  <body>
-    <main>
-      <h1>Zentri</h1>
-    </main>
-  </body>
-</html>
+<Base page={pages.home}>
+  <section class="wrap pt-14 pb-12 sm:pt-20" aria-labelledby="hero-title">
+    <h1 id="hero-title" class="max-w-[22ch] text-[2.5rem] leading-[1.08] sm:text-6xl lg:text-7xl">
+      {site.headline}
+    </h1>
+    <p class="mt-8 max-w-2xl text-lg sm:text-xl">{site.subheading}</p>
+    <div class="mt-8 flex flex-wrap gap-3">
+      <a class="btn btn-primary" href={site.getStartedUrl}>
+        Get started
+      </a>
+      <a class="btn" href={site.repoUrl}>
+        Star {site.repoLabel} on GitHub
+      </a>
+    </div>
+    <p class="mt-6 text-muted">
+      Pre-alpha. Open source under Apache-2.0. Runs on your own machines.
+    </p>
+  </section>
+
+  <section class="wrap" aria-label="Terminal demo">
+    <TerminalDemo />
+  </section>
+
+  <section class="wrap mt-24 grid gap-8 lg:grid-cols-[1fr_1.4fr]" aria-labelledby="problem">
+    <h2 id="problem" class="text-3xl sm:text-4xl">
+      Parallel agents repeat each other's work
+    </h2>
+    <div class="space-y-4 text-lg">
+      <p>
+        Run several coding agents at once and they start to overlap. Two people hand their agents
+        the same ticket. Two agents edit the same file in separate worktrees. Neither agent knows
+        about the other.
+      </p>
+      <p>
+        Git finds out only when the branches meet. By then one run is wasted, or someone has to
+        untangle a merge by hand.
+      </p>
+      <p>
+        Zentri is a coordinator that every session checks in with. It knows what each agent is
+        working on and which files it holds, so it can stop the overlap before the work is done.
+      </p>
+    </div>
+  </section>
+
+  <section class="mt-24 border-y border-line bg-surface py-20" aria-labelledby="how">
+    <div class="wrap">
+      <h2 id="how" class="text-3xl sm:text-4xl">
+        How it works
+      </h2>
+      <div class="mt-4">
+        <HowItWorks />
+      </div>
+      <p class="mt-10 max-w-3xl">
+        Matching runs offline by default. It catches the same ticket and near-identical wording, but
+        not a paraphrase. An optional LLM judge, run on a model you choose, catches reworded
+        duplicates.
+      </p>
+    </div>
+  </section>
+
+  <section class="wrap mt-24" aria-labelledby="works-with">
+    <h2 id="works-with" class="text-3xl sm:text-4xl">
+      Where it fits
+    </h2>
+    <p class="mt-4 max-w-2xl text-lg">
+      Zentri runs around the agents and tools you already use. It does not change them, and it does
+      not ship them.
+    </p>
+    <dl class="mt-10 grid gap-x-12 border-t border-line sm:grid-cols-2">
+      {worksWith.map((item) => (
+        <div class="border-b border-line py-5">
+          <dt class="text-lg font-semibold">{item.names}</dt>
+          <dd class="mt-1" set:html={item.role} />
+        </div>
+      ))}
+    </dl>
+  </section>
+
+  <section class="wrap mt-24 grid gap-10 lg:grid-cols-[1fr_1.4fr]" aria-labelledby="metrics">
+    <div>
+      <h2 id="metrics" class="text-3xl sm:text-4xl">
+        What it counts
+      </h2>
+      <p class="mt-4 text-lg">
+        <code>zt stats</code> reports what Zentri caught in one project, from records the
+        coordinator already keeps. The window is the last 30 days by default, and{' '}
+        <code>--days</code> takes 1 to 365.
+      </p>
+      <p class="mt-4 text-muted">
+        Zentri is pre-alpha, so there are no published results yet. Run it on your own project.
+      </p>
+      <p class="mt-4">
+        <a href={`${site.repoUrl}/blob/main/docs/architecture/schema.md#value-metrics`}>
+          How each number is computed
+        </a>
+      </p>
+    </div>
+    <dl class="metrics">
+      {metrics.map((m) => (
+        <div class="metric">
+          <dt>
+            <code>{m.field}</code>
+          </dt>
+          <dd>{m.means}</dd>
+        </div>
+      ))}
+    </dl>
+  </section>
+
+  <section class="wrap mt-24" aria-labelledby="open-source">
+    <div class="cta">
+      <h2 id="open-source" class="text-3xl sm:text-4xl">
+        Open source at the core
+      </h2>
+      <p class="mt-4 max-w-2xl text-lg">
+        The coordinator, the CLI, the agent kits, and the merge check are Apache-2.0. You run them
+        on your own machines. Every user brings their own agent credentials, and Zentri never
+        collects, proxies, stores, or resells model access or subscription tokens.
+      </p>
+      <div class="mt-8 flex flex-wrap gap-3">
+        <a class="btn btn-primary" href={site.getStartedUrl}>
+          Get started
+        </a>
+        <a class="btn" href={site.repoUrl}>
+          Star {site.repoLabel} on GitHub
+        </a>
+        <a class="btn" href="/open-source/">
+          How the license works
+        </a>
+      </div>
+    </div>
+  </section>
+</Base>
+
+<style>
+  .metrics {
+    border-top: 1px solid var(--line);
+  }
+
+  .metric {
+    display: grid;
+    gap: 0.25rem 1.5rem;
+    padding: 1rem 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  @media (min-width: 40rem) {
+    .metric {
+      grid-template-columns: 13rem 1fr;
+    }
+  }
+
+  .metric code {
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+
+  .cta {
+    padding: 2.5rem 1.5rem;
+    border: 1px solid var(--line);
+    border-left: 6px solid var(--accent-edge);
+    border-radius: 0.75rem;
+    background: var(--surface);
+  }
+
+  @media (min-width: 40rem) {
+    .cta {
+      padding: 3.5rem;
+    }
+  }
+</style>

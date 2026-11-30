@@ -1,0 +1,37 @@
+---
+// SPDX-License-Identifier: Apache-2.0
+import type { GetStaticPaths } from 'astro';
+import { render } from 'astro:content';
+import Prose from '../../layouts/Prose.astro';
+import { allPosts, formatDate, postMeta, type Post } from '../../lib/blog';
+
+export const getStaticPaths = (async () => {
+  const posts = await allPosts();
+  return posts.map((post) => ({ params: { slug: post.id }, props: { post } }));
+}) satisfies GetStaticPaths;
+
+interface Props {
+  post: Post;
+}
+
+const { post } = Astro.props;
+const { Content } = await render(post);
+---
+
+<Prose
+  page={postMeta(post)}
+  ogType="article"
+  notice={
+    post.data.draft
+      ? 'Draft: this post is not published yet. It is not in the RSS feed or the sitemap.'
+      : undefined
+  }
+>
+  <p slot="meta" class="mt-4 flex flex-wrap items-center gap-3 text-muted">
+    <time datetime={post.data.pubDate.toISOString().slice(0, 10)}>
+      {formatDate(post.data.pubDate)}
+    </time>
+    <a href="/blog/">All posts</a>
+  </p>
+  <Content />
+</Prose>

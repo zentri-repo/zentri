@@ -1,0 +1,32 @@
+---
+// SPDX-License-Identifier: Apache-2.0
+import Base from '../layouts/Base.astro';
+import { pages } from '../lib/pages';
+import { site } from '../site.config';
+---
+
+<Base page={pages.notFound} canonical={false}>
+  <section class="wrap py-20 sm:py-28">
+    <h1 class="text-4xl sm:text-6xl">Page not found</h1>
+    <p class="mt-6 max-w-xl text-lg">
+      There is no page at this address. It may have moved, or the link may have a typo.
+    </p>
+    <ul class="mt-10 flex flex-wrap gap-3">
+      <li>
+        <a class="btn btn-primary" href="/">
+          Go to the home page
+        </a>
+      </li>
+      <li>
+        <a class="btn" href={site.docsUrl}>
+          Read the documentation
+        </a>
+      </li>
+      <li>
+        <a class="btn" href="/changelog/">
+          See what changed
+        </a>
+      </li>
+    </ul>
+  </section>
+</Base>
