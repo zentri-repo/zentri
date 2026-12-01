@@ -2,4 +2,3 @@
 # pass. Each line starts with a GHSA ID and says where it comes from and why
 # it waits. Remove the line once the fix lands. See
 # docs/plan/SECURITY_REVIEW.md.
-GHSA-hmw2-7cc7-3qxx form-data 4.0.4 in web/docs, through starlight-openapi > httpsnippet. Build time only: the docs are static HTML and never send a multipart request. Fixed in form-data 4.0.6, waiting on the web/docs dependency update.

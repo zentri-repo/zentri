@@ -1,0 +1,7 @@
+# Security overrides for transitive dependencies whose parents pin a
+# vulnerable range. Drop each line once the parent ships the fix.
+overrides:
+  # GHSA-g3hv-75wg-m249: eslint-plugin-jsx-a11y-x 0.2.0 wants minimatch ^10.
+  minimatch@>=7.0.0 <11.0.1: ^11.0.1
+  # GHSA-qxr8-q827-836c: linkinator 8.1.0 wants glob ^13.
+  glob@>=13.0.5 <14.0.6: ^14.0.6
