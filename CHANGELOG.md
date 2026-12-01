@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- The Go floor is 1.27 (`go 1.27.0` in `go.mod`, `golang:1.27` in the server image). go1.26.4 and earlier carry standard-library vulnerabilities. Updated: the MCP Go SDK to 1.9.0, goose to 3.30.2, pflag to 1.1.0, ollama to 0.40.19, and `actions/download-artifact` to v8, which fails on a digest mismatch.
+
+### Security
+
+- form-data 4.0.6 (GHSA-hmw2-7cc7-3qxx), minimatch 11 (GHSA-g3hv-75wg-m249), and glob 14.0.6 (GHSA-qxr8-q827-836c) in the website and docs builds, through pnpm overrides.
+
 ### Added
 
 - Security: a `security` CI job and `make security-scan` (gitleaks over the full history, govulncheck, pnpm audit), a lint check that every test the threat model names exists, Dependabot for the Slack bot and the accounts Worker, and `docs/plan/SECURITY_REVIEW.md`. THREAT_MODEL rows T6 and T12 now match the code.

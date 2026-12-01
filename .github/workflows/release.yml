@@ -33,7 +33,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       # GoReleaser v2.20.3 itself needs Go 1.27.4 or later. go.mod sets the floor
-      # (1.26), and 1.27 builds it. Every other job and the Dockerfile use 1.26.
+      # (1.27.0), and the newest 1.27 patch builds it.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.x"

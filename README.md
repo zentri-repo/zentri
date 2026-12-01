@@ -16,7 +16,7 @@ The recording is `make demo`, offline. It runs the real CLI, hooks, and merge ch
 
 ## Try it
 
-You need Go 1.26 or later, Docker with Compose v2, `make`, `git`, `curl`, `jq`, tmux 3.2 or later, and Claude Code. Then:
+You need Go 1.27 or later, Docker with Compose v2, `make`, `git`, `curl`, `jq`, tmux 3.2 or later, and Claude Code. Then:
 
 1. `make build-go && export PATH=$PWD/bin:$PATH`
 2. `make dev`, and copy the bootstrap admin token it prints once.
@@ -43,7 +43,7 @@ flowchart TB
 
 ## Quickstart (development)
 
-You need Go 1.26 or later, Docker with Compose v2, `make`, `git`, `curl`, and `jq`. `zt start` also needs tmux 3.2 or later and an agent CLI. The agent defaults to `claude`. Pass `--agent "codex"`, or any command, to use another one. `zt` passes the task as the agent's last argument. `make build`, `make test`, and `make lint` also cover the Slack bot, which needs Node 22.19 or later and pnpm, from `corepack enable`.
+You need Go 1.27 or later, Docker with Compose v2, `make`, `git`, `curl`, and `jq`. `zt start` also needs tmux 3.2 or later and an agent CLI. The agent defaults to `claude`. Pass `--agent "codex"`, or any command, to use another one. `zt` passes the task as the agent's last argument. `make build`, `make test`, and `make lint` also cover the Slack bot, which needs Node 22.19 or later and pnpm, from `corepack enable`.
 
 ```sh
 make build-go              # builds bin/zentri, bin/zt, bin/zentri-server

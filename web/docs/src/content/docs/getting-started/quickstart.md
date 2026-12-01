@@ -17,7 +17,7 @@ You need these on your machine:
 
 | Tool | Version | Used for |
 | --- | --- | --- |
-| Go | 1.26 or later | building `zt` and the coordinator |
+| Go | 1.27 or later | building `zt` and the coordinator |
 | Docker with Compose v2 | any current | running Postgres and the coordinator |
 | `make`, `git`, `curl`, `jq` | `git` 2.31 or later | the build and the setup commands |
 | tmux | 3.2 or later | running the agent in a detached session |

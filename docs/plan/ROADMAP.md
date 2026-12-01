@@ -207,7 +207,7 @@ Slices (parallel, each on its own branch, merged by the lead):
   - [x] [Release notes for `v0.1.0-rc.1`](../release/v0.1.0-rc.1.md) and the owner's [launch checklist](LAUNCH.md)
   - [x] Quickstart timed from a fresh clone on 2026-11-30: 30 seconds of commands from `git clone` to the caught duplicate, with Docker images already pulled. No doc step was wrong.
   - [x] Apple notarization in GoReleaser, off until the owner sets `ZENTRI_NOTARIZE_ENABLED` and the `MACOS_*` secrets ([NEEDS.md](NEEDS.md)). `make release-dry-run` skips it.
-- [ ] Dependency updates
+- [x] Dependency updates on 2026-11-30. `go.mod` declares `go 1.27.0`, and the server image builds on `golang:1.27`. Dependabot's ollama, Go module, and `download-artifact` v8 bumps landed. pnpm overrides patch form-data, minimatch, and glob in `web/site` and `web/docs`, so the audit allowlist is empty. The `@types/node` 26 bumps were declined, since the sites run on Node 22.
 
 ## Known limitations and stubs
 
