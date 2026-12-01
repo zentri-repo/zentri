@@ -32,7 +32,7 @@ DOCS := cd web/docs && pnpm
 AGENT ?= stub
 
 .DEFAULT_GOAL := help
-.PHONY: help build build-go build-slack-bot build-web test test-go test-slack-bot test-web test-install test-integration lint lint-go lint-slack-bot lint-web lint-workflows slack-bot-install web-install docs-gen lighthouse dev e2e e2e-openshell sandbox-image release-dry-run demo clean
+.PHONY: help build build-go build-slack-bot build-web test test-go test-slack-bot test-web test-install test-integration lint lint-go lint-slack-bot lint-web lint-workflows slack-bot-install web-install docs-gen lighthouse dev e2e e2e-openshell sandbox-image release-dry-run demo demo-record clean
 
 help: ## List targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -157,6 +157,9 @@ release-dry-run: ## Snapshot every release artifact into dist/, check and instal
 
 demo: build-go ## Run the M4 collision scenario: two agents, one file, and the merge check
 	scripts/e2e-m4.sh
+
+demo-record: build-go ## Record make demo as web/docs/public/demo/collision.cast and .gif (needs asciinema and agg)
+	scripts/demo-record.sh
 
 clean: ## Remove build output
 	rm -rf bin dist integrations/slack-bot/dist web/site/dist web/docs/dist
