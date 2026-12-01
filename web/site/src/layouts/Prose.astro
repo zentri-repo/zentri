@@ -19,15 +19,28 @@ const { page, heading = page.title, lead, notice, ogType = 'website' } = Astro.p
 
 <Base page={page} ogType={ogType}>
   <slot name="head" slot="head" />
-  <article class="wrap py-14 sm:py-20">
-    <header class="max-w-3xl">
-      {notice && <p class="notice mb-8">{notice}</p>}
-      <h1 class="text-4xl leading-tight sm:text-5xl">{heading}</h1>
+  <article class="wrap pb-6">
+    <header class="page-head prose-head">
+      {notice && <p class="notice mb-10 max-w-[42rem]">{notice}</p>}
+      <h1 class="prose-title">{heading}</h1>
       <slot name="meta" />
-      {lead && <p class="mt-6 text-lg sm:text-xl">{lead}</p>}
+      {lead && <p class="lead">{lead}</p>}
     </header>
-    <div class="prose mt-12">
+    <div class="prose">
       <slot />
     </div>
   </article>
 </Base>
+
+<style>
+  .prose-head {
+    max-width: 48rem;
+  }
+
+  /* Long titles, such as a blog post's, stay at two or three lines. */
+  .prose-title {
+    font-size: var(--step-section);
+    line-height: 1.08;
+    letter-spacing: -0.025em;
+  }
+</style>

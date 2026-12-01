@@ -163,6 +163,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The `zentri.dev` home page opens with a hero that says what Zentri is for, and its sections follow what a team lead wants: no task done twice, no colliding edits, people make the calls, and agents and keys that stay yours. Its drawings are inline SVG and CSS, with no third-party images. Pricing, open source, security, the blog, the changelog, the legal pages, and the 404 page share its type scale, page heads, and fields of colour in place of thin rules.
 - ADR-0003, 0004, 0006, 0007, 0009, 0010, and 0011 have a dated amendment where the built code differs from the decision, and ROADMAP marks M0 to M6 done with CI green on `main`. M2.5 is marked built with its target not reached. "Known limitations and stubs" lists what has never run against the real service.
 - The `zentri-server` Dockerfile no longer says Compose probes `/readyz`. Compose has no health check on the server.
 - The Slack bot runs in HTTP mode by default. Socket Mode is opt-in with `SLACK_MODE=socket`, and `manifest.yaml` is the HTTP manifest.

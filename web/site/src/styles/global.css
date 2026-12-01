@@ -48,6 +48,27 @@
   --term-prompt: #dafa9c;
   --term-warn: #f5c26b;
   --term-error: #ff9a8f;
+  /* A dark band that still reads as a band on the dark theme's ground. */
+  --band: light-dark(#141414, #1c1c1a);
+  --band-ink: #f4f4f0;
+  --band-muted: #b4b4ad;
+  /* Page gutters, the same on both sides at every width. */
+  --gutter: 1rem;
+  /* Five type steps above the body size. */
+  --step-small: 0.9375rem;
+  --step-lead: clamp(1.1875rem, 1.05rem + 0.45vw, 1.375rem);
+  --step-statement: clamp(1.5rem, 1.05rem + 1.4vw, 2.25rem);
+  --step-section: clamp(2rem, 1.2rem + 2.7vw, 3.5rem);
+  --step-display: clamp(2.5rem, 1.1rem + 4.6vw, 5rem);
+  /* Space between sections. */
+  --section-space: clamp(5.5rem, 3.5rem + 6vw, 9.5rem);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (min-width: 40rem) {
+  :root {
+    --gutter: 2rem;
+  }
 }
 
 :root[data-theme='light'] {
@@ -132,29 +153,58 @@
     width: 100%;
     max-width: 72rem;
     margin-inline: auto;
-    padding-inline: 1rem;
+    padding-inline: var(--gutter);
   }
 
-  @media (min-width: 40rem) {
-    .wrap {
-      padding-inline: 2rem;
-    }
+  .h-display {
+    font-size: var(--step-display);
+    line-height: 1.02;
+    letter-spacing: -0.03em;
+  }
+
+  .h-section {
+    font-size: var(--step-section);
+    line-height: 1.05;
+    letter-spacing: -0.025em;
+  }
+
+  .statement {
+    font-size: var(--step-statement);
+    line-height: 1.25;
+    letter-spacing: -0.015em;
+  }
+
+  .lead {
+    font-size: var(--step-lead);
+    line-height: 1.5;
+  }
+
+  .section {
+    padding-block: var(--section-space);
   }
 
   .btn {
     display: inline-flex;
     align-items: center;
     gap: 0.5rem;
-    min-height: 2.75rem;
-    padding: 0.5rem 1.125rem;
+    min-height: 3rem;
+    padding: 0.625rem 1.375rem;
     border: 1px solid var(--line);
     border-radius: 0.375rem;
     font-weight: 600;
     text-decoration: none;
+    transition:
+      transform 120ms var(--ease-out),
+      border-color 120ms,
+      background-color 120ms;
   }
 
   .btn:hover {
     border-color: var(--ink);
+  }
+
+  .btn:active {
+    transform: translateY(1px);
   }
 
   .btn-primary {
@@ -168,6 +218,163 @@
     box-shadow: inset 0 0 0 1px var(--accent-edge);
   }
 
+  /* A text link that sits beside a button as the second action. */
+  .text-link {
+    display: inline-flex;
+    min-height: 3rem;
+    align-items: center;
+    font-weight: 600;
+  }
+
+  /* A dark field. It stays a band on the dark theme too. */
+  .band {
+    background: var(--band);
+    color: var(--band-ink);
+  }
+
+  .band a {
+    color: var(--band-ink);
+  }
+
+  .band :focus-visible {
+    outline-color: var(--accent);
+  }
+
+  .band .muted {
+    color: var(--band-muted);
+  }
+
+  /* A terminal, as an agent or a person sees it. It stays dark. */
+  .term {
+    overflow: hidden;
+    border-radius: 0.5rem;
+    background: var(--term-bg);
+    color: var(--term-ink);
+  }
+
+  .term-title {
+    padding: 0.625rem 1rem;
+    background: #1f1f1f;
+    color: var(--term-dim);
+    font-size: var(--step-small);
+  }
+
+  .term-body {
+    padding: 1rem;
+    font-family: var(--font-mono);
+    font-size: 0.875rem;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .term-body .ps {
+    color: var(--term-prompt);
+  }
+
+  .term-body .warn {
+    color: var(--term-warn);
+  }
+
+  .term-body .dim {
+    color: var(--term-dim);
+  }
+
+  /* The top of every page but the home page: a large title, its sentence,
+     and room before the first section. */
+  .page-head {
+    padding-top: clamp(2.5rem, 1rem + 5vw, 6rem);
+    padding-bottom: clamp(3rem, 2rem + 3vw, 5rem);
+  }
+
+  .page-head .lead {
+    max-width: 40rem;
+    margin-top: 1.5rem;
+  }
+
+  /* A heading on the left and its content on the right, from a laptop up. */
+  .split {
+    display: grid;
+    gap: 1.5rem 4rem;
+  }
+
+  @media (min-width: 64rem) {
+    .split {
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+      align-items: start;
+    }
+  }
+
+  /* One part of a long page: its title on the left, held in view while its
+     text scrolls past on the right. */
+  .chapter {
+    padding-block: clamp(2.5rem, 1.5rem + 3vw, 4.5rem);
+  }
+
+  .chapter-title {
+    font-size: var(--step-statement);
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+  }
+
+  @media (min-width: 64rem) {
+    .chapter-title {
+      position: sticky;
+      top: 2rem;
+    }
+  }
+
+  /* A list whose items each start with the wordmark's square. */
+  .marks li {
+    position: relative;
+    padding-left: 1.5rem;
+  }
+
+  .marks li + li {
+    margin-top: 0.625rem;
+  }
+
+  .marks li::before {
+    content: '';
+    position: absolute;
+    top: 0.55em;
+    left: 0;
+    width: 0.5rem;
+    height: 0.5rem;
+    background: var(--accent-mark);
+  }
+
+  /* A lime field. Text on it is always dark, in both themes. */
+  .field-lime {
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+
+  .field-lime a {
+    color: var(--accent-ink);
+  }
+
+  .field-lime :focus-visible {
+    outline-color: var(--accent-ink);
+  }
+
+  .field-lime .marks li::before {
+    background: var(--accent-ink);
+  }
+
+  /* The primary action on a lime field: dark, so it still reads as a button.
+     Two classes, so it wins over the ink colour links take on a lime field. */
+  .btn.btn-ink {
+    border-color: #0f0f0f;
+    background: #0f0f0f;
+    color: var(--accent);
+  }
+
+  .btn.btn-ink:hover {
+    border-color: #0f0f0f;
+    background: #2a2a27;
+  }
+
   /* Long-form text: legal pages, the blog, and the changelog. */
   .prose {
     max-width: 42rem;
@@ -178,9 +385,19 @@
   }
 
   .prose h2 {
-    margin-top: 2.5rem;
-    font-size: 1.5rem;
-    line-height: 1.25;
+    margin-top: 3.5rem;
+    font-size: clamp(1.5rem, 1.2rem + 1vw, 2rem);
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+  }
+
+  .prose h2 + * {
+    margin-top: 1.25rem;
+  }
+
+  /* The page head already leaves room above the text. */
+  .prose > :first-child {
+    margin-top: 0;
   }
 
   .prose h3 {
@@ -224,9 +441,9 @@
   }
 
   .prose blockquote {
-    padding-left: 1rem;
-    border-left: 3px solid var(--line);
-    color: var(--muted);
+    padding: 1rem 1.25rem;
+    border-radius: 0.5rem;
+    background: var(--surface);
   }
 
   .prose strong {
@@ -237,7 +454,6 @@
   .tag {
     display: inline-block;
     padding: 0.0625rem 0.5rem;
-    border: 1px solid var(--accent-edge);
     border-radius: 0.25rem;
     background: var(--accent);
     color: var(--accent-ink);
@@ -247,11 +463,33 @@
 
   /* A notice that sits at the top of a draft page. */
   .notice {
-    padding: 0.75rem 1rem;
-    border: 1px solid var(--accent-edge);
-    border-left-width: 6px;
-    border-radius: 0.375rem;
-    background: var(--surface);
+    padding: 1rem 1.25rem;
+    border-radius: 0.5rem;
+    background: var(--accent);
+    color: var(--accent-ink);
     font-weight: 600;
+  }
+
+  .notice a {
+    color: var(--accent-ink);
+  }
+}
+
+/* Parts of a section rise into place once, as the section arrives. The
+   script in Base.astro adds .reveal-ready only when motion is allowed, so
+   without script, or with reduced motion, everything is simply there. */
+@media (prefers-reduced-motion: no-preference) {
+  .reveal-ready [data-reveal] {
+    opacity: 0;
+    transform: translateY(1.5rem);
+    transition:
+      opacity 700ms var(--ease-out),
+      transform 700ms var(--ease-out);
+    transition-delay: calc(var(--i, 0) * 80ms);
+  }
+
+  .reveal-ready [data-reveal].is-in {
+    opacity: 1;
+    transform: none;
   }
 }

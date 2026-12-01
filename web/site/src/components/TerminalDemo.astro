@@ -7,7 +7,7 @@
 import { panes, shown } from '../lib/demo';
 ---
 
-<figure class="demo" data-demo data-state="done">
+<figure class="demo" data-demo data-ui data-state="done">
   <div class="demo-bar">
     <figcaption class="demo-caption">
       Ana starts ticket ENG-101. Ben starts the same ticket, and <code>zt start</code> catches it
@@ -21,13 +21,10 @@ import { panes, shown } from '../lib/demo';
   <div class="demo-panes" aria-hidden="true">
     {panes.map((pane) => (
       <div class="pane">
-        <div class="pane-title">
-          <span class="pane-dots" />
-          {pane.who}'s terminal
-        </div>
-        <div class="pane-body">
+        <div class="pane-title">{pane.who}'s terminal</div>
+        <code class="pane-body">
           {pane.lines.map((line) => (
-            <div class:list={['ln', line.kind]} data-wait={line.wait}>
+            <span class:list={['ln', line.kind]} data-wait={line.wait}>
               {line.kind === 'command' ? (
                 <>
                   <span class="ps">$</span>
@@ -36,9 +33,9 @@ import { panes, shown } from '../lib/demo';
               ) : (
                 line.text
               )}
-            </div>
+            </span>
           ))}
-        </div>
+        </code>
       </div>
     ))}
   </div>
@@ -53,25 +50,17 @@ import { panes, shown } from '../lib/demo';
 </figure>
 
 <style>
-  .demo {
-    border: 1px solid var(--line);
-    border-radius: 0.75rem;
-    background: var(--surface);
-    padding: 0.75rem;
-  }
-
   .demo-bar {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 1rem;
-    padding: 0.25rem 0.25rem 0.75rem;
+    gap: 1.5rem;
+    padding-bottom: 1rem;
   }
 
   .demo-caption {
-    max-width: 52rem;
+    max-width: 46rem;
     color: var(--ink);
-    font-size: 0.9375rem;
   }
 
   .demo-button {
@@ -84,6 +73,13 @@ import { panes, shown } from '../lib/demo';
     color: var(--ink);
     font-weight: 600;
     cursor: pointer;
+    transition:
+      transform 120ms var(--ease-out),
+      border-color 120ms;
+  }
+
+  .demo-button:active {
+    transform: translateY(1px);
   }
 
   /* The button keeps its space before script runs, so the caption never
@@ -98,7 +94,7 @@ import { panes, shown } from '../lib/demo';
 
   .demo-panes {
     display: grid;
-    gap: 0.75rem;
+    gap: 1rem;
   }
 
   @media (min-width: 64rem) {
@@ -115,30 +111,25 @@ import { panes, shown } from '../lib/demo';
   }
 
   .pane-title {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    padding: 0.5rem 0.875rem;
-    border-bottom: 1px solid #2a2a2a;
+    padding: 0.625rem 1rem;
+    background: #1f1f1f;
     color: var(--term-dim);
-    font-family: var(--font-mono);
-    font-size: 0.8125rem;
-  }
-
-  .pane-dots {
-    width: 2.25rem;
-    height: 0.625rem;
-    background: radial-gradient(circle, #3a3a3a 0.3rem, transparent 0.32rem) 0 0 / 0.75rem 0.625rem
-      repeat-x;
+    font-size: var(--step-small);
   }
 
   .pane-body {
-    padding: 0.875rem;
+    display: block;
+    min-height: 100%;
+    padding: 1rem;
     font-family: var(--font-mono);
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     line-height: 1.55;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+
+  .ln {
+    display: block;
   }
 
   .ps {

@@ -47,43 +47,45 @@ const eeScope = [
 ---
 
 <Base page={pages.pricing}>
-  <section class="wrap pt-14 sm:pt-20" aria-labelledby="pricing-title">
-    <h1 id="pricing-title" class="text-4xl sm:text-6xl">
+  <section class="wrap page-head" aria-labelledby="pricing-title">
+    <h1 id="pricing-title" class="h-display">
       Pricing
     </h1>
-    <p class="mt-6 max-w-2xl text-lg sm:text-xl">
+    <p class="lead">
       The open-source core is free, and you run it on your own machines. Paid plans are in early
       access and are not on sale yet. Zentri is pre-alpha.
     </p>
-    <p class="mt-4 max-w-2xl">
+    <p class="mt-4 max-w-[40rem]">
       Every plan runs on your own agent credentials. Zentri never collects, proxies, stores, or
       resells model access or subscription tokens.
     </p>
   </section>
 
-  <section class="wrap mt-14" aria-label="Plans">
+  <section class="wrap" aria-label="Plans">
     <ul class="plans">
-      <li class="plan plan-free">
-        <h2 id="community" class="text-2xl">
+      <li class="plan plan-free field-lime">
+        <h2 id="community" class="plan-name">
           Community
         </h2>
         <p class="price">Free</p>
         <p class="unit">Self-hosted. Apache-2.0.</p>
-        <p class="mt-6">Everything a team needs to stop duplicate work and file collisions.</p>
-        <ul class="ticks mt-4">
+        <p class="mt-8 text-[var(--step-lead)] font-semibold">
+          Everything a team needs to stop duplicate work and file collisions.
+        </p>
+        <ul class="marks mt-5">
           {community.map((item) => (
             <li>{item}</li>
           ))}
         </ul>
-        <p class="mt-auto pt-8">
-          <a class="btn btn-primary" href={site.getStartedUrl}>
+        <p class="mt-auto pt-10">
+          <a class="btn btn-ink" href={site.getStartedUrl}>
             Get started
           </a>
         </p>
       </li>
       {paid.map((plan) => (
         <li class="plan">
-          <h2 id={plan.id} class="text-2xl">
+          <h2 id={plan.id} class="plan-name">
             {plan.name}
           </h2>
           <p class="price">{plan.price}</p>
@@ -102,12 +104,12 @@ const eeScope = [
       ))}
     </ul>
 
-    <div class="setup mt-6">
+    <div class="plan setup">
       <div>
-        <h2 id="setup" class="text-2xl">
+        <h2 id="setup" class="plan-name">
           Setup package
         </h2>
-        <p class="mt-2 max-w-xl">
+        <p class="mt-3 max-w-xl">
           One-time help to get Zentri running on your own infrastructure. What the package includes
           is still being defined.
         </p>
@@ -115,7 +117,7 @@ const eeScope = [
       <div class="sm:text-right">
         <p class="price">$8,000</p>
         <p class="unit">one-time</p>
-        <p class="mt-4">
+        <p class="mt-5">
           <a class="btn" href={talkToUs}>
             {labels.earlyAccess}
           </a>
@@ -124,46 +126,53 @@ const eeScope = [
     </div>
   </section>
 
-  <div class="wrap mt-24 grid gap-10 lg:grid-cols-2">
-    <section aria-labelledby="ee-scope">
-      <h2 id="ee-scope" class="text-3xl">
-        What the paid plans add
-      </h2>
-      <p class="mt-4">
+  <section class="wrap section split" aria-labelledby="ee-scope">
+    <h2 id="ee-scope" class="h-section">
+      What the paid plans add
+    </h2>
+    <div>
+      <p class="lead">
         <a href={`${site.repoUrl}/blob/main/docs/adr/0002-open-core-boundary.md`}>ADR-0002</a> sets
         the line between the free core and the paid code. These features are planned for the{' '}
         <code>ee/</code> directory. None of them is built yet.
       </p>
-      <ul class="ticks mt-6">
+      <ul class="marks scope mt-8">
         {eeScope.map((item) => (
           <li>{item}</li>
         ))}
       </ul>
-      <p class="mt-6 text-muted">
+      <p class="mt-8 text-muted">
         Safety features stay in the free core. A paid plan never changes how a core feature behaves.
       </p>
-    </section>
-    <section aria-labelledby="active-engineer">
-      <h2 id="active-engineer" class="text-3xl">
+    </div>
+  </section>
+
+  <section class="band section" aria-labelledby="active-engineer">
+    <div class="wrap split">
+      <h2 id="active-engineer" class="h-section">
         What counts as an active engineer
       </h2>
-      <p class="notice mt-6">Draft: this definition may change before paid plans go on sale.</p>
-      <p class="mt-6 text-lg">
-        An active engineer is a person who starts at least one Zentri session with{' '}
-        <code>zt start</code> during the month.
-      </p>
-      <p class="mt-4">
-        You pay for the people who ran agents through Zentri that month, not for every account in
-        the install.
-      </p>
-    </section>
-  </div>
+      <div>
+        <p class="notice max-w-[36rem]">
+          Draft: this definition may change before paid plans go on sale.
+        </p>
+        <p class="statement mt-8">
+          An active engineer is a person who starts at least one Zentri session with{' '}
+          <code>zt start</code> during the month.
+        </p>
+        <p class="lead mt-6">
+          You pay for the people who ran agents through Zentri that month, not for every account in
+          the install.
+        </p>
+      </div>
+    </div>
+  </section>
 
-  <section class="wrap mt-24" aria-labelledby="faq">
-    <h2 id="faq" class="text-3xl sm:text-4xl">
+  <section class="wrap section split" aria-labelledby="faq">
+    <h2 id="faq" class="h-section">
       Questions
     </h2>
-    <div class="faq mt-8 max-w-3xl">
+    <div class="faq">
       <details>
         <summary>Can I host Zentri myself?</summary>
         <div>
@@ -233,7 +242,7 @@ const eeScope = [
 <style>
   .plans {
     display: grid;
-    gap: 1.5rem;
+    gap: 1rem;
   }
 
   /* Community holds the long list, so it takes the left column and the two
@@ -248,24 +257,31 @@ const eeScope = [
     }
   }
 
+  /* Plans are fields of colour, not outlined boxes: lime for the free core,
+     the page's surface for the rest. */
   .plan {
     display: flex;
     flex-direction: column;
-    padding: 1.75rem;
-    border: 1px solid var(--line);
+    padding: clamp(1.5rem, 1rem + 2vw, 2.5rem);
     border-radius: 0.5rem;
+    background: var(--surface);
   }
 
-  .plan-free {
-    border-color: var(--accent-edge);
-    box-shadow: inset 0 4px 0 var(--accent-mark);
+  .plan.field-lime {
+    background: var(--accent);
+  }
+
+  .plan-name {
+    font-size: var(--step-statement);
+    line-height: 1.15;
   }
 
   .price {
     margin-top: 1rem;
-    font-size: 3rem;
+    font-size: clamp(3rem, 2rem + 3vw, 4.5rem);
     font-weight: 600;
     line-height: 1;
+    letter-spacing: -0.03em;
   }
 
   .unit {
@@ -273,59 +289,60 @@ const eeScope = [
     color: var(--muted);
   }
 
+  .field-lime .unit {
+    color: var(--accent-ink);
+  }
+
   .setup {
     display: grid;
     gap: 1.5rem;
-    padding: 1.75rem;
-    border: 1px solid var(--line);
-    border-radius: 0.5rem;
-    background: var(--surface);
+    margin-top: 1rem;
   }
 
   @media (min-width: 40rem) {
     .setup {
       grid-template-columns: 1fr auto;
-      align-items: end;
+      align-items: start;
     }
   }
 
-  .ticks li {
-    position: relative;
-    padding-left: 1.5rem;
+  @media (min-width: 48rem) {
+    .scope {
+      columns: 2;
+      column-gap: 2.5rem;
+    }
+
+    .scope li {
+      break-inside: avoid;
+      margin-bottom: 0.625rem;
+    }
+
+    .scope li + li {
+      margin-top: 0;
+    }
   }
 
-  .ticks li + li {
-    margin-top: 0.5rem;
-  }
-
-  .ticks li::before {
-    content: '';
-    position: absolute;
-    top: 0.45em;
-    left: 0.125rem;
-    width: 0.75rem;
-    height: 0.4rem;
-    border-bottom: 2px solid var(--accent-mark);
-    border-left: 2px solid var(--accent-mark);
-    transform: rotate(-45deg);
+  /* Questions sit in surface blocks with space between them, no rules. */
+  .faq {
+    display: grid;
+    gap: 0.75rem;
   }
 
   .faq details {
-    border-top: 1px solid var(--line);
-  }
-
-  .faq details:last-child {
-    border-bottom: 1px solid var(--line);
+    border-radius: 0.5rem;
+    background: var(--surface);
   }
 
   .faq summary {
     display: flex;
     justify-content: space-between;
+    align-items: center;
     gap: 1rem;
-    min-height: 2.75rem;
-    padding-block: 1rem;
-    font-size: 1.125rem;
+    min-height: 3.5rem;
+    padding: 1rem 1.25rem;
+    font-size: var(--step-lead);
     font-weight: 600;
+    line-height: 1.35;
     cursor: pointer;
     list-style: none;
   }
@@ -337,7 +354,14 @@ const eeScope = [
   .faq summary::after {
     content: '+' / '';
     flex: none;
-    font-weight: 400;
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 0.25rem;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-weight: 600;
   }
 
   .faq details[open] summary::after {
@@ -345,7 +369,8 @@ const eeScope = [
   }
 
   .faq details > div {
-    padding-bottom: 1.25rem;
+    max-width: 40rem;
+    padding: 0 1.25rem 1.5rem;
   }
 
   .faq details > div > p + p {
