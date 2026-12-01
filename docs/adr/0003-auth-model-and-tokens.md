@@ -60,3 +60,14 @@ Every caller is untrusted until it proves otherwise. A compromised agent must no
 - **JWTs for session tokens.** Rejected. Opaque tokens with a database lookup can be revoked at once. Revocation on session end matters more than avoiding one indexed lookup.
 - **Tailscale identity headers (`tailscale serve`) as the only CLI auth.** Deferred. This works only when the coordinator sits behind Tailscale. We may add it later as an optional login method.
 - **Passwords for CLI login.** Rejected. Passwords add storage, reset flows, and phishing risk for no gain over invite codes and SSO.
+
+## Amended 2026-11-30
+
+Checked against the code at `1892786` before launch. The decision above stands as written in history. Where the code differs, the code is what ships:
+
+- **User tokens.** The CLI stores the token only in a `0600` file under the user config directory (`cli/internal/app/login.go`). OS keychain support is deferred (ADR-0006, Consequences).
+- **Session tokens.** The `openshell` launcher uploads the token into the sandbox as a `0600` file and passes only its path in `ZENTRI_SESSION_TOKEN_FILE`. It refuses to put a token in the environment (`pkg/launcher/openshell.go`).
+- **Integration tokens.** The scopes are `slack:act-as-verified-user`, `checks:read`, and `metrics:read` (`server/internal/auth/principal.go`).
+- **Unlinked Slack users.** They get no rights. The coordinator answers `403 slack_user_not_linked`, and the user links their own account with a one-time code ([ADR-0010](0010-slack-bot.md)).
+- **GitHub Action.** There is no OIDC flow and no JWKS check. The Action calls the coordinator with a `ZENTRI_CHECK_TOKEN` integration token scoped to `checks:read`, and reads the pull request with the job's `GITHUB_TOKEN` under `pull-requests: read`. It needs no `id-token: write` (`integrations/github-check/README.md`).
+- **Standalone launcher daemon.** Not built. Nothing signs requests with an Ed25519 launcher key, and Slack never starts agents (ADR-0010). Ed25519 appears only in license files ([ADR-0013](0013-accounts-and-license-keys.md)).

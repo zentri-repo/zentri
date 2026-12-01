@@ -121,3 +121,7 @@ Run locally on macOS with Docker Desktop on 2026-11-29, before CI.
 - The tiebreak ran against a fake model only.
 - The sandbox path is tested in Go only. `make e2e-openshell` has not run with a routed model.
 - CI has not run the slice. It is local until the owner pushes.
+
+## Amended 2026-11-30
+
+The slice is on `main`, and CI runs it there. The `ci` workflow runs the Go tests, and the `e2e` workflow runs `scripts/e2e-m5b.sh`. Both passed on `main` at `758e347` on 2026-11-30. The router still runs against fake models only.

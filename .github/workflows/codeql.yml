@@ -47,8 +47,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      # CodeQL fails on a language with no source files. The web apps land in
-      # M6, so the JavaScript/TypeScript analysis skips until then.
+      # CodeQL fails on a language with no source files, so the
+      # JavaScript/TypeScript analysis skips when the web apps are absent.
       - id: guard
         env:
           LANGUAGE: ${{ matrix.language }}

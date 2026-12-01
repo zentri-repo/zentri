@@ -375,3 +375,13 @@ The design above holds. These details changed or were settled while building it.
 - **A judge cosine fitted by the sweep.** Rejected in M2.5. It kept both precision floors on the training set, but cut duplicate recall from 0.823 to 0.646, and its two-fold cross-check scored 0.623 and 0.761. See [Calibrated defaults](#calibrated-defaults).
 - **Judging stored normalized text when there is no data key.** Rejected in M2.5. It broke the duplicate precision floor on the training set.
 - **A longer judge prompt that spells out supersets, and counting a `same` only on the closest candidate.** Both were tried on the training set in M2.5 and reverted. The first lowered duplicate precision from 0.931 to 0.912, and the second lowered macro F1 from 0.804 to 0.754.
+
+## Amended 2026-11-30
+
+Checked against the code at `1892786` before launch. The text above keeps the milestone plan as it stood. What shipped:
+
+- **`ZENTRI_LLM_STEPS`** takes a comma list of `judge` (the default), `extract`, and `phrase`. `phrase` rewrites questions for plain readers ([ADR-0009](0009-questions-decisions-approvals.md)).
+- **The OpenShell launcher** shipped in M4 ([ADR-0008](0008-sandbox-launcher-and-merge-check.md)). It passes the prompt inside the sandbox.
+- **Queued intents.** They still do not start on their own. Since M3 slice 2, `zt ls` lists the queued work whose wait ended, and `zt start --queued <intent>` starts it ([ADR-0007](0007-mcp-and-agent-adapters.md), section 12).
+- **`zt done --push` and `zt done --pr`** shipped in M4. Plain `zt done` still stops short of git.
+- **`zt doctor`** shipped in M4. Its coordinator line names the embedder in use, alongside the start-up warning.

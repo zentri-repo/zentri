@@ -139,8 +139,8 @@ jobs:
       - run: corepack enable
       - run: make lint-slack-bot test-slack-bot build-slack-bot
 
-  # Web jobs land in M6. Until each package.json exists, the steps skip.
-  # hashFiles() works only at step level, so the guard sits on each step.
+  # The steps skip when a web package.json is absent. hashFiles() works only
+  # at step level, so the guard sits on each step.
   web:
     runs-on: ubuntu-latest
     strategy:

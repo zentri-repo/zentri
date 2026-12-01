@@ -65,3 +65,14 @@ Facts checked against the OpenShell docs on 2026-11-24:
 - **gVisor or Firecracker directly.** Rejected for v0.1. Both give strong isolation but no policy or credential layer, and they add operating cost for self-hosters.
 - **Go SDK from day one.** Deferred to an M4 prototype. The SDK is new, and the CLI is the surface the docs describe.
 - **Clone inside the sandbox instead of uploading.** Kept as the fallback for large repositories. It needs git credentials inside the sandbox for reads, while upload does not.
+
+## Amended 2026-11-30
+
+Checked against the code at `1892786` before launch. [ADR-0008](0008-sandbox-launcher-and-merge-check.md) records how M4 built the launcher. Where this ADR and the code differ, the code is what ships:
+
+- **Launcher kind.** No session column records it.
+- **Workspace flow.** `openshell sandbox create` runs without `--upload`. The launcher uploads a git bundle to `/tmp/zentri/repo.bundle` and clones it into `/sandbox/<repo>`. On stop it downloads `/sandbox/.zentri-home.bundle` and fast-forwards the host branch, so commits come home through that bundle, not through a push (`pkg/launcher/openshell.go`).
+- **Filesystem policy.** Read-write paths are `/sandbox`, `/tmp`, `/var/lib/zentri`, `/dev/pts`, and `/dev/ptmx` (`sandbox/openshell/policies/`). The policy check is `scripts/check-openshell-policies.sh`, which lints only when `openshell` is on `PATH`.
+- **Session token.** Uploaded as a `0600` file, never passed with `--env` (see the ADR-0003 amendment).
+- **Slack sessions and `--no-keep`.** Slack never starts sessions, and no code passes `--no-keep`.
+- **Network approvals.** Not built. Nothing runs `openshell policy update --add-endpoint`.

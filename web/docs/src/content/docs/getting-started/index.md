@@ -72,7 +72,7 @@ See [roles and skill levels](/concepts/roles-and-skill-levels/) for what each ro
 
 ## Status
 
-Zentri is pre-alpha. Milestone M5 is built and passes its tests locally. CI has not run the M5 commits yet. The roadmap in the repository, `docs/plan/ROADMAP.md`, marks each item as built, partial, or not started.
+Zentri is pre-alpha. Milestones M0 to M6 are built, and CI passes on `main`. The first release candidate, v0.1.0-rc.1, is not tagged yet. The roadmap in the repository, `docs/plan/ROADMAP.md`, marks each item as built, partial, or not started.
 
 ## Limitations
 
