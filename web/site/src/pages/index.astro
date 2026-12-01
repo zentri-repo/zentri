@@ -1,238 +1,958 @@
 ---
 // SPDX-License-Identifier: Apache-2.0
-import HowItWorks from '../components/HowItWorks.astro';
+import Coordinator from '../components/Coordinator.astro';
 import TerminalDemo from '../components/TerminalDemo.astro';
 import Base from '../layouts/Base.astro';
 import { pages } from '../lib/pages';
 import { site } from '../site.config';
 
 // Plain text names and what each one does with Zentri. No logos (ADR-0012).
-// The role text is our own static HTML, for its inline code.
 const worksWith = [
+  { name: 'Claude Code', fact: 'Full kit. Every edit is claimed first.' },
+  { name: 'Codex', fact: 'Full kit. Every edit is claimed first.' },
+  { name: 'OpenCode', fact: 'Full kit. Every edit is claimed first.' },
   {
-    names: 'Claude Code, Codex, and OpenCode',
-    role: 'Each gets a kit that connects the agent to the coordinator over MCP and claims a file before every edit.',
+    name: 'Other agent CLIs',
+    fact: 'Duplicate checks, git hooks, and the merge check, but no edit hook. Zentri has not been tested with Grok Build.',
   },
   {
-    names: 'Grok Build and other agent CLIs',
-    role: '<code>zt start --agent</code> runs any agent command and passes the task as its last argument. These agents get the git hooks and the merge check, but not the edit hook. Zentri has not been tested with Grok Build.',
+    name: 'Slack',
+    fact: 'Ask for work, answer agent questions, and review decisions without a terminal. Tested against a fake Slack only.',
   },
   {
-    names: 'OpenShell',
-    role: 'The <code>openshell</code> launcher runs each session in an OpenShell sandbox with deny-by-default egress. It has been tested with a stub agent so far.',
-  },
-  {
-    names: 'Tailscale',
-    role: 'The design keeps the coordinator on a private network that engineers reach over Tailscale or TLS. The CLI allows plain HTTP only to a loopback host.',
-  },
-  {
-    names: 'Slack',
-    role: 'People who never open a terminal ask for work, answer agent questions, and review decisions in Slack. The bot has been tested against a fake Slack only.',
-  },
-  {
-    names: 'GitHub',
-    role: 'The merge check runs as a GitHub Action on each pull request, and <code>zt done --pr</code> opens the pull request with your own <code>gh</code> login.',
+    name: 'GitHub',
+    fact: 'The merge check runs on every pull request, and zt done --pr opens one with your own gh login.',
   },
 ];
 
-// The fields of zt stats (server/internal/stats/stats.go), defined in
-// docs/architecture/schema.md#value-metrics. No numbers: there are none yet.
-const metrics = [
-  {
-    field: 'duplicates_prevented',
-    means:
-      'Duplicate tasks that were merged, queued, watched, or escalated instead of run again. It is a floor, since a duplicate the matcher missed is not counted.',
-  },
-  {
-    field: 'conflicts_avoided',
-    means: 'Edits refused because another session held the file, counted once per holder.',
-  },
-  {
-    field: 'answers_reused',
-    means: 'Agent questions answered at once from an earlier answer by a person.',
-  },
-  {
-    field: 'time_to_answer',
-    means:
-      'How long people took to answer agent questions: the count, the median, and the 90th percentile, in seconds.',
-  },
-  { field: 'questions', means: 'Agent questions by state: open, answered, and expired.' },
-  {
-    field: 'decisions',
-    means: 'Agent decisions by state: pending, approved, rejected, and accepted automatically.',
-  },
-  { field: 'routing', means: 'Model routes by tier: cheap, frontier, and skipped.' },
+// What zt stats counts (server/internal/stats/stats.go), in plain words. No
+// numbers: there are none yet.
+const counts = [
+  'Duplicate tasks prevented',
+  'Edits refused because another session held the file',
+  'Questions answered at once from an earlier answer',
+  'How long people take to answer their agents',
+];
+
+// When a blocking question goes unanswered (README, Questions).
+const clock = [
+  { at: 'At once', what: 'The question reaches the right person.' },
+  { at: '15 minutes', what: 'They get a reminder.' },
+  { at: '1 hour', what: "It goes to the org's leads." },
+  { at: '24 hours', what: 'It expires, and the agent is told.' },
 ];
 ---
 
-<Base page={pages.home}>
-  <section class="wrap pt-14 pb-12 sm:pt-20" aria-labelledby="hero-title">
-    <h1 id="hero-title" class="max-w-[22ch] text-[2.5rem] leading-[1.08] sm:text-6xl lg:text-7xl">
-      {site.headline}
-    </h1>
-    <p class="mt-8 max-w-2xl text-lg sm:text-xl">{site.subheading}</p>
-    <div class="mt-8 flex flex-wrap gap-3">
-      <a class="btn btn-primary" href={site.getStartedUrl}>
-        Get started
-      </a>
-      <a class="btn" href={site.repoUrl}>
-        Star {site.repoLabel} on GitHub
-      </a>
-    </div>
-    <p class="mt-6 text-muted">
-      Pre-alpha. Open source under Apache-2.0. Runs on your own machines.
-    </p>
-  </section>
-
-  <section class="wrap" aria-label="Terminal demo">
-    <TerminalDemo />
-  </section>
-
-  <section class="wrap mt-24 grid gap-8 lg:grid-cols-[1fr_1.4fr]" aria-labelledby="problem">
-    <h2 id="problem" class="text-3xl sm:text-4xl">
-      Parallel agents repeat each other's work
-    </h2>
-    <div class="space-y-4 text-lg">
-      <p>
-        Run several coding agents at once and they start to overlap. Two people hand their agents
-        the same ticket. Two agents edit the same file in separate worktrees. Neither agent knows
-        about the other.
-      </p>
-      <p>
-        Git finds out only when the branches meet. By then one run is wasted, or someone has to
-        untangle a merge by hand.
-      </p>
-      <p>
-        Zentri is a coordinator that every session checks in with. It knows what each agent is
-        working on and which files it holds, so it can stop the overlap before the work is done.
-      </p>
+<Base page={pages.home} flush>
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="wrap hero-grid">
+      <h1 id="hero-title" class="h-display hero-title" data-reveal>
+        Many agents, no work done twice
+      </h1>
+      <div class="hero-copy">
+        <p class="lead" data-reveal style="--i: 1">
+          Zentri coordinates your team's coding agents, so no two start the same task or edit the
+          same file.
+        </p>
+        <div class="hero-actions" data-reveal style="--i: 2">
+          <a class="btn btn-primary" href={site.getStartedUrl}>
+            Get started
+          </a>
+          <a class="text-link" href={site.repoUrl}>
+            Star {site.repoLabel} on GitHub
+          </a>
+        </div>
+        <p class="hero-facts" data-reveal style="--i: 3">
+          Pre-alpha. Open source under Apache-2.0. Runs on your own machines.
+        </p>
+      </div>
+      <div class="hero-stage">
+        <Coordinator />
+      </div>
     </div>
   </section>
 
-  <section class="mt-24 border-y border-line bg-surface py-20" aria-labelledby="how">
+  <section class="band section" aria-labelledby="problem">
+    <div class="wrap problem">
+      <h2 id="problem" class="h-section" data-reveal>
+        Agents can't see each other
+      </h2>
+      <p class="statement problem-statement" data-reveal style="--i: 1">
+        Give every engineer a few coding agents and the work overlaps. Two agents take the same
+        ticket. Two edit the same file. Nobody knows until the branches meet.
+      </p>
+      <p class="lead problem-answer" data-reveal style="--i: 2">
+        Zentri is the coordinator every session checks in with. It knows what each agent is working
+        on and which files it holds, so it stops the overlap before the work is done.
+      </p>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="dupes">
     <div class="wrap">
-      <h2 id="how" class="text-3xl sm:text-4xl">
-        How it works
-      </h2>
-      <div class="mt-4">
-        <HowItWorks />
+      <div class="intro">
+        <h2 id="dupes" class="h-section" data-reveal>
+          No task done twice
+        </h2>
+        <div class="intro-text">
+          <p class="lead" data-reveal style="--i: 1">
+            Before an agent starts, Zentri checks the task against all work in progress. A match
+            stops the second run before its agent starts, and offers a choice: watch the work
+            already under way, or ask a lead to decide.
+          </p>
+          <p data-reveal style="--i: 2">
+            Matching runs offline by default and catches the same ticket or near-identical wording.
+            An optional judge, run on a model you choose, also catches many reworded ones.{' '}
+            <a href={`${site.docsUrl}/concepts/intents-and-dedup/`}>How matching works</a>
+          </p>
+        </div>
       </div>
-      <p class="mt-10 max-w-3xl">
-        Matching runs offline by default. It catches the same ticket and near-identical wording, but
-        not a paraphrase. An optional LLM judge, run on a model you choose, catches reworded
-        duplicates.
+      <div class="demo-slot" data-reveal style="--i: 3">
+        <TerminalDemo />
+      </div>
+    </div>
+  </section>
+
+  <section class="section edits" aria-labelledby="edits">
+    <div class="wrap edits-grid">
+      <div class="edits-copy">
+        <h2 id="edits" class="h-section" data-reveal>
+          No colliding edits
+        </h2>
+        <p class="lead" data-reveal style="--i: 1">
+          Each agent claims a file before it edits it. When another session holds the file, the edit
+          is refused, and the agent is told who holds it and what they are working on.
+        </p>
+        <p data-reveal style="--i: 2">
+          A check on every pull request is the safety net. It fails a branch that changed a file its
+          session never claimed, or a file another session still holds.
+        </p>
+        <p data-reveal style="--i: 3">
+          <a href={`${site.docsUrl}/concepts/file-claims/`}>How file claims work</a>
+        </p>
+      </div>
+      <div class="edits-shots">
+        <figure data-reveal style="--i: 2">
+          <figcaption class="shot-caption">At the edit, both agents hear about it.</figcaption>
+          <div class="term" data-ui>
+            <div class="term-title">ben's agent tries to edit src/report.go</div>
+            <pre class="term-body"><span class="warn">Zentri: another session holds a file this edit would change.</span>
+- src/report.go is held by @ana (session 6fce6c79, working on "eng 301 add csv export reports page")
+Work on something else, or ask the holder to release it, then retry. Do not write the file another way.</pre>
+            <div class="term-title">ana's agent, at the end of its next tool result</div>
+            <pre class="term-body">Zentri notices:
+- @ben's session asked for src/report.go, which you hold. Release it when you are done.</pre>
+          </div>
+        </figure>
+        <figure data-reveal style="--i: 3">
+          <figcaption class="shot-caption">
+            On the pull request, the branch fails until it is fixed.
+          </figcaption>
+          <div class="check" data-ui>
+            <p class="check-title">
+              <svg class="check-mark" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+                <path d="M5 5l10 10M15 5L5 15"></path>
+              </svg>
+              Zentri merge check failed with 1 finding
+            </p>
+            <div class="check-body">
+              <p>
+                <strong>Zentri merge check failed.</strong>
+              </p>
+              <p>
+                Branch <code>zentri/eng-301-2be1c0d4</code> is session{' '}
+                <code>0192f3a0-6c1e-7b4d-a2f8-5e0d2be1c0d4</code> of ben.
+              </p>
+              <p>Checked 4 files.</p>
+              <ul>
+                <li>
+                  <strong>unclaimed</strong> <code>src/export/csv.go</code>: the session never
+                  claimed it.
+                </li>
+              </ul>
+            </div>
+          </div>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="section field" aria-labelledby="people">
+    <div class="wrap">
+      <div class="intro">
+        <h2 id="people" class="h-section" data-reveal>
+          People make the calls
+        </h2>
+        <div class="intro-text">
+          <p class="lead" data-reveal style="--i: 1">
+            When an agent hits a gap, it asks instead of guessing. A product question goes to
+            whoever started the task, and a technical one to the session's owner.
+          </p>
+        </div>
+      </div>
+      <ol class="clock" aria-label="What happens to a blocking question nobody answers">
+        {clock.map((step, i) => (
+          <li class="clock-step" data-reveal style={`--i: ${i + 2}`}>
+            <span class="clock-at">{step.at}</span>
+            <span class="clock-what">{step.what}</span>
+          </li>
+        ))}
+      </ol>
+      <div class="people-grid">
+        <div>
+          <h3 class="people-sub" data-reveal>
+            Risky decisions wait for a lead
+          </h3>
+          <p class="mt-3" data-reveal style="--i: 1">
+            Agents record the decisions they make. A low-risk one is accepted at once. A high-risk
+            one, such as a schema migration or a change to payments, fails its branch until a lead
+            or admin other than its proposer approves it. An agent can never approve.
+          </p>
+          <p class="mt-4" data-reveal style="--i: 2">
+            <a href={`${site.docsUrl}/concepts/questions-and-decisions/`}>
+              How questions and decisions work
+            </a>
+          </p>
+        </div>
+        <figure data-reveal style="--i: 2">
+          <figcaption class="shot-caption">
+            Ana's agent asks her a product question. She answers from her terminal, or from Slack.
+          </figcaption>
+          <div class="term" data-ui>
+            <div class="term-title">ana's terminal</div>
+            <pre class="term-body"><span class="ps">$</span> zt questions show 1c07
+Question 9b2e1c07 (open, product, blocking: the agent waits for the answer)
+Asked by @ana from session 8d918b06 on Nov 30 14:12, of @ana. A requester or above may answer.
+Text (the agent's words, the record):
+  Should the CSV export include archived reports?
+Options:
+  1) All reports, archived ones too
+  2) Only active reports
+Deadlines: remind Nov 30 14:27, escalate Nov 30 15:12, expire Dec 1 14:12.
+
+Answer it: zt questions answer 0192f3a5-8e21-7c4a-b3d9-6f149b2e1c07{'\n'}<span class="ps">$</span> zt questions answer 1c07 --option 2
+Answered question 9b2e1c07: Only active reports
+The agent that asked gets the answer on its next tool call.</pre>
+          </div>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="band section" aria-labelledby="yours">
+    <div class="wrap">
+      <div class="intro">
+        <h2 id="yours" class="h-section" data-reveal>
+          Your agents and keys stay yours
+        </h2>
+        <div class="intro-text">
+          <p class="lead" data-reveal style="--i: 1">
+            Zentri runs on your own machines. Each engineer's agent uses that engineer's own
+            credentials and talks to its model provider directly.
+          </p>
+        </div>
+      </div>
+      <figure class="map" data-reveal style="--i: 2">
+        <figcaption class="sr-only">
+          Zentri and every agent session run on your machines. Each agent reaches its model provider
+          with its engineer's own credentials. Zentri never sees that traffic.
+        </figcaption>
+        <div class="map-home" aria-hidden="true">
+          <p class="map-label">Your machines</p>
+          <div class="map-row">
+            <div class="map-hub">
+              <span class="hub-square">
+                <span class="hub-dot"></span>
+              </span>
+              <span>Zentri</span>
+            </div>
+            <div class="map-link">
+              <span class="map-link-label">tasks, claims, questions</span>
+              <span class="map-rule"></span>
+            </div>
+            <div class="map-agents">
+              <span class="map-chip">ana's agent</span>
+              <span class="map-chip">ben's agent</span>
+            </div>
+          </div>
+        </div>
+        <div class="map-link map-out" aria-hidden="true">
+          <span class="map-link-label">their own credentials</span>
+          <span class="map-rule map-arrow"></span>
+        </div>
+        <div class="map-provider" aria-hidden="true">
+          Your model provider
+        </div>
+      </figure>
+      <ul class="facts">
+        <li data-reveal style="--i: 1">
+          <strong>Open source.</strong> The coordinator, the CLI, the agent kits, and the merge
+          check are Apache-2.0.
+        </li>
+        <li data-reveal style="--i: 2">
+          <strong>Self-hosted.</strong> You run the coordinator on your own machines and network.
+        </li>
+        <li data-reveal style="--i: 3">
+          <strong>Hands off your keys.</strong> Zentri never collects, proxies, stores, or resells
+          model access or subscription tokens.
+        </li>
+      </ul>
+      <p class="mt-10" data-reveal>
+        <a href="/open-source/">How the license works</a>
+        <span class="link-gap" aria-hidden="true"></span>
+        <a href="/security/">Security and data handling</a>
       </p>
     </div>
   </section>
 
-  <section class="wrap mt-24" aria-labelledby="works-with">
-    <h2 id="works-with" class="text-3xl sm:text-4xl">
-      Where it fits
-    </h2>
-    <p class="mt-4 max-w-2xl text-lg">
-      Zentri runs around the agents and tools you already use. It does not change them, and it does
-      not ship them.
-    </p>
-    <dl class="mt-10 grid gap-x-12 border-t border-line sm:grid-cols-2">
-      {worksWith.map((item) => (
-        <div class="border-b border-line py-5">
-          <dt class="text-lg font-semibold">{item.names}</dt>
-          <dd class="mt-1" set:html={item.role} />
+  <section class="section" aria-labelledby="works-with">
+    <div class="wrap">
+      <div class="intro">
+        <h2 id="works-with" class="h-section" data-reveal>
+          Works with what you run
+        </h2>
+        <div class="intro-text">
+          <p class="lead" data-reveal style="--i: 1">
+            Zentri sits around the agents and tools you already use. It does not change them, and it
+            does not ship them.
+          </p>
         </div>
-      ))}
-    </dl>
-  </section>
-
-  <section class="wrap mt-24 grid gap-10 lg:grid-cols-[1fr_1.4fr]" aria-labelledby="metrics">
-    <div>
-      <h2 id="metrics" class="text-3xl sm:text-4xl">
-        What it counts
-      </h2>
-      <p class="mt-4 text-lg">
-        <code>zt stats</code> reports what Zentri caught in one project, from records the
-        coordinator already keeps. The window is the last 30 days by default, and{' '}
-        <code>--days</code> takes 1 to 365.
-      </p>
-      <p class="mt-4 text-muted">
-        Zentri is pre-alpha, so there are no published results yet. Run it on your own project.
-      </p>
-      <p class="mt-4">
-        <a href={`${site.repoUrl}/blob/main/docs/architecture/schema.md#value-metrics`}>
-          How each number is computed
-        </a>
+      </div>
+      <ul class="poster">
+        {worksWith.map((item, i) => (
+          <li class="poster-item" data-reveal style={`--i: ${i}`}>
+            <span class="poster-name">{item.name}</span>
+            <span class="poster-fact">{item.fact}</span>
+          </li>
+        ))}
+      </ul>
+      <p class="poster-note" data-reveal>
+        Sessions can also run in an OpenShell sandbox, tested with a stub agent so far. The
+        coordinator is meant to stay on a private network that engineers reach over Tailscale or
+        TLS. <a href={`${site.docsUrl}/agents/`}>Agent setup guides</a>
       </p>
     </div>
-    <dl class="metrics">
-      {metrics.map((m) => (
-        <div class="metric">
-          <dt>
-            <code>{m.field}</code>
-          </dt>
-          <dd>{m.means}</dd>
-        </div>
-      ))}
-    </dl>
   </section>
 
-  <section class="wrap mt-24" aria-labelledby="open-source">
-    <div class="cta">
-      <h2 id="open-source" class="text-3xl sm:text-4xl">
-        Open source at the core
-      </h2>
-      <p class="mt-4 max-w-2xl text-lg">
-        The coordinator, the CLI, the agent kits, and the merge check are Apache-2.0. You run them
-        on your own machines. Every user brings their own agent credentials, and Zentri never
-        collects, proxies, stores, or resells model access or subscription tokens.
-      </p>
-      <div class="mt-8 flex flex-wrap gap-3">
-        <a class="btn btn-primary" href={site.getStartedUrl}>
+  <section class="section counts-section" aria-labelledby="metrics">
+    <div class="wrap counts">
+      <div>
+        <h2 id="metrics" class="h-section" data-reveal>
+          See what it caught
+        </h2>
+        <p class="lead mt-6" data-reveal style="--i: 1">
+          <code>zt stats</code> counts what Zentri caught in a project, from records the coordinator
+          already keeps.
+        </p>
+        <p class="mt-4" data-reveal style="--i: 2">
+          Zentri is pre-alpha, so there are no published results yet. Run it on your own project.{' '}
+          <a href={`${site.repoUrl}/blob/main/docs/architecture/schema.md#value-metrics`}>
+            How each number is computed
+          </a>
+        </p>
+      </div>
+      <ul class="counts-list">
+        {counts.map((c, i) => (
+          <li class="statement" data-reveal style={`--i: ${i + 1}`}>
+            {c}
+          </li>
+        ))}
+      </ul>
+    </div>
+  </section>
+
+  <section class="start" aria-labelledby="start">
+    <a class="start-link" href={site.getStartedUrl}>
+      <span class="wrap start-inner">
+        <span class="start-top">
+          <span class="start-note">
+            About ten minutes on one machine. The coordinator runs in Docker, two engineers start
+            the same ticket, and Zentri catches the second before its agent starts.
+          </span>
+          <svg class="start-arrow" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+            <path d="M12 36L36 12M16 12h20v20"></path>
+          </svg>
+        </span>
+        <h2 id="start" class="start-word">
           Get started
-        </a>
-        <a class="btn" href={site.repoUrl}>
-          Star {site.repoLabel} on GitHub
-        </a>
-        <a class="btn" href="/open-source/">
-          How the license works
-        </a>
-      </div>
-    </div>
+        </h2>
+      </span>
+    </a>
   </section>
 </Base>
 
 <style>
-  .metrics {
-    border-top: 1px solid var(--line);
+  /* Hero: the headline and its sentence on the page's ground, the drawing on a
+     lime stage that runs off the right edge and down into the next band. */
+  .hero {
+    overflow-x: clip;
+    padding-top: clamp(2.5rem, 1rem + 5vw, 6rem);
   }
 
-  .metric {
+  .hero-grid {
     display: grid;
-    gap: 0.25rem 1.5rem;
-    padding: 1rem 0;
-    border-bottom: 1px solid var(--line);
+    gap: 2rem;
+  }
+
+  .hero-title {
+    max-width: 16ch;
+  }
+
+  .hero-copy {
+    display: grid;
+    gap: 1.5rem;
+    align-content: start;
+    max-width: 34rem;
+  }
+
+  .hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 1.75rem;
+    align-items: center;
+  }
+
+  .hero-facts {
+    color: var(--muted);
+  }
+
+  .hero-stage {
+    margin-inline: calc(-1 * var(--gutter));
+    padding: 3.5rem var(--gutter) 3rem;
+    background: var(--accent);
+    clip-path: polygon(3rem 0, 100% 0, 100% 100%, 0 100%, 0 3rem, 3rem 3rem);
   }
 
   @media (min-width: 40rem) {
-    .metric {
-      grid-template-columns: 13rem 1fr;
+    .hero-stage {
+      padding: 4rem 3rem 3.5rem;
     }
   }
 
-  .metric code {
-    font-size: 0.9375rem;
+  @media (min-width: 72rem) {
+    .hero-grid {
+      grid-template-columns: minmax(0, 22rem) minmax(0, 1fr);
+      column-gap: 4rem;
+      row-gap: 3rem;
+    }
+
+    .hero-title {
+      grid-column: 1 / -1;
+    }
+
+    .hero-copy {
+      padding-bottom: 4rem;
+    }
+
+    .hero-stage {
+      margin-left: 0;
+      margin-right: calc(-1 * (var(--gutter) + max(0px, (100vw - 72rem) / 2)));
+      padding: 4.5rem max(3rem, var(--gutter) + (100vw - 72rem) / 2) 4rem 3.5rem;
+    }
+  }
+
+  /* The problem, as one statement on a dark band. */
+  .problem {
+    display: grid;
+    gap: 2rem;
+  }
+
+  .problem-statement {
+    max-width: 34em;
+  }
+
+  @media (min-width: 64rem) {
+    .problem {
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      column-gap: 2rem;
+    }
+
+    .problem > * {
+      grid-column: 1 / -1;
+    }
+
+    .problem-answer {
+      grid-column: 7 / -1;
+      margin-top: 1rem;
+    }
+  }
+
+  /* Heading on the left, its words on the right. */
+  .intro {
+    display: grid;
+    gap: 1.5rem;
+  }
+
+  .intro-text {
+    display: grid;
+    gap: 1rem;
+    max-width: 40rem;
+  }
+
+  @media (min-width: 64rem) {
+    .intro {
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+      column-gap: 4rem;
+      align-items: start;
+    }
+  }
+
+  .demo-slot {
+    margin-top: 3.5rem;
+  }
+
+  /* Edits: the argument in a narrow column, the two fragments beside it. */
+  .edits {
+    padding-top: 0;
+  }
+
+  .edits-grid {
+    display: grid;
+    gap: 3rem;
+  }
+
+  .edits-copy {
+    display: grid;
+    gap: 1.25rem;
+    align-content: start;
+    max-width: 34rem;
+  }
+
+  .edits-shots {
+    display: grid;
+    gap: 2.5rem;
+  }
+
+  @media (min-width: 64rem) {
+    .edits-grid {
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+      column-gap: 4rem;
+    }
+
+    .edits-copy {
+      position: sticky;
+      top: 2rem;
+    }
+  }
+
+  .shot-caption {
+    margin-bottom: 0.75rem;
+    color: var(--muted);
+    font-size: var(--step-small);
+  }
+
+  .band .shot-caption {
+    color: var(--band-muted);
+  }
+
+  /* The merge check's summary, as a light panel that stays light. */
+  .check {
+    overflow: hidden;
+    border-radius: 0.5rem;
+    background: #ffffff;
+    color: #1a1a1a;
+    font-size: var(--step-small);
+    outline: 1px solid var(--line);
+  }
+
+  .check-title {
+    display: flex;
+    gap: 0.625rem;
+    align-items: center;
+    padding: 0.75rem 1rem;
+    background: #fbe9e7;
+    color: #8a1c10;
     font-weight: 600;
   }
 
-  .cta {
-    padding: 2.5rem 1.5rem;
-    border: 1px solid var(--line);
-    border-left: 6px solid var(--accent-edge);
-    border-radius: 0.75rem;
-    background: var(--surface);
+  .check-mark {
+    flex: none;
+    width: 1.125rem;
+    height: 1.125rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.6;
+    stroke-linecap: square;
   }
 
-  @media (min-width: 40rem) {
-    .cta {
-      padding: 3.5rem;
+  .check-body {
+    display: grid;
+    gap: 0.625rem;
+    padding: 1rem;
+  }
+
+  .check-body code {
+    padding: 0.05em 0.3em;
+    border-radius: 0.25rem;
+    background: #f0f0ea;
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+  }
+
+  .check-body ul {
+    padding-left: 1.25rem;
+    list-style: disc;
+  }
+
+  .check-body strong {
+    font-weight: 600;
+  }
+
+  /* People: a tinted field with the question clock across it. On dark, the
+     surface grey matches the band that follows, so the field turns olive. */
+  .field {
+    background: light-dark(var(--surface), #1b2013);
+  }
+
+  .clock {
+    display: grid;
+    gap: 1.5rem;
+    margin-top: 4rem;
+  }
+
+  .clock-step {
+    display: grid;
+    gap: 0.25rem;
+    padding-left: 1.75rem;
+    position: relative;
+  }
+
+  .clock-step::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0.55rem;
+    width: 0.875rem;
+    height: 0.875rem;
+    background: var(--accent-mark);
+  }
+
+  .clock-at {
+    font-size: var(--step-statement);
+    font-weight: 600;
+    line-height: 1.2;
+  }
+
+  @media (min-width: 48rem) {
+    .clock {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 2rem;
+      padding-top: 1.75rem;
+      position: relative;
     }
+
+    .clock::before {
+      content: '';
+      position: absolute;
+      top: 0.25rem;
+      left: 0;
+      right: 0;
+      height: 0.25rem;
+      background: var(--ink);
+    }
+
+    .clock-step {
+      padding-left: 0;
+    }
+
+    .clock-step::before {
+      top: -1.75rem;
+    }
+  }
+
+  .people-grid {
+    display: grid;
+    gap: 2.5rem;
+    margin-top: 4.5rem;
+  }
+
+  .people-sub {
+    font-size: var(--step-statement);
+    line-height: 1.2;
+  }
+
+  @media (min-width: 64rem) {
+    .people-grid {
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+      column-gap: 4rem;
+      align-items: start;
+    }
+  }
+
+  /* Yours: where things run, drawn as two places and the line between. */
+  .map {
+    display: grid;
+    gap: 1rem;
+    margin-top: 4rem;
+    color: var(--band-ink);
+    font-weight: 600;
+  }
+
+  .map-home {
+    padding: 1.25rem;
+    border-radius: 0.5rem;
+    background: #2a2a27;
+  }
+
+  .map-label {
+    color: var(--band-muted);
+    font-size: var(--step-small);
+  }
+
+  .map-row {
+    display: grid;
+    gap: 1rem;
+    margin-top: 1rem;
+  }
+
+  .map-hub {
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+  }
+
+  .hub-square {
+    display: grid;
+    place-items: center;
+    width: 3rem;
+    height: 3rem;
+    background: #0f0f0f;
+  }
+
+  .hub-dot {
+    width: 0.875rem;
+    height: 0.875rem;
+    background: var(--accent);
+  }
+
+  .map-agents {
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  .map-chip,
+  .map-provider {
+    padding: 0.625rem 0.875rem;
+    border-radius: 0.375rem;
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+
+  .map-provider {
+    background: var(--band-ink);
+  }
+
+  .map-link {
+    display: grid;
+    gap: 0.375rem;
+    color: var(--band-muted);
+    font-size: var(--step-small);
+    font-weight: 400;
+  }
+
+  .map-rule {
+    display: block;
+    height: 3px;
+    background: var(--band-muted);
+  }
+
+  .map-arrow {
+    position: relative;
+    background: var(--accent);
+  }
+
+  .map-arrow::after {
+    content: '';
+    position: absolute;
+    right: -2px;
+    top: -6px;
+    border: 7.5px solid transparent;
+    border-left: 10px solid var(--accent);
+    border-right: 0;
+  }
+
+  @media (min-width: 56rem) {
+    .map {
+      grid-template-columns: minmax(0, 1fr) minmax(8rem, 14rem) auto;
+      align-items: center;
+      gap: 1.5rem;
+    }
+
+    .map-row {
+      grid-template-columns: auto minmax(7rem, 1fr) auto;
+      align-items: center;
+      gap: 1.25rem;
+    }
+  }
+
+  .facts {
+    display: grid;
+    gap: 1.25rem;
+    margin-top: 4rem;
+  }
+
+  @media (min-width: 48rem) {
+    .facts {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 2.5rem;
+    }
+  }
+
+  .facts strong {
+    display: block;
+    color: var(--accent);
+    font-size: var(--step-lead);
+    font-weight: 600;
+  }
+
+  .link-gap {
+    display: inline-block;
+    width: 2rem;
+  }
+
+  /* Works with: one name per line, set large, its fact at the right. */
+  .poster {
+    margin-top: 3.5rem;
+  }
+
+  .poster-item {
+    display: grid;
+    gap: 0.25rem 2rem;
+    padding-block: 0.75rem;
+  }
+
+  .poster-name {
+    font-size: var(--step-section);
+    font-weight: 600;
+    line-height: 1.05;
+    letter-spacing: -0.025em;
+  }
+
+  .poster-fact {
+    max-width: 30rem;
+  }
+
+  /* The fact lines up with the section's intro text, so the eye runs down two
+     straight edges instead of across a gap. */
+  @media (min-width: 48rem) {
+    .poster-item {
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+      column-gap: 4rem;
+      align-items: baseline;
+    }
+  }
+
+  .poster-note {
+    max-width: 48rem;
+    margin-top: 3rem;
+    color: var(--muted);
+  }
+
+  .counts-section {
+    padding-top: 0;
+  }
+
+  .counts {
+    display: grid;
+    gap: 3rem;
+  }
+
+  .counts-list {
+    display: grid;
+    gap: 1.25rem;
+  }
+
+  .counts-list li {
+    padding-left: 1.75rem;
+    position: relative;
+  }
+
+  .counts-list li::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0.5em;
+    width: 0.75rem;
+    height: 0.75rem;
+    background: var(--accent-mark);
+  }
+
+  @media (min-width: 64rem) {
+    .counts {
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+      column-gap: 4rem;
+    }
+  }
+
+  /* The last band is one link: the action, set as large as the page allows. */
+  .start-link {
+    display: block;
+    background: var(--accent);
+    color: var(--accent-ink);
+    text-decoration: none;
+    clip-path: polygon(
+      0 0,
+      calc(100% - 3rem) 0,
+      calc(100% - 3rem) 3rem,
+      100% 3rem,
+      100% 100%,
+      0 100%
+    );
+    transition:
+      background-color 160ms,
+      color 160ms;
+  }
+
+  .start-link:hover,
+  .start-link:focus-visible {
+    background: #0f0f0f;
+    color: var(--accent);
+  }
+
+  .start-link:focus-visible {
+    outline: none;
+  }
+
+  .start-inner {
+    display: grid;
+    min-height: clamp(20rem, 52svh, 34rem);
+    align-content: space-between;
+    gap: 3rem;
+    padding-block: 3.5rem 1.5rem;
+  }
+
+  .start-top {
+    display: flex;
+    gap: 2rem;
+    justify-content: space-between;
+    align-items: flex-start;
+  }
+
+  .start-note {
+    max-width: 34rem;
+    font-size: var(--step-lead);
+    line-height: 1.45;
+  }
+
+  .start-arrow {
+    flex: none;
+    width: clamp(2rem, 4vw, 3rem);
+    height: clamp(2rem, 4vw, 3rem);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 3.2;
+    stroke-linecap: square;
+    transition: transform 200ms var(--ease-out);
+  }
+
+  .start-link:hover .start-arrow {
+    transform: translate(4px, -4px);
+  }
+
+  .start-word {
+    font-size: clamp(3rem, 12.5vw, 11.5rem);
+    line-height: 0.85;
+    letter-spacing: -0.045em;
+    white-space: nowrap;
   }
 </style>

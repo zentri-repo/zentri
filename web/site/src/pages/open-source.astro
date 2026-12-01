@@ -30,43 +30,43 @@ const ee = [
 ---
 
 <Base page={pages.openSource}>
-  <section class="wrap pt-14 sm:pt-20" aria-labelledby="os-title">
-    <h1 id="os-title" class="text-4xl sm:text-6xl">
+  <section class="wrap page-head" aria-labelledby="os-title">
+    <h1 id="os-title" class="h-display">
       Open source
     </h1>
-    <p class="mt-6 max-w-2xl text-lg sm:text-xl">
+    <p class="lead">
       Everything outside the <code>ee/</code> directory is Apache-2.0. The line is drawn so a team
       can stop duplicate work, claim files, sandbox sessions, and block bad merges without paying.
     </p>
-    <p class="mt-4 max-w-2xl">
+    <p class="mt-4 max-w-[40rem]">
       <a href={adr0002}>ADR-0002</a> sets the boundary. Its rules are below.
     </p>
   </section>
 
-  <div class="wrap mt-14 grid gap-6 lg:grid-cols-2">
-    <section class="side side-core" aria-labelledby="core">
-      <h2 id="core" class="text-2xl sm:text-3xl">
+  <div class="wrap sides">
+    <section class="side field-lime" aria-labelledby="core">
+      <h2 id="core" class="side-title">
         The core: Apache-2.0
       </h2>
-      <p class="mt-3">
+      <p class="mt-4">
         You can use, change, and share it under the <a href={file('LICENSE')}>Apache License 2.0</a>
         . It includes:
       </p>
-      <ul class="list mt-5">
+      <ul class="marks mt-6">
         {core.map((item) => (
           <li>{item}</li>
         ))}
       </ul>
     </section>
     <section class="side" aria-labelledby="ee">
-      <h2 id="ee" class="text-2xl sm:text-3xl">
+      <h2 id="ee" class="side-title">
         <code>ee/</code>: source-available
       </h2>
-      <p class="mt-3">
+      <p class="mt-4">
         Code under <code>ee/</code> will use the Zentri Enterprise License. The directory holds no
         code yet. It is planned to cover:
       </p>
-      <ul class="list mt-5">
+      <ul class="marks mt-6">
         {ee.map((item) => (
           <li>{item}</li>
         ))}
@@ -74,11 +74,11 @@ const ee = [
     </section>
   </div>
 
-  <div class="wrap mt-20">
+  <section class="wrap chapter split" aria-labelledby="ee-license">
+    <h2 id="ee-license" class="chapter-title">
+      The <code>ee/</code> license is a draft
+    </h2>
     <div class="prose">
-      <h2 id="ee-license">
-        The <code>ee/</code> license is a draft
-      </h2>
       <p class="notice">
         The license text in <a href={file('ee/LICENSE')}>ee/LICENSE</a> is a placeholder. It is not
         in force. It needs legal review and the licensor's legal entity name. It grants no rights
@@ -95,8 +95,14 @@ const ee = [
         You may not redistribute it or offer it as a hosted service, and you may not work around the
         license key check.
       </p>
+    </div>
+  </section>
 
-      <h2 id="rules">How the line holds</h2>
+  <section class="wrap chapter split" aria-labelledby="rules">
+    <h2 id="rules" class="chapter-title">
+      How the line holds
+    </h2>
+    <div class="prose">
       <ul>
         <li>
           Core code never imports <code>ee/</code>. Packages in <code>ee/</code> register through
@@ -126,8 +132,14 @@ const ee = [
         These are the rules ADR-0002 sets. Since <code>ee/</code> has no code yet, the license key
         check and the <code>-tags oss</code> build are not built yet either.
       </p>
+    </div>
+  </section>
 
-      <h2 id="governance">Governance</h2>
+  <section class="wrap chapter split" aria-labelledby="governance">
+    <h2 id="governance" class="chapter-title">
+      Governance
+    </h2>
+    <div class="prose">
       <p>
         Zentri is early, and one lead maintainer, the project owner, has the final say on the
         roadmap, design decisions, releases, and merges. Decisions happen in public, in issues, pull
@@ -143,8 +155,14 @@ const ee = [
         active maintainers, one of them from outside {p.legalEntity}, a maintainer council will
         replace the single lead. <a href={file('GOVERNANCE.md')}>Read GOVERNANCE.md</a>.
       </p>
+    </div>
+  </section>
 
-      <h2 id="contribute">How to contribute</h2>
+  <section class="wrap chapter split" aria-labelledby="contribute">
+    <h2 id="contribute" class="chapter-title">
+      How to contribute
+    </h2>
+    <div class="prose">
       <ul>
         <li>
           Sign off every commit with <code>git commit -s</code>. The sign-off certifies the
@@ -170,23 +188,35 @@ const ee = [
         says, never in a public issue.
       </p>
     </div>
-  </div>
+  </section>
 </Base>
 
 <style>
+  /* The two sides of the line, as two fields: lime for what is free. */
+  .sides {
+    display: grid;
+    gap: 1rem;
+    margin-bottom: clamp(2rem, 1rem + 3vw, 4rem);
+  }
+
+  @media (min-width: 52rem) {
+    .sides {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+
   .side {
-    padding: 1.75rem;
-    border: 1px solid var(--line);
+    padding: clamp(1.5rem, 1rem + 2vw, 2.5rem);
     border-radius: 0.5rem;
+    background: var(--surface);
   }
 
-  .side-core {
-    border-color: var(--accent-edge);
-    box-shadow: inset 0 4px 0 var(--accent-mark);
+  .side.field-lime {
+    background: var(--accent);
   }
 
-  .list li {
-    padding-block: 0.625rem;
-    border-top: 1px solid var(--line);
+  .side-title {
+    font-size: var(--step-statement);
+    line-height: 1.15;
   }
 </style>

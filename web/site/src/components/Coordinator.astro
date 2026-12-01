@@ -1,0 +1,281 @@
+---
+// SPDX-License-Identifier: Apache-2.0
+// The home page's hero drawing: four agent sessions check in with one
+// coordinator, and each gets an answer. The lanes are a real list, so a screen
+// reader reads each session and what happened to it. The lines and the square
+// in the middle are decoration and stay out of the accessibility tree. Every
+// outcome is something Zentri does today (README, Quickstart and Questions).
+type Kind = 'go' | 'stop';
+
+interface Lane {
+  agent: string;
+  task: string;
+  result: string;
+  detail: string;
+  kind: Kind;
+}
+
+const lanes: Lane[] = [
+  {
+    agent: 'Claude Code',
+    task: 'ENG-101: add CSV export',
+    result: 'Starts the task',
+    detail: 'Nobody else has it',
+    kind: 'go',
+  },
+  {
+    agent: 'Codex',
+    task: 'ENG-101: add CSV export',
+    result: 'Stopped before it runs',
+    detail: 'The same task is in progress',
+    kind: 'stop',
+  },
+  {
+    agent: 'OpenCode',
+    task: 'Edit src/report.go',
+    result: 'Edit refused',
+    detail: 'Another session holds the file',
+    kind: 'stop',
+  },
+  {
+    agent: 'Claude Code',
+    task: 'Asks a product question',
+    result: 'Sent to a person',
+    detail: 'Whoever started the task',
+    kind: 'go',
+  },
+];
+
+// Row centres, in the lines' 0 to 100 coordinate space. The rows have equal
+// height and no gap, so lane i sits at (i + 0.5) / n.
+const ys = lanes.map((_, i) => ((i + 0.5) / lanes.length) * 100);
+---
+
+<figure class="coord">
+  <figcaption class="sr-only">Four agent sessions check in with Zentri:</figcaption>
+  <svg
+    class="coord-lines coord-in"
+    viewBox="0 0 100 100"
+    preserveAspectRatio="none"
+    aria-hidden="true"
+    focusable="false"
+  >
+    {ys.map((y) => (
+      <path d={`M0 ${y} C 55 ${y}, 45 50, 100 50`} />
+    ))}
+  </svg>
+  <div class="coord-hub" aria-hidden="true">
+    <span class="hub-square">
+      <span class="hub-dot" />
+    </span>
+    <span class="hub-name">Zentri</span>
+  </div>
+  <svg
+    class="coord-lines coord-out"
+    viewBox="0 0 100 100"
+    preserveAspectRatio="none"
+    aria-hidden="true"
+    focusable="false"
+  >
+    {ys.map((y, i) => (
+      <path class={lanes[i]?.kind} d={`M0 50 C 55 50, 45 ${y}, 100 ${y}`} />
+    ))}
+  </svg>
+  <ul class="coord-lanes">
+    {lanes.map((lane, i) => (
+      <li class="lane" data-reveal style={`--i: ${i + 2}`}>
+        <div class="chip">
+          <p class="chip-agent">{lane.agent}</p>
+          <p class="chip-task">{lane.task}</p>
+        </div>
+        <div class:list={['out', lane.kind]}>
+          <svg class="out-mark" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+            {lane.kind === 'go' ? <path d="M2 10h13M10 5l5 5-5 5" /> : <path d="M2 10h9M14 4v12" />}
+          </svg>
+          <div>
+            <p class="out-result">{lane.result}</p>
+            <p class="out-detail">{lane.detail}</p>
+          </div>
+        </div>
+      </li>
+    ))}
+  </ul>
+</figure>
+
+<style>
+  .coord {
+    --ink-on-lime: #0f0f0f;
+    color: var(--ink-on-lime);
+  }
+
+  .coord-lines,
+  .coord-hub {
+    display: none;
+  }
+
+  .coord-lanes {
+    display: grid;
+    gap: 1.25rem;
+  }
+
+  .lane {
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  .chip {
+    padding: 0.75rem 1rem;
+    border-radius: 0.375rem;
+    background: #0f0f0f;
+    color: #f4f4f0;
+  }
+
+  .chip-agent {
+    font-weight: 600;
+  }
+
+  .chip-task {
+    color: #c8c8c1;
+    font-size: var(--step-small);
+  }
+
+  .out {
+    display: flex;
+    gap: 0.625rem;
+    align-items: flex-start;
+    padding-left: 0.25rem;
+  }
+
+  .out-mark {
+    flex: none;
+    width: 1.25rem;
+    height: 1.25rem;
+    margin-top: 0.2rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.6;
+    stroke-linecap: square;
+  }
+
+  .out-result {
+    font-weight: 600;
+    line-height: 1.35;
+  }
+
+  .out-detail {
+    font-size: var(--step-small);
+    line-height: 1.35;
+  }
+
+  /* From a tablet up, the lanes run through the coordinator. Every part sits
+     in one grid row: the list, the two sets of lines, and the square. */
+  @media (min-width: 40rem) {
+    .coord {
+      display: grid;
+      grid-template-columns: minmax(0, 14rem) minmax(2.5rem, 1fr) 5.5rem minmax(2.5rem, 1fr) minmax(
+          0,
+          12.5rem
+        );
+    }
+
+    .coord-lanes,
+    .lane {
+      grid-column: 1 / -1;
+      grid-template-columns: subgrid;
+    }
+
+    .coord-lanes {
+      grid-row: 1;
+      grid-auto-rows: 1fr;
+      gap: 0;
+    }
+
+    .lane {
+      align-items: center;
+      padding-block: 0.625rem;
+    }
+
+    .chip {
+      grid-column: 1;
+    }
+
+    .out {
+      grid-column: 5;
+      padding-left: 0.75rem;
+    }
+
+    .coord-lines {
+      display: block;
+      grid-row: 1;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+    }
+
+    .coord-in {
+      grid-column: 2;
+    }
+
+    .coord-out {
+      grid-column: 4;
+    }
+
+    .coord-lines path {
+      fill: none;
+      stroke: var(--ink-on-lime);
+      stroke-width: 2.6;
+      stroke-linecap: square;
+      vector-effect: non-scaling-stroke;
+    }
+
+    .coord-lines path.stop {
+      stroke-dasharray: 3 7;
+    }
+
+    .coord-hub {
+      display: grid;
+      grid-row: 1;
+      grid-column: 3;
+      justify-items: center;
+      align-content: center;
+      gap: 0.5rem;
+    }
+
+    .hub-square {
+      display: grid;
+      place-items: center;
+      width: 5.5rem;
+      height: 5.5rem;
+      background: #0f0f0f;
+    }
+
+    .hub-dot {
+      width: 1.5rem;
+      height: 1.5rem;
+      background: #dafa9c;
+    }
+
+    .hub-name {
+      font-weight: 600;
+      font-size: var(--step-small);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .hub-dot {
+      animation: hub-blink 2.4s var(--ease-out) infinite;
+    }
+  }
+
+  @keyframes hub-blink {
+    0%,
+    60%,
+    100% {
+      transform: scale(1);
+    }
+
+    30% {
+      transform: scale(0.6);
+    }
+  }
+</style>

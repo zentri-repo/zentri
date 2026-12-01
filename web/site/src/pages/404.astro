@@ -6,27 +6,88 @@ import { site } from '../site.config';
 ---
 
 <Base page={pages.notFound} canonical={false}>
-  <section class="wrap py-20 sm:py-28">
-    <h1 class="text-4xl sm:text-6xl">Page not found</h1>
-    <p class="mt-6 max-w-xl text-lg">
-      There is no page at this address. It may have moved, or the link may have a typo.
-    </p>
-    <ul class="mt-10 flex flex-wrap gap-3">
-      <li>
-        <a class="btn btn-primary" href="/">
-          Go to the home page
-        </a>
-      </li>
-      <li>
-        <a class="btn" href={site.docsUrl}>
-          Read the documentation
-        </a>
-      </li>
-      <li>
-        <a class="btn" href="/changelog/">
-          See what changed
-        </a>
-      </li>
-    </ul>
+  <section class="wrap nf">
+    <div class="nf-copy">
+      <h1 class="h-display">Page not found</h1>
+      <p class="lead">
+        There is no page at this address. It may have moved, or the link may have a typo.
+      </p>
+      <ul class="flex flex-wrap gap-3">
+        <li>
+          <a class="btn btn-primary" href="/">
+            Go to the home page
+          </a>
+        </li>
+        <li>
+          <a class="btn" href={site.docsUrl}>
+            Read the documentation
+          </a>
+        </li>
+        <li>
+          <a class="btn" href="/changelog/">
+            See what changed
+          </a>
+        </li>
+      </ul>
+    </div>
+    {/* The wordmark's square with its dot missing: nothing is here. */}
+    <div class="nf-stage" aria-hidden="true">
+      <span class="nf-square">
+        <span class="nf-slot"></span>
+      </span>
+    </div>
   </section>
 </Base>
+
+<style>
+  .nf {
+    display: grid;
+    gap: 3rem;
+    padding-block: clamp(2.5rem, 1rem + 5vw, 6rem) var(--section-space);
+  }
+
+  .nf-copy {
+    display: grid;
+    gap: 1.5rem;
+    align-content: start;
+    max-width: 36rem;
+  }
+
+  .nf-copy ul {
+    margin-top: 1rem;
+  }
+
+  .nf-stage {
+    display: grid;
+    place-items: center;
+    min-height: 16rem;
+    background: var(--accent);
+    clip-path: polygon(3rem 0, 100% 0, 100% 100%, 0 100%, 0 3rem, 3rem 3rem);
+  }
+
+  .nf-square {
+    display: grid;
+    place-items: center;
+    width: 7rem;
+    height: 7rem;
+    background: #0f0f0f;
+  }
+
+  .nf-slot {
+    width: 2rem;
+    height: 2rem;
+    border: 2px dashed #dafa9c;
+  }
+
+  @media (min-width: 56rem) {
+    .nf {
+      grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+      align-items: stretch;
+      column-gap: 4rem;
+    }
+
+    .nf-stage {
+      min-height: 24rem;
+    }
+  }
+</style>
