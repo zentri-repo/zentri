@@ -6,7 +6,7 @@ import { readChangelog } from './lib/changelog';
 import { site } from './site.config';
 
 // A draft post has its page, marked Draft, but stays out of the RSS feed and
-// the sitemap.
+// the sitemap, and is served with X-Robots-Tag: noindex (astro.config.mjs).
 const blog = defineCollection({
   loader: glob({ pattern: '**/*.mdx', base: './src/content/blog' }),
   schema: z.object({

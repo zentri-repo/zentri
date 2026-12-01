@@ -128,9 +128,31 @@ docker_signs:
     output: true
     args: ["sign", "--yes", "${artifact}@${digest}"]
 
+# Apple signing and notarization of the darwin binaries, off by default. It
+# runs only when MACOS_SIGN_P12 is set, and release.yml sets it only when the
+# repository variable ZENTRI_NOTARIZE_ENABLED is "true". GoReleaser signs with
+# quill, so it runs on the Linux runner. A bare Mach-O binary cannot be
+# stapled, so Gatekeeper checks the notarization online on first run.
+# make release-dry-run passes --skip=notarize. ADR-0015 records the choice and
+# docs/plan/NEEDS.md lists what the owner supplies.
+notarize:
+  macos:
+    - enabled: '{{ isEnvSet "MACOS_SIGN_P12" }}'
+      ids: [zentri, zentri-server]
+      sign:
+        certificate: '{{ index .Env "MACOS_SIGN_P12" }}'
+        password: '{{ index .Env "MACOS_SIGN_PASSWORD" }}'
+      notarize:
+        issuer_id: '{{ index .Env "MACOS_NOTARY_ISSUER_ID" }}'
+        key_id: '{{ index .Env "MACOS_NOTARY_KEY_ID" }}'
+        key: '{{ index .Env "MACOS_NOTARY_KEY" }}'
+        wait: true
+        timeout: 20m
+
 # Uploads to zentri-repo/homebrew-tap only when HOMEBREW_TAP_TOKEN is set.
-# The binaries are not signed by Apple, so the cask clears the quarantine
-# attribute that Homebrew sets on download; ADR-0014 records the trade.
+# Until notarization is on, the binaries are not signed by Apple, so the cask
+# clears the quarantine attribute that Homebrew sets on download; ADR-0014
+# records the trade. With notarization on, clearing it does no harm.
 homebrew_casks:
   - name: zentri
     ids: [zentri]
@@ -142,7 +164,8 @@ homebrew_casks:
     homepage: https://zentri.dev
     description: Coordinate parallel AI coding agents
     license: Apache-2.0
-    skip_upload: '{{ if index .Env "HOMEBREW_TAP_TOKEN" }}false{{ else }}true{{ end }}'
+    # A release candidate (v0.1.0-rc.1) never updates the tap (ADR-0015).
+    skip_upload: '{{ if and (index .Env "HOMEBREW_TAP_TOKEN") (not .Prerelease) }}false{{ else }}true{{ end }}'
     # The short name, as a second link to the same binary.
     custom_block: |
       binary "zentri", target: "zt"
@@ -160,6 +183,10 @@ release:
   # The owner reviews the draft and publishes it by hand. Until then
   # releases/latest/download does not serve it.
   draft: true
+  # A tag with a suffix such as -rc.1 publishes as a GitHub prerelease, which
+  # releases/latest skips, so the installers keep serving the last final
+  # release unless ZENTRI_VERSION names the candidate (ADR-0015).
+  prerelease: auto
 
 changelog:
   use: git

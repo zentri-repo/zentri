@@ -383,3 +383,7 @@ Slice 2 also closes these slice 1 deviations: `zentri_context` returns the plan 
 - **Kit files in tracked paths** (`.claude/`, `.codex/`, `AGENTS.md`). Rejected. They would show up in the session's diff, and `AGENTS.override.md` would hide the repo's own file.
 - **The pre-commit hook in `.git/hooks`, or `extensions.worktreeConfig`.** Rejected. The first runs in every worktree of the repo. The second changes the repo's config.
 - **Auto-starting queued intents from the coordinator.** Not possible in M3. The launcher runs on the owner's machine, and the coordinator cannot reach it.
+
+## Amended 2026-11-30
+
+Checked against the code at `1892786` before launch. One planned path changed: in a sandbox, `zt upload` puts the file in `/sandbox/<repo>/.zentri/uploads/`, not `/workspace/.zentri/uploads/`, because the launcher clones the repository into `/sandbox/<repo>` ([ADR-0008](0008-sandbox-launcher-and-merge-check.md)). The MCP tools this ADR marked for M5 all exist now (`server/internal/mcp/tools.go`).

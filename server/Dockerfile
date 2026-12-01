@@ -11,7 +11,8 @@
 # example `migrate up` or `audit verify`.
 #
 # distroless has no shell, so a HEALTHCHECK cannot run inside the image.
-# deploy/docker-compose.yml probes /readyz from outside instead.
+# Probe /readyz from outside, for example from a load balancer or with curl.
+# deploy/docker-compose.yml has no health check on the server.
 
 ARG RUNTIME_IMAGE=gcr.io/distroless/static-debian13:nonroot
 

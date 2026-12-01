@@ -23,7 +23,7 @@ const { Content } = await render(post);
   ogType="article"
   notice={
     post.data.draft
-      ? 'Draft: this post is not published yet. It is not in the RSS feed or the sitemap.'
+      ? 'Draft: this post is not published yet. It is not in the RSS feed or the sitemap, and it is served with noindex.'
       : undefined
   }
 >

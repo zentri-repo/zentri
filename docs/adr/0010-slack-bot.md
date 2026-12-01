@@ -262,3 +262,10 @@ Checked on 2026-11-29.
 | `chat.postMessage` | Scope `chat:write`. A user ID as `channel` posts to the app's DM with that user. About one message per second per channel. HTTP 429 with `Retry-After` in seconds. | <https://docs.slack.dev/reference/methods/chat.postMessage>, <https://docs.slack.dev/apis/web-api/rate-limits> |
 | App manifest | `display_information`, `features.bot_user`, `features.slash_commands` (`url` only in HTTP mode), `oauth_config.scopes.bot`, `settings.interactivity`, `settings.socket_mode_enabled`, `settings.org_deploy_enabled`, `settings.token_rotation_enabled`. | <https://docs.slack.dev/reference/app-manifest> |
 | Node, pnpm | Node 22 is the target (ADR-0001). The local check used Node 24.15.0 and pnpm 11.1.1. | `node --version`, `pnpm --version` |
+
+## Amended 2026-11-30
+
+Checked against the code at `1892786` and CI before launch:
+
+- **CI runs the slice.** Every "Nothing is pushed" and "CI has not run" line in As built predates the push. The `e2e` workflow runs `make e2e`, which includes `scripts/e2e-m5b.sh`, and it passed on `main` at `758e347` on 2026-11-30.
+- **Socket Mode is opt-in, not the default.** `SLACK_MODE` defaults to `http` (`integrations/slack-bot/src/config.ts`), as the 2026-11-30 note under section 3 says. Socket Mode still has not run against real Slack, and no real Slack workspace has run the bot.

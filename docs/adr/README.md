@@ -20,3 +20,4 @@ To propose a decision, copy `template.md` to the next free number, set the statu
 | [0012](0012-website-and-docs.md) | Website and docs: two static Astro sites, generated references, and quality gates in CI | Accepted (not deployed) |
 | [0013](0013-accounts-and-license-keys.md) | Accounts Worker and offline license keys | Accepted (nothing deployed, no signing key yet) |
 | [0014](0014-distribution-and-deploy.md) | Distribution and deploy: signed installers, a checked release dry run, and gated Cloudflare deploys | Accepted (nothing published or deployed) |
+| [0015](0015-release-candidate-demo-and-notarization.md) | Release candidate versioning, the recorded demo, and Apple notarization | Accepted (nothing tagged; notarization off) |

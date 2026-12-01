@@ -28,8 +28,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
 
-project=zentri-e2e-m4
-image=zentri-server:e2e
+# scripts/demo-record.sh runs this under its own project, image and ports.
+project=${E2E_M4_PROJECT:-zentri-e2e-m4}
+image=${E2E_M4_IMAGE:-zentri-server:e2e}
 export ZENTRI_IMAGE=$image
 export ZENTRI_PORT=${E2E_M4_PORT:-18084}
 export POSTGRES_PORT=${E2E_M4_POSTGRES_PORT:-15436}

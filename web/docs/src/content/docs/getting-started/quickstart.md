@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-This quickstart takes about ten minutes on one machine. You run the coordinator with Docker Compose, log in as two engineers, start a task with Claude Code, and watch Zentri catch the second engineer's duplicate before a second agent starts.
+This quickstart takes about ten minutes on one machine. On 2026-11-30, the commands alone, from `git clone` to ben's caught duplicate in step 6, ran in 30 seconds on a MacBook with the Docker base images already pulled. The rest is reading and the first downloads. You run the coordinator with Docker Compose, log in as two engineers, start a task with Claude Code, and watch Zentri catch the second engineer's duplicate before a second agent starts.
 
 :::danger[local-dev is not sandboxed]
 This quickstart uses the `local-dev` launcher. It runs the agent directly on your machine with your user's permissions. There is no sandbox and no egress policy, so the agent can read and change anything you can and reach any host. Use it only with repositories and agents you trust. [Production setup](/getting-started/production/) covers the `openshell` launcher, which runs each agent in a sandbox.

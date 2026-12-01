@@ -235,3 +235,7 @@ Checked on 2026-11-29.
 | Other MCP clients | No native form is assumed. `adapters/generic-mcp/README.md` points at the two skill files to copy or paste. | `adapters/generic-mcp/README.md` |
 | GitHub CLI (`gh`), for `zt done --pr` | 2.92.0. `gh auth status --active --hostname github.com` exits 1 when the active github.com account is missing or broken. `gh pr create --repo=OWNER/REPO --head=BRANCH --title=T --body=B [--base=BRANCH]` prints the pull request's URL last on stdout; with no `--base` it targets the current branch's `gh-merge-base`, else the default branch. `GH_PROMPT_DISABLED=1` turns prompts off. | `gh --version`, `gh pr create --help`, `gh auth status --help` |
 | GitHub REST API, for `zt done --pr` without `gh` | `X-GitHub-Api-Version: 2022-11-28`, supported until 2028-03-10 (2026-03-10 is newer). `POST /repos/{owner}/{repo}/pulls` with `title`, `head`, `base`, `body` answers 201 with `html_url`. `GET /repos/{owner}/{repo}` gives `default_branch`. `Accept: application/vnd.github+json`, `Authorization: Bearer` from `GH_TOKEN` or `GITHUB_TOKEN`. | docs.github.com: REST "Pulls", "API versions" |
+
+## Amended 2026-11-30
+
+The slice is on `main`, and CI runs it there. The `ci` workflow runs the Go tests, and the `e2e` workflow runs `scripts/e2e-m5.sh`. Both passed on `main` at `758e347` on 2026-11-30.

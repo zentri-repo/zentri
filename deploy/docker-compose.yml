@@ -96,6 +96,8 @@ services:
       ZENTRI_LLM_REASONING_EFFORT: ${ZENTRI_LLM_REASONING_EFFORT:-}
       ZENTRI_MODEL_TIMEOUT: ${ZENTRI_MODEL_TIMEOUT:-}
       ZENTRI_DATA_KEY_FILE: ${ZENTRI_DATA_KEY_FILE:-}
+      # Optional: a file that holds the first admin token, instead of printing one.
+      ZENTRI_BOOTSTRAP_ADMIN_TOKEN_FILE: ${ZENTRI_BOOTSTRAP_ADMIN_TOKEN_FILE:-}
       # First retry delay of a Slack delivery (ADR-0010). Empty means 10s.
       ZENTRI_SLACK_RETRY_BASE: ${ZENTRI_SLACK_RETRY_BASE:-}
     ports:
