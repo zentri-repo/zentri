@@ -68,7 +68,7 @@ command -v syft
 step "goreleaser $GORELEASER_VERSION snapshot"
 ssh-keygen -q -t ed25519 -N '' -C release@zentri.dev -f "$work/release-key"
 ZENTRI_RELEASE_SIGNING_KEY_FILE=$work/release-key HOMEBREW_TAP_TOKEN='' \
-	go run "github.com/goreleaser/goreleaser/v2@$GORELEASER_VERSION" release --snapshot --clean
+	go run "github.com/goreleaser/goreleaser/v2@$GORELEASER_VERSION" release --snapshot --clean --skip=notarize
 images=$(python3 -c '
 import json
 for a in json.load(open("dist/artifacts.json")):

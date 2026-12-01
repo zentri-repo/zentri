@@ -28,7 +28,7 @@ In `zentri-repo/zentri`, Settings:
 
    | Environment | Rule | Secrets (steps 2, 3, 5) |
    | --- | --- | --- |
-   | `release` | Tag `v*` | `ZENTRI_RELEASE_SIGNING_KEY`, `HOMEBREW_TAP_TOKEN` |
+   | `release` | Tag `v*` | `ZENTRI_RELEASE_SIGNING_KEY`, `HOMEBREW_TAP_TOKEN`, and the five `MACOS_*` secrets of step 12 if you notarize |
    | `cloudflare-pages` | Branch `main` | `CLOUDFLARE_API_TOKEN` (the Pages token), `CLOUDFLARE_ACCOUNT_ID` |
    | `cloudflare-accounts` | Branch `main` | `CLOUDFLARE_API_TOKEN` (the Worker token), `CLOUDFLARE_ACCOUNT_ID` |
 
@@ -212,6 +212,8 @@ Then `dig +short DS zentri.dev` shows the DS record, and `dig +dnssec zentri.dev
 
 ## 11. First release
 
+The first tag is the release candidate `v0.1.0-rc.1` ([ADR-0015](../adr/0015-release-candidate-demo-and-notarization.md)). Run the steps below with `v0.1.0-rc.1` in place of `v0.1.0` and the image tag `0.1.0-rc.1` in place of `0.1.0`. A candidate publishes as a GitHub prerelease, so three things differ: GoReleaser does not update the tap, the image's `latest` tag does not move, and `releases/latest` does not serve it. In step 7, install it by name with `curl -fsSL https://get.zentri.dev | ZENTRI_VERSION=v0.1.0-rc.1 sh`, and skip the `brew` check. When a candidate holds up, tag `v0.1.0` on the same commit and run the steps as written.
+
 1. Run the dry run on GitHub: Actions > **release** > **Run workflow** on `main`. It needs no secret and no approval. Its artifact holds the archives, SBOMs, checksums, signature, and cask.
 2. Turn releases on, and tag.
 
@@ -237,6 +239,27 @@ Then `dig +short DS zentri.dev` shows the DS record, and `dig +dnssec zentri.dev
 5. Publish it: `gh release edit v0.1.0 --repo zentri-repo/zentri --draft=false`. The cask's URLs work from now on.
 6. In Packages > `zentri-server` > Package settings, set the visibility to **Public** if it is not.
 7. Install it as a user would: `curl -fsSL https://get.zentri.dev | sh`, `brew install --cask zentri-repo/tap/zentri`, and `docker run --rm ghcr.io/zentri-repo/zentri-server:0.1.0 --version`.
+
+## 12. Apple notarization (optional)
+
+Off until you turn it on. Without it, a macOS binary downloaded with a browser is blocked by Gatekeeper, and the cask clears the quarantine attribute ([ADR-0014](../adr/0014-distribution-and-deploy.md), [ADR-0015](../adr/0015-release-candidate-demo-and-notarization.md)).
+
+1. Join the Apple Developer Program (paid, yearly) as the organization or yourself.
+2. In Certificates, Identifiers & Profiles, create a **Developer ID Application** certificate. Export it from Keychain Access as a `.p12` with a strong password.
+3. In App Store Connect, Users and Access > Integrations > App Store Connect API, create a key with the **Developer** role. Note the issuer ID and key ID, and download the `.p8` once.
+4. Store the five secrets in the `release` environment. `gh secret set` reads the value from stdin and does not echo it.
+
+   ```sh
+   base64 -i developer-id.p12 | gh secret set MACOS_SIGN_P12 --env release --repo zentri-repo/zentri
+   gh secret set MACOS_SIGN_PASSWORD --env release --repo zentri-repo/zentri
+   gh secret set MACOS_NOTARY_ISSUER_ID --env release --repo zentri-repo/zentri
+   gh secret set MACOS_NOTARY_KEY_ID --env release --repo zentri-repo/zentri
+   base64 -i AuthKey.p8 | gh secret set MACOS_NOTARY_KEY --env release --repo zentri-repo/zentri
+   ```
+
+5. Turn it on: `gh variable set ZENTRI_NOTARIZE_ENABLED --body true --repo zentri-repo/zentri`. The next tag signs and notarizes the darwin binaries and waits up to 20 minutes for Apple.
+
+Check: on a Mac, download a darwin archive from the draft with a browser, unpack it, and run `spctl -a -vv -t install ./zentri`. It names the Developer ID. The binary cannot be stapled, so the first run needs the network.
 
 ## Roll back
 

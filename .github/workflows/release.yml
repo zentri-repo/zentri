@@ -61,7 +61,8 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v') && vars.ZENTRI_RELEASE_ENABLED == 'true'
     runs-on: ubuntu-latest
     # Required reviewers on this environment approve every release. Its
-    # secrets: ZENTRI_RELEASE_SIGNING_KEY and HOMEBREW_TAP_TOKEN.
+    # secrets: ZENTRI_RELEASE_SIGNING_KEY and HOMEBREW_TAP_TOKEN, plus the
+    # five MACOS_* secrets once notarization is on (ADR-0015).
     environment: release
     permissions:
       contents: write # the draft GitHub release
@@ -99,6 +100,14 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          # Apple signing and notarization run only when the repository
+          # variable ZENTRI_NOTARIZE_ENABLED is "true" (ADR-0015). Otherwise
+          # these stay empty and GoReleaser skips the notarize step.
+          MACOS_SIGN_P12: ${{ vars.ZENTRI_NOTARIZE_ENABLED == 'true' && secrets.MACOS_SIGN_P12 || '' }}
+          MACOS_SIGN_PASSWORD: ${{ vars.ZENTRI_NOTARIZE_ENABLED == 'true' && secrets.MACOS_SIGN_PASSWORD || '' }}
+          MACOS_NOTARY_ISSUER_ID: ${{ vars.ZENTRI_NOTARIZE_ENABLED == 'true' && secrets.MACOS_NOTARY_ISSUER_ID || '' }}
+          MACOS_NOTARY_KEY_ID: ${{ vars.ZENTRI_NOTARIZE_ENABLED == 'true' && secrets.MACOS_NOTARY_KEY_ID || '' }}
+          MACOS_NOTARY_KEY: ${{ vars.ZENTRI_NOTARIZE_ENABLED == 'true' && secrets.MACOS_NOTARY_KEY || '' }}
         run: |
           version=$(sed -n 's/^GORELEASER_VERSION *:= *//p' Makefile)
           ZENTRI_RELEASE_SIGNING_KEY_FILE="$RUNNER_TEMP/release-key" \
