@@ -189,7 +189,16 @@ Nothing is deployed, published, or pointed at DNS without the owner's approval.
 
 ## M7: Launch readiness
 
-- [ ] Security review against the threat model, launch post, README demo GIF, v0.1.0 release candidate notes, owner checklist
+Plan, 2026-11-30. The owner's open M6 questions stay open. Until answered, M7 keeps the safe default: placeholders stay, the launch post is `noindex`, pricing stays undecided, nothing is published.
+
+Slices (parallel, each on its own branch, merged by the lead):
+- A. Security review. Walk every THREAT_MODEL row and every Section 9 control, confirm each mitigation in code and name the test that proves it, add the missing tests and fixes, and record what is deferred with an issue draft in `docs/plan/SECURITY_REVIEW.md`. Fix THREAT_MODEL T6 and T12.
+- B. Launch docs. Fix the doc and code contradictions found in M6, bring ROADMAP statuses up to date, add the accounts section to the privacy page, record the `make demo` scenario as a regenerable cast and README GIF, draft the launch post, write the `v0.1.0-rc.1` notes and the owner's launch checklist (`docs/plan/LAUNCH.md`), time the 15-minute quickstart from a clean clone, and wire Apple notarization behind a variable. ADR-0015.
+- Lead: Dependabot PRs #1 to #6 after both slices merge.
+
+- [ ] Slice A: security review
+- [ ] Slice B: launch docs, demo GIF, release candidate notes, owner checklist
+- [ ] Dependency updates
 
 ## Known limitations and stubs
 
