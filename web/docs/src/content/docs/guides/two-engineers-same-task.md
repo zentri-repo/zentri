@@ -7,6 +7,10 @@ sidebar:
 
 Two people often ask for the same change on the same day. Zentri checks every task against active, queued, and finished work before an agent starts. This guide walks through that check from the second engineer's side, and explains every choice it can offer.
 
+<img src="/demo/collision.gif" width="944" height="647" loading="lazy" decoding="async" alt="ana and ben start overlapping tickets on auth/login.go. ben runs anyway. Zentri refuses his agent's edit to the file ana holds, names her session, and fails his branch in the merge check until ana's session ends." />
+
+The recording is `make demo`, offline, with the real CLI, hooks, and merge check, a fake `claude`, a fake `tmux`, and a fake GitHub API. Offline matching cannot tell that ben's reworded ticket is the same work, so the script marks his intent `active_duplicate` in SQL, the way the LLM judge would. The [asciinema cast](/demo/collision.cast) has the same run as text.
+
 ## Before you start
 
 - Two users in the same project, each logged in with `zt login`. This guide calls them Ana and Ben.

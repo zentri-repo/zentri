@@ -10,7 +10,23 @@ Zentri is an open-source, self-hosted coordinator for teams that run many coding
 
 With the `openshell` launcher, each session runs in an [NVIDIA OpenShell](https://docs.nvidia.com/openshell/) sandbox with deny-by-default egress. Every user brings their own agent credentials. Zentri never proxies, stores, or resells model access.
 
-> **Status: pre-alpha (milestone M5 done locally).** The coordinator stores users, projects, sessions, file claims, and a hash-chained audit log, and it dedupes intents: `zt start` checks a task against existing work before an agent runs. Agents reach it over MCP, and the Claude Code, Codex, and OpenCode kits claim each file before the agent edits it. Sessions submit plans, and each commit sends the session's diff and the public symbols it changed, so two sessions are told when their plans, files, or new symbols overlap. Agents run through the `local-dev` launcher, which is **not sandboxed**, or through the `openshell` launcher, which runs them in an OpenShell sandbox. A merge check on the pull request fails edits the session never claimed. Agents ask people questions and propose decisions, and a high-risk decision waits for a lead's approval before its branch passes. People who never open a terminal ask for work, answer questions, and review decisions in Slack, and a project that pays per token can route each task to a cheap or a frontier model. See [the roadmap](docs/plan/ROADMAP.md).
+![ana and ben start overlapping tickets on auth/login.go. ben runs anyway. Zentri refuses his agent's edit to the file ana holds, names her session, and fails his branch in the merge check until ana's session ends.](web/docs/public/demo/collision.gif)
+
+The recording is `make demo`, offline. It runs the real CLI, hooks, and merge check, with a fake `claude`, a fake `tmux`, and a fake GitHub API. Offline matching cannot tell that ben's reworded ticket is the same work, so the script marks his intent `active_duplicate` in SQL, the way the LLM judge would, and says so on screen. `make demo-record` regenerates it ([ADR-0015](docs/adr/0015-release-candidate-demo-and-notarization.md)).
+
+## Try it
+
+You need Go 1.26 or later, Docker with Compose v2, `make`, `git`, `curl`, `jq`, tmux 3.2 or later, and Claude Code. Then:
+
+1. `make build-go && export PATH=$PWD/bin:$PATH`
+2. `make dev`, and copy the bootstrap admin token it prints once.
+3. Create a project and two engineers with the `curl` script in [Quickstart](#quickstart-development).
+4. Log in as ana, `zt start "ENG-101: add CSV export to the reports page"` in any git repository.
+5. Log in as ben in his own config and start the same ticket. `zt` stops it as `active_duplicate` and names ana's session.
+
+On 2026-11-30, from a fresh clone on a MacBook with the base images already pulled, the commands from `git clone` to ben's caught duplicate ran in 30 seconds. That excludes reading time and the first image downloads. The [docs quickstart](web/docs/src/content/docs/getting-started/quickstart.md) walks through each step.
+
+> **Status: pre-alpha. Milestones M0 to M6 are built and CI passes on `main`. The first release candidate, v0.1.0-rc.1, is not tagged yet.** The coordinator stores users, projects, sessions, file claims, and a hash-chained audit log, and it dedupes intents: `zt start` checks a task against existing work before an agent runs. Agents reach it over MCP, and the Claude Code, Codex, and OpenCode kits claim each file before the agent edits it. Sessions submit plans, and each commit sends the session's diff and the public symbols it changed, so two sessions are told when their plans, files, or new symbols overlap. Agents run through the `local-dev` launcher, which is **not sandboxed**, or through the `openshell` launcher, which runs them in an OpenShell sandbox. A merge check on the pull request fails edits the session never claimed. Agents ask people questions and propose decisions, and a high-risk decision waits for a lead's approval before its branch passes. People who never open a terminal ask for work, answer questions, and review decisions in Slack, and a project that pays per token can route each task to a cheap or a frontier model. See [the roadmap](docs/plan/ROADMAP.md).
 
 ## Architecture
 
