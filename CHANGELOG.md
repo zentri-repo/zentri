@@ -8,6 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Release candidates (M7 slice B, [ADR-0015](docs/adr/0015-release-candidate-demo-and-notarization.md)). A tag with a suffix, such as `v0.1.0-rc.1`, publishes as a GitHub prerelease. It does not update the Homebrew tap, does not move the image's `latest` tag, and is not served by `releases/latest`, so the installers fetch it only with `ZENTRI_VERSION=v0.1.0-rc.1`. [The `v0.1.0-rc.1` notes](docs/release/v0.1.0-rc.1.md) and the owner's [launch checklist](docs/plan/LAUNCH.md) are written. Nothing is tagged.
+- Apple notarization of the darwin `zentri` and `zentri-server` binaries in GoReleaser, off by default. `release.yml` turns it on only when the repository variable `ZENTRI_NOTARIZE_ENABLED` is `true` and the five `MACOS_*` secrets are in the `release` environment. `make release-dry-run` skips it. [DEPLOY.md](docs/plan/DEPLOY.md) step 12 lists what the owner sets up.
+- `make demo-record` records `make demo` with asciinema in headless mode, under its own Compose project and ports, and renders `web/docs/public/demo/collision.gif` with agg. The README and the two-engineers guide show the GIF, and `collision.cast` holds the same run as text. The recording is offline, with a fake `claude`, `tmux`, and GitHub API.
+- A "Try it" section in the README. On 2026-11-30, the quickstart's commands from `git clone` to the caught duplicate ran in 30 seconds on a MacBook with the Docker base images already pulled.
+- The privacy page describes what `accounts.zentri.dev` collects, what it does not keep, its cookies, how long each record lives, export and delete, and who processes the data. It is a draft pending legal review.
+- A draft blog post is served with `X-Robots-Tag: noindex` through the `_headers` file that the site build writes for Cloudflare Pages.
+- Compose and `deploy/.env.example` pass `ZENTRI_BOOTSTRAP_ADMIN_TOKEN_FILE`, which the coordinator already read.
+
 - The accounts Worker (M6 slice B, [ADR-0013](docs/adr/0013-accounts-and-license-keys.md)) in `web/accounts`, with Hono, Zod, and D1. Sign-up asks for a name, email, company, role, team size, country, coding agents, and where the person heard of Zentri. It records the accepted terms and privacy versions, and the marketing opt-in is a separate box that starts unticked. A magic link verifies the email. It lasts 15 minutes, works once, and only a POST spends it. GitHub sign-in with PKCE is optional. Turnstile guards sign-up and sign-in, and D1 counts rate limits per IP and per email under an HMAC. Sessions use a `__Host-` cookie, every POST but the webhook must carry the Worker's `Origin`, and forms behind a session carry a CSRF token.
 - The accounts dashboard: the profile, the org's waitlist or early-access status, the install commands, and license keys. An approved org has at most 5 active licenses, generates at most 10 a day, and can revoke any of them. `GET /account/export` downloads everything stored about the user, and `POST /account/delete` removes it. A daily cron deletes rows past the retention table in `web/accounts/README.md`.
 - The accounts admin view, for the one verified user whose email is the `ADMIN_EMAIL` secret. It lists sign-ups, approves an org with a tier and seats, and downloads a CSV that defuses spreadsheet formulas. Everyone else gets 404.
@@ -145,6 +153,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- ADR-0003, 0004, 0006, 0007, 0009, 0010, and 0011 have a dated amendment where the built code differs from the decision, and ROADMAP marks M0 to M6 done with CI green on `main`. M2.5 is marked built with its target not reached. "Known limitations and stubs" lists what has never run against the real service.
+- The `zentri-server` Dockerfile no longer says Compose probes `/readyz`. Compose has no health check on the server.
 - The Slack bot runs in HTTP mode by default. Socket Mode is opt-in with `SLACK_MODE=socket`, and `manifest.yaml` is the HTTP manifest.
 - `--sweep-interval` also paces the prune of Slack deliveries.
 - `/metrics` needs a bearer token when the coordinator listens beyond loopback, which includes Compose, where it listens on `:8080` in its container. An admin token passes, and so does an integration token with the new scope `metrics:read` (`POST /v1/integration-tokens`). On `127.0.0.1`, `::1`, or `localhost` it stays public (ADR-0008).

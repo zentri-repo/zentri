@@ -20,11 +20,12 @@ Goal: a repository that builds, tests, lints, and runs `docker compose up`, with
 - [x] End-to-end test `scripts/e2e-m0.sh`: compose up, `/readyz` ready, pgvector installed, binaries print versions
 - [~] The CI step that builds the core with `ee/` removed (ADR-0002) lands with the first `ee/` code, since `ee/` holds no code yet.
 - [~] Cosign keyless signing is configured but commented out until the owner approves publishing.
-- [~] CI runs on GitHub in the private repository `zentri-repo/zentri`. The first run on `main` failed in two jobs. golangci-lint v2.15.0 needs Go 1.26, so lint ran on Go 1.26 until M2 raised the floor in `go.mod` to match. Code scanning is unavailable on a private repository, so CodeQL skips itself while the repository is private. The fixes have not run on GitHub yet.
+- [x] CI runs on GitHub in the private repository `zentri-repo/zentri`. The first run on `main` failed in two jobs. golangci-lint v2.15.0 needs Go 1.26, so lint ran on Go 1.26 until M2 raised the floor in `go.mod` to match. The `ci`, `e2e`, and `openshell` workflows passed on `main` at `758e347` on 2026-11-30.
+- [~] Code scanning is unavailable on a private repository, so CodeQL's `analyze` job skips itself while the repository is private. Only its `visibility` job has run.
 
 Demo: `make build e2e`. The e2e script needs a local Docker engine. A remote Docker context cannot see the bind-mounted init SQL or the `127.0.0.1` ports.
 
-## M1: Coordinator core (done locally)
+## M1: Coordinator core (done)
 
 Goal: the coordinator stores users, projects, sessions, and file claims, authenticates every caller, and records every change in a tamper-evident log. Design: [ADR-0005](../adr/0005-coordinator-persistence-claims-audit.md).
 
@@ -41,11 +42,11 @@ Goal: the coordinator stores users, projects, sessions, and file claims, authent
 - [x] Least-privilege database roles: Compose migrates as the owner and serves as `zentri_coordinator`, which cannot `DELETE` or change `audit_log`
 - [x] Pinned dependencies: goose, client_golang, OpenTelemetry, `x/text`, and `x/time` were held one release behind on Go 1.25. M2 raised the floor to Go 1.26 and lifted every pin ([ADR-0005](../adr/0005-coordinator-persistence-claims-audit.md#pinned-dependencies)).
 - [~] The claim rate limit (60 a minute per session) is counted in memory per coordinator process. That is enough for the single-coordinator v0.1 deployment. Owner deferred a shared limiter on 2026-11-24.
-- [~] CI has not run the M1 commits on GitHub yet. They are local until the owner pushes.
+- [x] CI passed on `main` at `758e347` on 2026-11-30.
 
 Demo: `make build test test-integration lint e2e`, or follow the quickstart in the README with `make dev` and `curl`.
 
-## M2: Intent dedup (done locally)
+## M2: Intent dedup (done)
 
 Goal: every task is compared with existing work before an agent runs, and two identical starts cannot both win. Design: [ADR-0006](../adr/0006-intent-pipeline.md).
 
@@ -61,16 +62,16 @@ Goal: every task is compared with existing work before an agent runs, and two id
 - [x] CLI: `zt login`, `zt start`, `zt ls`, `zt attach`, `zt status`, `zt done`, with `--json` on read commands and flags for every prompt
 - [x] Integration tests against real Postgres and against a fake OpenAI-compatible server. Prompt-injection test: the LLM output tries to set a status, and the schema rejects it.
 - [x] End-to-end test `scripts/e2e-m2.sh`: two users start the same ticket, the second sees `active_duplicate` and joins as watcher. A same-user duplicate offers four choices. Offline mode works with no LLM.
-- [~] `zt done` keeps the branch and prints the `git push` command. M4 did not automate push or the pull request, because pushing needs a git credential per user ([ADR-0008](../adr/0008-sandbox-launcher-and-merge-check.md), deviation 24). No milestone holds it yet.
+- [x] `zt done` keeps the branch. M4 did not automate push or the pull request, because pushing needs a git credential per user ([ADR-0008](../adr/0008-sandbox-launcher-and-merge-check.md), deviation 24). M5 added the opt-in `zt done --push` and `--pr`, which use the user's own git and `gh`.
 - [x] A queued intent's owner is told when the work it waits for ends, and `zt start --queued` starts it (M3 slice 2). It never starts by itself, because the coordinator cannot reach the owner's machine ([ADR-0007](../adr/0007-mcp-and-agent-adapters.md), section 12).
 - [x] `zt doctor` landed in M4. The coordinator also warns at start-up that the hash embedder catches near-identical wording only.
 - [~] The CLI keeps the user token in a `0600` file. The OS keychain that ADR-0003 prefers is deferred.
 - [~] The OpenAI embedder and the LLM extractor are tested only against fake servers. No hosted model was measured, and none is required.
-- [~] CI has not run the M2 commits on GitHub yet. They are local until the owner pushes.
+- [x] CI passed on `main` at `758e347` on 2026-11-30.
 
 Demo: `make build e2e`, or follow the quickstart in the README with `make dev` and `zt`.
 
-## M2.5: Dedup quality (in progress)
+## M2.5: Dedup quality (built, target not reached)
 
 Goal: catch duplicates that use different words, without blocking real work. The M2 baseline (97 pairs) caught 0 of 19 paraphrases, and `active_duplicate` recall was 0.46 to 0.50. Owner approved doing this before M3 on 2026-11-25.
 
@@ -96,7 +97,7 @@ Follow-up:
 - [x] Judge timeouts between 5 s and 25 s, measured on the training set, chosen under the 30 s write limit (5, 10, 15, and 25 s. Only 5 s kept both precision floors, and only because many of its judge calls time out, so the default stays 5 s. Every value kept p95 under 30 s.)
 - [x] A second frozen held-out set from a fresh writer, because the first set's misses informed these changes. Both sets are reported. (174 pairs in `examples/intents/heldout-v2/`)
 
-## M3: MCP and agent adapters (done locally)
+## M3: MCP and agent adapters (done)
 
 Goal: parallel sessions are told, while they work, when their edits, plans, or new public code overlap. [ADR-0007](../adr/0007-mcp-and-agent-adapters.md) records the design and both slices as built.
 
@@ -111,11 +112,11 @@ Goal: parallel sessions are told, while they work, when their edits, plans, or n
 - [x] `zt upload`: at most 50 MiB into `<worktree>/.zentri/uploads/`, refusing symlinks and paths outside the worktree
 - [~] Terminal ergonomics kit in `integrations/terminal/` (not `adapters/terminal/`, because `adapters/` is embedded in the CLI). shellcheck and a smoke test with stub tools pass. No real tmux, WezTerm, PowerShell, or clipboard has run it.
 - [x] `edits_fail_open` sits in a `0600` state file next to the session token, not in the worktree. In local-dev this is defense in depth only, and M4 bakes it into the sandbox.
-- [~] CI has not run the M3 slice 2 commits on GitHub yet. They are local until the owner pushes.
+- [x] CI passed on `main` at `758e347` on 2026-11-30.
 
 Demo: `make build e2e`. `scripts/e2e-m3.sh` runs two sessions through the real shim and kit: a denied edit, a shell write caught afterwards, overlapping plans and symbols, a diff read, an upload, a queued intent that unblocks, and an outage.
 
-## M4: Sandboxing and enforcement (done locally)
+## M4: Sandboxing and enforcement (done)
 
 Designed in [ADR-0008](../adr/0008-sandbox-launcher-and-merge-check.md). Slice order: ADR, `/metrics` token, `zt doctor`, merge check endpoint, Action and the collision scenario, App adapter, `openshell` launcher, docs.
 
@@ -123,15 +124,15 @@ Designed in [ADR-0008](../adr/0008-sandbox-launcher-and-merge-check.md). Slice o
 - [x] `/metrics` requires a token when the coordinator listens beyond localhost (owner approved 2026-11-24)
 - [~] GitHub check. The coordinator endpoint, the Action, and an App adapter are built. The Action's script ran against a fake GitHub API and the App against fakes. Neither has run on GitHub, and no App exists.
 - [x] `zt doctor`
-- [~] Section 11 collision scenario. `scripts/e2e-m4.sh` passes in `make e2e` with the `local-dev` launcher and a stub agent. It runs in the CI e2e job, which has not run yet. The judge's class is set in SQL (ADR-0008, deviation 11).
+- [~] Section 11 collision scenario. `scripts/e2e-m4.sh` passes in `make e2e` with the `local-dev` launcher and a stub agent. It passed in the CI `e2e` job on `main` at `758e347`. The judge's class is set in SQL (ADR-0008, deviation 11).
 - [~] Kits as managed config in the sandbox images, with the hooks and `edits_fail_open` out of the agent's reach ([ADR-0007](../adr/0007-mcp-and-agent-adapters.md), 8.2). The e2e showed `/etc` read-only with the stub kit. The three vendor images build, and no vendor agent has run in one.
 - [x] The session token reaches OpenShell as a file outside the workdir (`/var/lib/zentri/session.token`), not through `--env` (ADR-0007, 3.5)
 - [x] `zt upload` through `openshell sandbox upload` (ADR-0007, 13.1)
-- [~] CI has not run the M4 commits on GitHub yet. They are local until the owner pushes.
+- [x] CI passed on `main` at `758e347` on 2026-11-30, including `make e2e-openshell` in the `openshell` workflow.
 
 Demo: `make demo` plays the collision scenario. `make e2e-openshell` runs a stub agent in a real sandbox.
 
-## M5: Humans in the loop (done locally)
+## M5: Humans in the loop (done)
 
 Owner decisions, 2026-11-29:
 - `zt done` refuses to finish a session with uncommitted work and lists the files. Nothing is lost silently.
@@ -153,21 +154,21 @@ Slice order ([ADR-0009](../adr/0009-questions-decisions-approvals.md)):
    2. Slack identity links, acting as a linked user, and the delivery outbox in the coordinator. Done.
    3. The bot in `integrations/slack-bot`: link, ask for work with the duplicate check, answer questions, and approve or reject decisions, against a fake Slack. Done.
    4. The optional model router, off by default. Done.
-   5. `scripts/e2e-m5b.sh` in `make e2e`, and `pnpm` lint and tests in the gate and CI. Done locally. CI has not run.
+   5. `scripts/e2e-m5b.sh` in `make e2e`, and `pnpm` lint and tests in the gate and CI. Done, and CI passed on `main` at `758e347`.
 
 - [x] Questions, PRDs, ADRs, approvals, timeouts. `zentri_ask` returns a pending handle at once, a sweep reminds, escalates, and expires, and a high-risk decision fails its branch in the merge check until a lead other than its proposer approves it. `scripts/e2e-m5.sh` passes in `make e2e`.
 - [~] Rephrasing by skill level. The template phrases every question for a `plain` or `technical` reader. The optional `phrase` LLM step is tested against a fake model only.
 - [x] Answer reuse at the project's duplicate threshold, with vectors of the same model only. With the offline `hash` embedder it catches near-identical wording only. In `scripts/e2e-m5.sh` the same question with one word added scored 0.953 and was answered from reuse.
-- [~] Slack bot (slice B). Link, ask for work with the duplicate check, answer questions, and approve or reject decisions, with identity links, delegated calls, and the delivery outbox in the coordinator. `scripts/e2e-m5b.sh` passes in `make e2e` with the real bot between a fake Slack and the coordinator. No real Slack workspace has run it, since no Slack app exists ([NEEDS.md](NEEDS.md#slack)). Socket Mode, the default transport, is untested, because its client cannot reach the fake.
+- [~] Slack bot (slice B). Link, ask for work with the duplicate check, answer questions, and approve or reject decisions, with identity links, delegated calls, and the delivery outbox in the coordinator. `scripts/e2e-m5b.sh` passes in `make e2e` with the real bot between a fake Slack and the coordinator. No real Slack workspace has run it, since no Slack app exists ([NEEDS.md](NEEDS.md#slack)). Socket Mode is untested, because its client cannot reach the fake, so M6 made HTTP mode the default and Socket Mode opt-in.
 - [~] Model router (optional, slice B). Off by default. `scripts/e2e-m5b.sh` shows a typo fix routed to the cheap model, a redesign to the frontier one, and a subscription session to none, with a fake `claude` that records its argv. No real agent has started on a routed model, and the LLM tiebreak ran against a fake model only.
 - [x] `zt stats` value metrics, defined in [`docs/architecture/schema.md`](../architecture/schema.md#value-metrics)
 - [~] `zt done` refuses uncommitted work; opt-in `--push` and `--pr`. The refusal runs in `scripts/e2e-m5.sh` with `local-dev`. The sandbox status file is tested in Go and has not run in a real sandbox. `--push` is tested against a local bare repository, and `--pr` against a fake `gh` and a fake GitHub API, never real GitHub.
 - [x] The `zentri-prd` and `zentri-adr` template skills in every kit
-- [~] CI has not run the M5 commits on GitHub yet, slice A or slice B. They are local until the owner pushes.
+- [x] CI passed on `main` at `758e347` on 2026-11-30, slice A and slice B.
 
 Demo: `make build e2e`. `scripts/e2e-m5.sh` has an agent ask over MCP and a person answer with the CLI, then answers a second agent's similar question from reuse. A high-risk decision blocks its branch until another lead approves it, and its proposer cannot. `zt done` refuses uncommitted work. `scripts/e2e-m5b.sh` has a requester ask for work from Slack and see that it duplicates work in progress, an engineer answer his agent from Slack, and only a lead approve from Slack, while forged and replayed requests get 401 and the outbox retries a failed post. The router gives a typo fix the cheap model and a redesign the frontier one.
 
-## M6: Website, docs, registration
+## M6: Website, docs, registration (done)
 
 Owner decisions, 2026-11-30 (M5 follow-ups, built in M6 slice C):
 - Slack bot defaults to HTTP mode until Socket Mode has run against real Slack.
@@ -180,10 +181,10 @@ Slices (parallel, each on its own branch, merged by the lead):
 - B. Accounts Worker (`web/accounts`, Workers + D1): sign-up, magic link, optional GitHub OAuth, Turnstile, rate limits, dashboard, admin view, GDPR export/delete, merchant-of-record stub; Ed25519 license keys verified offline by the coordinator; `zt admin license install`. ADR-0013.
   Built on `worktree-agent-af660543fa2c9de5a`: the Worker with magic links, optional GitHub sign-in, Turnstile, HMAC-keyed rate limits, the dashboard, the admin view and CSV, export and delete, a retention cron, and a Paddle webhook stub that only records events; `pkg/license` and the coordinator's license service, routes, and `zt admin license`. `make build test lint` and the CI `accounts` job run 98 Vitest tests and a Playwright sign-up to license download, and `make test-integration` installs a license the Worker's code signed. Nothing is deployed, no email is sent, and no signing key exists, so no license verifies on a real coordinator yet.
 - C. Install scripts (sh, PowerShell), GoReleaser dry run (checksums, SBOM, signatures, Homebrew formula, multi-arch GHCR images), deploy-as-code (wrangler, Pages), `docs/plan/DEPLOY.md`; the M5 follow-ups above. ADR-0014.
-  Built on `m6c-distribution`: installers with fail-closed signature and checksum checks, a GoReleaser snapshot that `make release-dry-run` checks end to end (a Homebrew cask, since GoReleaser deprecated formulas), gated `release.yml` and `deploy-web.yml`, and [DEPLOY.md](DEPLOY.md). The M5 follow-ups merged from `m6c-slack-followups`: `6542af8` (HTTP default), `db3cfbb` (30-day prune), `06a3c8c` (intent notices), `aeadbd9` (per-user limit), and `6e998f8` (e2e). Nothing is published or deployed, and CI has not run them.
+  Built on `m6c-distribution`: installers with fail-closed signature and checksum checks, a GoReleaser snapshot that `make release-dry-run` checks end to end (a Homebrew cask, since GoReleaser deprecated formulas), gated `release.yml` and `deploy-web.yml`, and [DEPLOY.md](DEPLOY.md). The M5 follow-ups merged from `m6c-slack-followups`: `6542af8` (HTTP default), `db3cfbb` (30-day prune), `06a3c8c` (intent notices), `aeadbd9` (per-user limit), and `6e998f8` (e2e). Nothing is published or deployed. CI passed on `main` at `758e347`, and the release and deploy workflows have never run.
 Nothing is deployed, published, or pointed at DNS without the owner's approval.
 
-- [ ] Marketing site, docs site with generated references, accounts Worker, install scripts, release dry run, `DEPLOY.md`
+- [x] Marketing site, docs site with generated references, accounts Worker, install scripts, release dry run, `DEPLOY.md`. All merged, and CI passed on `main` at `758e347` on 2026-11-30. Nothing is deployed or published.
 - [x] Slice A: the marketing site (`web/site`) and the docs site (`web/docs`), with the CLI, server CLI, MCP tools, configuration, environment, and metrics references generated by `go test` (`make docs-gen`), the HTTP API reference rendered from `openapi.yaml`, Pagefind search, a link check, WCAG 2.2 AA checks in light and dark mode, and Lighthouse CI at 95 or more ([ADR-0012](../adr/0012-website-and-docs.md)). `make build test lint` and the CI `web` job run them. Nothing is deployed.
 - [x] After slice B merges, run `make docs-gen` and commit any reference page it rewrites. Slice B merged main and regenerated the CLI reference with `zt admin license`. `go test` fails if a page goes stale again.
 
@@ -197,15 +198,46 @@ Slices (parallel, each on its own branch, merged by the lead):
 - Lead: Dependabot PRs #1 to #6 after both slices merge.
 
 - [ ] Slice A: security review
-- [ ] Slice B: launch docs, demo GIF, release candidate notes, owner checklist
+- [~] Slice B: launch docs, demo GIF, release candidate notes, owner checklist. Built on `worktree-agent-a39c2b58ee67e3f5f`, not yet merged.
+  - [x] [ADR-0015](../adr/0015-release-candidate-demo-and-notarization.md): the first tag is `v0.1.0-rc.1`, published as a prerelease that skips the tap and the image's `latest`
+  - [x] Dated amendments on ADR-0003, 0004, 0006, 0007, 0009, 0010, and 0011 where the code differs, and the stale "lands in Mx" and "CI has not run" claims removed
+  - [x] The privacy page's `accounts.zentri.dev` section, written from the Worker's code and marked as a draft pending legal review
+  - [x] `make demo-record` records `make demo` as `web/docs/public/demo/collision.cast` and `collision.gif`. The README and the two-engineers guide show the GIF.
+  - [x] Launch post draft, served with `X-Robots-Tag: noindex` and kept out of the sitemap and the RSS feed. Its numbers are the measured ones in ADR-0006.
+  - [x] [Release notes for `v0.1.0-rc.1`](../release/v0.1.0-rc.1.md) and the owner's [launch checklist](LAUNCH.md)
+  - [x] Quickstart timed from a fresh clone on 2026-11-30: 30 seconds of commands from `git clone` to the caught duplicate, with Docker images already pulled. No doc step was wrong.
+  - [x] Apple notarization in GoReleaser, off until the owner sets `ZENTRI_NOTARIZE_ENABLED` and the `MACOS_*` secrets ([NEEDS.md](NEEDS.md)). `make release-dry-run` skips it.
 - [ ] Dependency updates
 
 ## Known limitations and stubs
 
-- `ee/LICENSE` is a placeholder. It is not in force until the owner approves the wording.
-- Release publishing (GHCR, Homebrew, signatures) and the Cloudflare deploys are built but gated on a tag or a manual run, a repository variable, and an environment approval. [DEPLOY.md](DEPLOY.md) lists what the owner must do first.
-- The `zentri.dev/zentri` vanity import path does not resolve until `zentri.dev` serves a `go-import` meta tag. The site builds that tag (M6 slice A), so it resolves once the site is deployed and the repository is public.
+Everything below is true of `main` and of `v0.1.0-rc.1` as planned. Each item links where it is tracked.
+
+Never run against the real service:
+- No release has run. `release.yml` and `deploy-web.yml` have never run, nothing is published to GHCR, Homebrew, or GitHub Releases, and cosign has never signed against Rekor. `make release-dry-run` runs the full GoReleaser config as a snapshot and checks every artifact ([ADR-0014](../adr/0014-distribution-and-deploy.md), [LAUNCH.md](LAUNCH.md)).
+- No Slack workspace has run the bot. It is tested against a fake Slack. Socket Mode is opt-in and untested, because its client cannot reach the fake ([ADR-0010](../adr/0010-slack-bot.md)).
+- No GitHub repository has run the merge check. The Action ran against a fake GitHub API, the App adapter against fakes, and no GitHub App exists ([ADR-0008](../adr/0008-sandbox-launcher-and-merge-check.md)).
+- No vendor agent has run in a sandbox. The `claude`, `codex`, and `opencode` sandbox images build, and only a stub agent has run in a real OpenShell sandbox. The Codex and OpenCode kits have never run in their agents.
+- `zt done --push` ran against a local bare repository, and `--pr` against a fake `gh` and a fake GitHub API.
+- The OpenAI embedder, the LLM extractor, the `phrase` step, and the model router's tiebreak ran only against fake model servers. No hosted model was measured.
+- The accounts Worker has never sent real email or talked to GitHub, Turnstile, or Paddle outside tests. It is not deployed.
+
+Built as a stub or with a known gap:
+- Dedup quality is below its target. On the fresh held-out set the documented local setup reached `active_duplicate` precision 0.879 and recall 0.558 at the default 5 s judge timeout, against 0.95 and 0.80. Offline matching with the `hash` embedder catches the same ticket and near-identical wording only ([ADR-0006](../adr/0006-intent-pipeline.md)).
+- The Paddle webhook records events and takes no action. `pkg/license/keys.go` holds no key until the owner's ceremony, so no license verifies on a real coordinator ([ADR-0013](../adr/0013-accounts-and-license-keys.md) section 12). A revoked license keeps working on an offline coordinator until it lapses.
+- `ee/LICENSE` is a placeholder. It is not in force until the owner approves the wording. The CI step that builds the core with `ee/` removed waits for the first `ee/` code.
+- The CLI keeps the user token in a `0600` file. The OS keychain that ADR-0003 prefers is not built.
+- The claim rate limit is counted in memory per coordinator process, which fits the single-coordinator v0.1 deployment.
+- Doc-text cosine for near-duplicate symbols is not built. Symbol near matches use name trigrams only.
+- macOS binaries are not notarized. Notarization is wired in and off until the owner turns it on ([ADR-0015](../adr/0015-release-candidate-demo-and-notarization.md)). The cask clears the quarantine attribute, and a binary downloaded with a browser is blocked by Gatekeeper.
+- CodeQL's `analyze` job skips itself while the repository is private, so no code scanning has run.
+- The recorded demo is offline. It uses a fake `claude`, a fake `tmux`, and a fake GitHub API, and sets ben's intent to `active_duplicate` in SQL in place of the LLM judge.
+
+Waiting on the owner ([NEEDS.md](NEEDS.md), [LAUNCH.md](LAUNCH.md)):
 - The website's legal pages (Terms, Privacy, Acceptable Use) are drafts that need legal review, and the site shows the placeholders in `web/site/src/site.config.ts` until the owner supplies them.
-- GoReleaser v2.20.3 needs Go 1.27.4, which `go run` fetches through `GOTOOLCHAIN`. `make release-dry-run` runs the full config as a snapshot and checks every artifact ([ADR-0014](../adr/0014-distribution-and-deploy.md)). Nothing has been published, and `release.yml` and `deploy-web.yml` have never run.
-- The accounts Worker has never sent real email or talked to GitHub, Turnstile, or Paddle outside tests. The Paddle webhook records events and takes no action. `pkg/license/keys.go` holds no key until the owner's ceremony ([ADR-0013](../adr/0013-accounts-and-license-keys.md) section 12). A revoked license keeps working on an offline coordinator until it lapses.
+- The launch post is a `noindex` draft, and pricing is undecided.
+- The `zentri.dev/zentri` vanity import path does not resolve until `zentri.dev` serves its `go-import` meta tag, which happens once the site is deployed and the repository is public.
+
+Build notes:
+- GoReleaser v2.20.3 needs Go 1.27.4, which `go run` fetches through `GOTOOLCHAIN`.
 - A plain `go build` of the CLI outside `make` links every gotreesitter grammar. `make` and the release config pass the four-grammar `GO_TAGS`.
