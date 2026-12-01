@@ -1,0 +1,332 @@
+---
+// SPDX-License-Identifier: Apache-2.0
+// One feature as the goal, and the people around it who reach it through
+// Zentri. Each group says only what Zentri does for it today, and where.
+// Design, QA, support and sales get nothing of their own: they ask for work
+// and answer questions on it, like anyone with the requester role, and the
+// card says so. The groups are real lists; the lines are decoration.
+interface Group {
+  name: string;
+  // Who is in the group, when the name alone would overstate it.
+  note?: string;
+  does: string;
+  where: string;
+}
+
+const asking: Group[] = [
+  {
+    name: 'Product managers',
+    does: 'Ask for work in plain words, and answer the product questions agents raise about it.',
+    where: 'In Slack',
+  },
+  {
+    name: 'Design, QA, support and sales',
+    note: 'Anyone who asks for work',
+    does: 'Ask for what they need. If it is already under way, they watch that work instead, and its owner is told. They answer questions about what they asked for.',
+    where: 'In Slack',
+  },
+];
+
+const building: Group[] = [
+  {
+    name: 'Engineers and their agents',
+    does: "Each task is checked against work under way before an agent starts, and each file before an agent edits it. Engineers answer their agents' technical questions.",
+    where: 'In the terminal',
+  },
+  {
+    name: 'Engineering leads',
+    does: "Approve risky changes, such as a schema migration, but never their own agent's. Take blocking questions nobody answered within an hour, and settle overlaps someone escalates.",
+    where: 'In Slack or the terminal',
+  },
+];
+
+// Each card's centre, in the lines' 0 to 100 space. A column's rows have equal
+// height, so card i of n sits at (i + 0.5) / n. The lines meet the record near
+// its middle, where the goal is.
+const curves = (n: number) =>
+  Array.from({ length: n }, (_, i) => {
+    const from = ((i + 0.5) / n) * 100;
+    const to = 42 + (i * 16) / Math.max(1, n - 1);
+    return `M0 ${from} C 60 ${from}, 40 ${to}, 100 ${to}`;
+  });
+const left = curves(asking.length);
+const right = curves(building.length);
+---
+
+<figure class="team">
+  <figcaption class="sr-only">
+    One feature is the goal. The people who ask for it and the people who build it each reach it
+    through Zentri, from where they already work:
+  </figcaption>
+  <div class="team-record">
+    <p class="record-name">
+      <span class="record-mark" aria-hidden="true">
+        <span></span>
+      </span>
+      <span>Zentri</span>
+    </p>
+    <p class="record-what">One shared record of who is doing what</p>
+    <div class="record-goal">
+      <p class="goal-label">The goal</p>
+      <p class="goal-text">Add a CSV export to the reports page</p>
+    </div>
+    <p class="record-foot">
+      Anyone with read access sees who is on what, every decision and the shared requirements.
+    </p>
+  </div>
+  <div class="team-side team-asking">
+    <h3 class="side-name">Ask for the work</h3>
+    <ul class="side-list">
+      {asking.map((group, i) => (
+        <li class="group" data-reveal style={`--i: ${i + 1}`}>
+          <h4 class="group-name">{group.name}</h4>
+          {group.note && <p class="group-note">{group.note}</p>}
+          <p class="group-does">{group.does}</p>
+          <p class="group-where">{group.where}</p>
+        </li>
+      ))}
+    </ul>
+  </div>
+  <svg
+    class="team-lines team-lines-left"
+    viewBox="0 0 100 100"
+    preserveAspectRatio="none"
+    aria-hidden="true"
+    focusable="false"
+  >
+    {left.map((d) => (
+      <path d={d} />
+    ))}
+  </svg>
+  <svg
+    class="team-lines team-lines-right"
+    viewBox="0 0 100 100"
+    preserveAspectRatio="none"
+    aria-hidden="true"
+    focusable="false"
+  >
+    {right.map((d) => (
+      <path d={d} />
+    ))}
+  </svg>
+  <div class="team-side team-building">
+    <h3 class="side-name">Build it and decide</h3>
+    <ul class="side-list">
+      {building.map((group, i) => (
+        <li class="group" data-reveal style={`--i: ${i + 1}`}>
+          <h4 class="group-name">{group.name}</h4>
+          <p class="group-does">{group.does}</p>
+          <p class="group-where">{group.where}</p>
+        </li>
+      ))}
+    </ul>
+  </div>
+</figure>
+
+<style>
+  /* Phone: the goal on top, each side's people below it on a rail that runs
+     up to it. Wide: the people on both sides, their lines meeting at the
+     record in the middle. */
+  .team {
+    --record: light-dark(#141414, #1c1c1a);
+    --record-ink: #f4f4f0;
+    --record-muted: #b4b4ad;
+    display: grid;
+    gap: 2.5rem;
+  }
+
+  .team-record {
+    display: grid;
+    gap: 1rem;
+    align-content: center;
+    padding: 1.5rem;
+    border: 1px solid var(--line);
+    border-radius: 0.5rem;
+    background: var(--record);
+    color: var(--record-ink);
+  }
+
+  .record-name {
+    display: flex;
+    gap: 0.625rem;
+    align-items: center;
+    font-size: var(--step-lead);
+    font-weight: 600;
+  }
+
+  .record-mark {
+    display: grid;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    background: #0f0f0f;
+    outline: 1px solid #3a3a36;
+  }
+
+  .record-mark span {
+    width: 0.625rem;
+    height: 0.625rem;
+    background: var(--accent);
+  }
+
+  .record-what,
+  .record-foot {
+    color: var(--record-muted);
+    font-size: var(--step-small);
+  }
+
+  .record-goal {
+    display: grid;
+    gap: 0.375rem;
+    margin-block: 0.5rem;
+    padding: 1.25rem;
+    border-radius: 0.375rem;
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+
+  .goal-label {
+    font-size: var(--step-small);
+    font-weight: 600;
+  }
+
+  .goal-text {
+    font-size: var(--step-statement);
+    font-weight: 600;
+    line-height: 1.15;
+    letter-spacing: -0.015em;
+  }
+
+  .side-name {
+    margin-bottom: 1rem;
+    font-size: var(--step-small);
+    font-weight: 600;
+    color: var(--muted);
+  }
+
+  .side-list {
+    display: grid;
+    gap: 1rem;
+    padding-left: 1.5rem;
+    border-left: 2px solid var(--ink);
+  }
+
+  .group {
+    position: relative;
+    display: grid;
+    gap: 0.5rem;
+    align-content: start;
+    padding: 1.25rem;
+    border: 1px solid var(--line);
+    border-radius: 0.5rem;
+    background: var(--surface);
+  }
+
+  .group::before {
+    content: '';
+    position: absolute;
+    top: 1.75rem;
+    left: calc(-1.5rem - 2px);
+    width: 1.5rem;
+    height: 2px;
+    background: var(--ink);
+  }
+
+  .group-name {
+    font-size: var(--step-lead);
+    font-weight: 600;
+    line-height: 1.25;
+  }
+
+  .group-note {
+    margin-top: -0.25rem;
+    color: var(--muted);
+    font-size: var(--step-small);
+  }
+
+  .group-where {
+    justify-self: start;
+    margin-top: 0.25rem;
+    padding: 0.125rem 0.625rem;
+    border: 1px solid var(--ink);
+    border-radius: 999px;
+    font-size: var(--step-small);
+    font-weight: 600;
+  }
+
+  .team-lines {
+    display: none;
+  }
+
+  @media (min-width: 64rem) {
+    .team {
+      grid-template-columns: minmax(0, 1fr) 3rem minmax(15rem, 19rem) 3rem minmax(0, 1fr);
+      grid-template-rows: auto 1fr;
+      gap: 0;
+    }
+
+    .team-record {
+      grid-column: 3;
+      grid-row: 2;
+      align-self: center;
+    }
+
+    .team-side {
+      display: grid;
+      grid-row: 1 / span 2;
+      grid-template-rows: subgrid;
+    }
+
+    .team-asking {
+      grid-column: 1;
+    }
+
+    .team-building {
+      grid-column: 5;
+    }
+
+    .side-name {
+      margin-bottom: 1.25rem;
+    }
+
+    .side-list {
+      grid-auto-rows: 1fr;
+      gap: 0;
+      padding-left: 0;
+      border-left: 0;
+    }
+
+    .group {
+      align-self: center;
+      margin-block: 0.75rem;
+    }
+
+    .group::before {
+      display: none;
+    }
+
+    .team-lines {
+      display: block;
+      grid-row: 2;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+    }
+
+    .team-lines-left {
+      grid-column: 2;
+    }
+
+    .team-lines-right {
+      grid-column: 4;
+      transform: scaleX(-1);
+    }
+
+    .team-lines path {
+      fill: none;
+      stroke: var(--ink);
+      stroke-width: 2;
+      vector-effect: non-scaling-stroke;
+    }
+  }
+</style>

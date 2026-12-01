@@ -1,0 +1,217 @@
+---
+// SPDX-License-Identifier: Apache-2.0
+// The home page's hero drawing: five people on a lane each, some with AI
+// coding agents, and every lane reaches the one goal without crossing
+// another. The lanes are a real list, so a screen reader reads each person.
+// The lines and the goal are decoration and stay out of the accessibility
+// tree; the caption says what they show.
+interface Lane {
+  role: string;
+  agents: number;
+}
+
+const lanes: Lane[] = [
+  { role: 'Product manager', agents: 0 },
+  { role: 'Engineer', agents: 2 },
+  { role: 'Engineer', agents: 3 },
+  { role: 'Designer', agents: 0 },
+  { role: 'Engineering lead', agents: 1 },
+];
+
+const agentCount = ['', 'one AI coding agent', 'two AI coding agents', 'three AI coding agents'];
+
+// Row centres in the lines' 0 to 100 space. The rows have equal height and
+// no gap, so lane i sits at (i + 0.5) / n. Each line ends at its own point on
+// the goal, in the same order as the lanes, so no two lines cross.
+const n = lanes.length;
+const starts = lanes.map((_, i) => ((i + 0.5) / n) * 100);
+const ends = lanes.map((_, i) => 32 + (i * 36) / (n - 1));
+---
+
+<figure class="lanes">
+  <figcaption class="sr-only">
+    Five people work toward one goal, two engineers and a lead with AI coding agents of their own.
+    Every lane reaches the goal without crossing another:
+  </figcaption>
+  <ul class="lanes-list">
+    {lanes.map((lane, i) => (
+      <li class="lane" data-reveal style={`--i: ${i + 2}`}>
+        <span class="lane-role">{lane.role}</span>
+        <span class="lane-marks" aria-hidden="true">
+          <span class="mark-person" />
+          {Array.from({ length: lane.agents }, () => (
+            <span class="mark-agent" />
+          ))}
+        </span>
+        {lane.agents > 0 && <span class="sr-only">with {agentCount[lane.agents]}</span>}
+      </li>
+    ))}
+  </ul>
+  <svg
+    class="lanes-lines"
+    viewBox="0 0 100 100"
+    preserveAspectRatio="none"
+    aria-hidden="true"
+    focusable="false"
+  >
+    {starts.map((y, i) => (
+      <path d={`M0 ${y} C 55 ${y}, 45 ${ends[i]}, 100 ${ends[i]}`} />
+    ))}
+  </svg>
+  <div class="lanes-goal" aria-hidden="true">
+    <span class="goal-dot"></span>
+    <span class="goal-name">One goal</span>
+  </div>
+  <p class="lanes-key" aria-hidden="true">
+    <span class="key-item">
+      <span class="mark-person"></span>a person
+    </span>
+    <span class="key-item">
+      <span class="mark-agent"></span>an AI coding agent
+    </span>
+  </p>
+</figure>
+
+<style>
+  .lanes {
+    --on-lime: #0f0f0f;
+    --chip-ink: #f4f4f0;
+    display: grid;
+    grid-template-columns: minmax(0, 9.5rem) minmax(2.5rem, 1fr) 6rem;
+    row-gap: 1.75rem;
+    color: var(--on-lime);
+  }
+
+  .lanes-list {
+    grid-row: 1;
+    grid-column: 1;
+    display: grid;
+    grid-auto-rows: 1fr;
+  }
+
+  .lane {
+    display: grid;
+    align-content: center;
+    gap: 0.375rem;
+    margin-block: 0.3125rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.375rem;
+    background: var(--on-lime);
+    color: var(--chip-ink);
+    font-size: var(--step-small);
+    font-weight: 600;
+    line-height: 1.25;
+  }
+
+  .lane-marks,
+  .key-item {
+    display: flex;
+    gap: 0.375rem;
+    align-items: center;
+  }
+
+  .mark-person,
+  .mark-agent {
+    flex: none;
+    width: 0.75rem;
+    height: 0.75rem;
+  }
+
+  .mark-person {
+    border-radius: 50%;
+    background: var(--accent);
+  }
+
+  .mark-agent {
+    border: 2px solid var(--chip-ink);
+  }
+
+  .lanes-lines {
+    grid-row: 1;
+    grid-column: 2;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+
+  .lanes-lines path {
+    fill: none;
+    stroke: var(--on-lime);
+    stroke-width: 2.6;
+    stroke-linecap: square;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .lanes-goal {
+    grid-row: 1;
+    grid-column: 3;
+    align-self: center;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 0.75rem;
+    height: 46%;
+    min-height: 7.5rem;
+    padding: 0.75rem;
+    background: var(--on-lime);
+    color: var(--chip-ink);
+    font-weight: 600;
+    text-align: center;
+  }
+
+  .goal-dot {
+    width: 1.5rem;
+    height: 1.5rem;
+    background: var(--accent);
+  }
+
+  .goal-name {
+    font-size: var(--step-lead);
+    line-height: 1.1;
+  }
+
+  .lanes-key {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+    font-size: var(--step-small);
+  }
+
+  .lanes-key .mark-person {
+    background: var(--on-lime);
+  }
+
+  .lanes-key .mark-agent {
+    border-color: var(--on-lime);
+  }
+
+  @media (min-width: 40rem) {
+    .lanes {
+      grid-template-columns: minmax(0, 13rem) minmax(4rem, 1fr) 8.5rem;
+    }
+
+    .lane {
+      padding: 0.625rem 1rem;
+      font-size: 1rem;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .goal-dot {
+      animation: goal-beat 2.4s var(--ease-out) infinite;
+    }
+  }
+
+  @keyframes goal-beat {
+    0%,
+    60%,
+    100% {
+      transform: scale(1);
+    }
+
+    30% {
+      transform: scale(0.6);
+    }
+  }
+</style>
