@@ -32,7 +32,7 @@ DOCS := cd web/docs && pnpm
 AGENT ?= stub
 
 .DEFAULT_GOAL := help
-.PHONY: help build build-go build-slack-bot build-web test test-go test-slack-bot test-web test-install test-integration lint lint-go lint-slack-bot lint-web lint-workflows slack-bot-install web-install docs-gen lighthouse dev e2e e2e-openshell sandbox-image release-dry-run demo clean
+.PHONY: help build build-go build-slack-bot build-web test test-go test-slack-bot test-web test-install test-integration security-scan lint lint-go lint-slack-bot lint-web lint-workflows slack-bot-install web-install docs-gen lighthouse dev e2e e2e-openshell sandbox-image release-dry-run demo clean
 
 help: ## List targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -65,16 +65,20 @@ test-integration: ## Run integration tests on ZENTRI_TEST_DATABASE_URL, or on a 
 
 lint: lint-go lint-slack-bot lint-web lint-workflows ## Run every linter
 
+security-scan: ## Scan the git history for secrets, Go code for known vulnerabilities, and every pnpm project with pnpm audit (needs network)
+	scripts/security-scan.sh
+
 lint-workflows: ## Run actionlint, with shellcheck, on the GitHub Actions workflows
 	go run github.com/rhysd/actionlint/cmd/actionlint@$(ACTIONLINT_VERSION)
 
-lint-go: ## Run golangci-lint, shellcheck, the license-header check and the OpenShell policy check
+lint-go: ## Run golangci-lint, shellcheck, the license-header check, the OpenShell policy check and the threat-model test check
 	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run ./...
 ifneq ($(SHELL_SCRIPTS),)
 	shellcheck $(SHELL_SCRIPTS)
 endif
 	scripts/check-license-headers.sh
 	scripts/check-openshell-policies.sh
+	scripts/check-threat-model.py
 
 lint-slack-bot: slack-bot-install ## Run ESLint, tsc and Prettier on the Slack bot
 	$(SLACK_BOT) lint

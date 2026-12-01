@@ -35,9 +35,9 @@ updates:
     commit-message:
       prefix: build(deps)
 
-  # web/accounts joins this list when its package.json lands (M6 slice B).
+  # Every pnpm project. scripts/security-scan.sh audits the same list.
   - package-ecosystem: npm
-    directories: ["/web/site", "/web/docs"]
+    directories: ["/integrations/slack-bot", "/web/accounts", "/web/site", "/web/docs"]
     schedule:
       interval: weekly
     commit-message:

@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+# gitleaks fingerprints of reviewed false positives (docs/plan/SECURITY_REVIEW.md).
+# Example project UUIDs, which gitleaks reads as generic API keys.
+575406ebb248086c119a2f416594bf76a76d7bcf:web/docs/src/content/docs/integrations/github-check.md:generic-api-key:190
+90ec8acd479d8f33d235704052ff24eaa50d6c19:integrations/github-check/app/README.md:generic-api-key:58
+2ad8c065d45684d7569a800bbd5daa5f6d82afe0:integrations/github-check/app/repomap.go:generic-api-key:26
+2ad8c065d45684d7569a800bbd5daa5f6d82afe0:integrations/github-check/app/repomap_test.go:generic-api-key:17
+# Fake tokens in tests, made of counting or alphabet characters.
+77b53d75c103b6adbae5ce81a4e5b5d85f4d1150:pkg/launcher/openshell_test.go:generic-api-key:19
+2ad8c065d45684d7569a800bbd5daa5f6d82afe0:integrations/github-check/app/coordinator_test.go:generic-api-key:21
+e3374c5d9a170eed8f222db39898fd49a5c292c4:pkg/launcher/localdev_test.go:generic-api-key:346
+e3374c5d9a170eed8f222db39898fd49a5c292c4:pkg/launcher/localdev_test.go:generic-api-key:347
