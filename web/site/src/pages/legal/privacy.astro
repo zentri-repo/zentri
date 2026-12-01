@@ -19,7 +19,10 @@ import { labels, placeholders as p } from '../../site.config';
 
   <h2>What this website collects</h2>
   <ul>
-    <li>There are no accounts, no forms, and no cookies.</li>
+    <li>
+      This website has no accounts, no forms, and no cookies. Accounts live on a separate site,
+      described in the next section.
+    </li>
     <li>
       The site loads its fonts, styles, and scripts from its own address. It makes no request to any
       other website unless analytics are turned on, as described below.
@@ -33,6 +36,89 @@ import { labels, placeholders as p } from '../../site.config';
       the time, and the page you asked for.
     </li>
   </ul>
+
+  <h2>accounts.zentri.dev</h2>
+  <p>
+    <strong>Draft, pending legal review.</strong> This section describes the code of the accounts
+    service as built. The service is not running yet.
+  </p>
+  <p>
+    You need an account only to get a license key for the <code>ee/</code> features. The Zentri
+    software never needs one.
+  </p>
+  <h3>What we collect when you sign up</h3>
+  <ul>
+    <li>
+      Your email address and name, your role, your country, your company and team size, and, if you
+      choose to tell us, where you heard about Zentri and which coding agents you use.
+    </li>
+    <li>
+      When you accepted the terms and the privacy policy, and which version of each. Whether and
+      when you agreed to receive product email, which is off unless you tick it.
+    </li>
+    <li>When you verified your email address and when you signed up.</li>
+    <li>
+      If you sign in with GitHub, your GitHub account ID, name, and email address. We ask GitHub for
+      nothing else.
+    </li>
+    <li>
+      For your organization: whether it is on the waiting list or approved, its plan, its number of
+      seats, and the license keys issued to it, with their dates.
+    </li>
+  </ul>
+  <h3>What we do not keep</h3>
+  <ul>
+    <li>
+      We do not store your IP address or your browser's user agent. Your IP address is used for two
+      things only: it is sent to Cloudflare Turnstile with the bot check, and it is mixed into a
+      keyed hash that limits how often a form can be sent. Only that hash is stored.
+    </li>
+    <li>
+      Sign-in links and session tokens are stored only as hashes. The service's logs have no field
+      for an email address, a name, an IP address, a token, a cookie, or a license file.
+    </li>
+    <li>There are no passwords.</li>
+  </ul>
+  <h3>Cookies</h3>
+  <p>
+    The accounts site sets only the cookies it needs to work: a session cookie that keeps you signed
+    in for up to 7 days, and two short-lived cookies used while you sign in with GitHub. It sets no
+    analytics or advertising cookies.
+  </p>
+  <h3>How long we keep it</h3>
+  <ul>
+    <li>
+      An account whose email address is never verified is deleted after 7 days, with its
+      organization.
+    </li>
+    <li>
+      A sign-in link expires after 15 minutes and is deleted a day later. A session is deleted when
+      it expires. A GitHub sign-in that is not finished is deleted after 30 minutes.
+    </li>
+    <li>Rate-limit hashes are deleted a day after their time window ends.</li>
+    <li>Records of payment events, once payments exist, are deleted after 90 days.</li>
+    <li>
+      Your account, your organization, and its license keys are kept until you delete the account.
+    </li>
+  </ul>
+  <p>
+    A job deletes expired data once a day. From your dashboard you can download your data and delete
+    your account. Deleting it removes your user, your organization, its license keys, and your
+    sessions.
+  </p>
+  <h3>Who processes it for us</h3>
+  <ul>
+    <li>Cloudflare runs the service and its database, and the Turnstile bot check.</li>
+    <li>Resend sends the sign-in and notice emails.</li>
+    <li>GitHub, only if you sign in with GitHub.</li>
+    <li>
+      A payment provider will be added before paid plans start, and this page will name it first.
+    </li>
+  </ul>
+  <p>
+    One administrator approves organizations from the waiting list and can export the list of
+    accounts.
+  </p>
 
   <h2>Analytics</h2>
   <p>
