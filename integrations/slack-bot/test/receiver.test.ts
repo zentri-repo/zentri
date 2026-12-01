@@ -13,14 +13,19 @@ let h: Harness;
 let app: App;
 let bot: string;
 let secret: string;
+// One frozen clock for the signer and the verifier, so the 300 s window's
+// edges are exact however long the earlier requests took.
+let clock: () => number;
 
 const Address = z.object({ port: z.number() });
 
 beforeEach(async () => {
   h = await startHarness();
   secret = randomSecret();
+  const frozen = Date.now();
+  clock = () => frozen;
   const receiver = new HttpReceiver({
-    verifier: new RequestVerifier({ secret }),
+    verifier: new RequestVerifier({ secret, now: () => clock() }),
     teamId: TEAM,
     port: 0,
     host: '127.0.0.1',
@@ -57,7 +62,7 @@ const actor = (user = ALICE.userId, team = TEAM) => ({
 });
 
 async function post(body: string, options: { forge?: boolean; skewSeconds?: number } = {}) {
-  const [result] = await send({ bot, secret, body, ...options });
+  const [result] = await send({ bot, secret, body, now: clock, ...options });
   if (result === undefined) {
     throw new Error('no response');
   }
@@ -104,7 +109,7 @@ describe('HTTP receiver end to end', () => {
       await post(body, { forge: true }),
       await post(body, { skewSeconds: -301 }),
       await post(body, { skewSeconds: 301 }),
-      ...(await send({ bot, secret, body, replay: true })).slice(1),
+      ...(await send({ bot, secret, body, replay: true, now: clock })).slice(1),
       await post(commandBody({ ...actor(ALICE.userId, 'T0OTHER001'), text: 'unlink' })),
     ];
     expect(results.map((result) => [result.status, result.body])).toEqual(
