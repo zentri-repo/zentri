@@ -22,10 +22,9 @@ export const site = {
   githubOrg,
   repoUrl,
   repoLabel: `${githubOrg}/zentri`,
-  // ADR-0012 picked option B. Options A, C, and D are in the ADR.
-  headline: 'Run AI coding agents in parallel without doing the same work twice',
-  subheading:
-    'Zentri is a self-hosted coordinator for teams that run many coding agents at once. It checks each task against existing work before an agent starts, refuses an edit to a file another session holds, and fails a pull request whose edits were never claimed.',
+  // The home page's title. ADR-0012 lists the first options; the page now
+  // leads with a team working toward one goal.
+  headline: 'Many people and their AI coding agents, working toward one goal without collisions',
   // When /.well-known/security.txt stops being valid. Renew it before then;
   // RFC 9116 asks for less than a year ahead. A unit test fails once it passes.
   securityTxtExpires: '2027-11-29T00:00:00.000Z',

@@ -1,0 +1,483 @@
+---
+// SPDX-License-Identifier: Apache-2.0
+// One feature's day as the people on it see it: chat windows for the people
+// who ask and decide, terminals for the engineers and their agents. On a
+// wide screen they run in two lanes that meet at the shipped feature; on a
+// phone they stack on one line. Every window's text comes from
+// src/lib/story.ts, which a unit test holds to the product's own wording.
+import { plain, runs, steps, zentri } from '../lib/story';
+---
+
+<div class="story">
+  <div class="story-lanes">
+    <p class="lane-label">
+      <span class="lane-name">In Slack</span>
+      <span class="lane-who">The people who ask for the work, and the leads who decide</span>
+    </p>
+    <p class="lane-label">
+      <span class="lane-name">In the terminal</span>
+      <span class="lane-who">The engineers and their agents</span>
+    </p>
+  </div>
+  <ol class="story-steps" aria-label="One feature's day, from the request to the merge">
+    {steps.map((step, i) => (
+      <li
+        class:list={['step', step.window.kind === 'chat' ? 'step-chat' : 'step-term']}
+        style={`--row: ${i + 1}`}
+        data-reveal
+      >
+        <p class="step-head">
+          <time class="step-time">{step.at}</time>
+          <span class="step-who">
+            {step.who}, {step.role.toLowerCase()}
+          </span>
+        </p>
+        <p class="step-caption">{step.caption}</p>
+        {step.window.kind === 'chat' ? (
+          <div class="chat">
+            <p class="chat-bar">
+              <span class="chat-app">Slack</span>
+              <span>Messages with Zentri</span>
+            </p>
+            <div class="chat-body">
+              {step.window.posts.map((post) => (
+                <div class="post">
+                  {post.by === zentri ? (
+                    <span class="avatar avatar-app" aria-hidden="true">
+                      <span />
+                    </span>
+                  ) : (
+                    <span class="avatar" aria-hidden="true">
+                      {post.by.slice(0, 1)}
+                    </span>
+                  )}
+                  <div class="post-main">
+                    <p class="post-by">{post.by}</p>
+                    {post.lines.map((line) => (
+                      <p>
+                        {runs(line).map((run) =>
+                          run.bold ? <strong>{run.text}</strong> : run.text,
+                        )}
+                      </p>
+                    ))}
+                    {post.buttons && (
+                      <p class="post-buttons">
+                        {post.buttons.map((button) => (
+                          <span class:list={['post-button', button.tone]}>{button.label}</span>
+                        ))}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div class="term story-term">
+            {step.window.panes.map((pane) => (
+              <div class="story-pane">
+                <p class="term-title">{pane.title}</p>
+                <div class="term-body story-term-body">
+                  {pane.lines.map((line) => (
+                    <p class:list={[line.kind === 'warning' && 'warn']}>
+                      {line.kind === 'command' && <span class="ps">$</span>}
+                      <span class="tl">{plain(line.text)}</span>
+                      {line.typed && <span class="typed">{line.typed}</span>}
+                    </p>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </li>
+    ))}
+  </ol>
+  <div class="story-end">
+    <svg
+      class="story-merge"
+      viewBox="0 0 100 100"
+      preserveAspectRatio="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M25 0 C 25 60, 50 40, 50 100"></path>
+      <path d="M75 0 C 75 60, 50 40, 50 100"></path>
+    </svg>
+    <div class="shipped" data-reveal>
+      <p class="step-head">
+        <time class="step-time">16:00</time>
+        <span class="step-who">The whole team</span>
+      </p>
+      <h3 class="shipped-title">Feature shipped</h3>
+      <p class="shipped-text">
+        Ana's pull request passes the merge check, because every file it changes was claimed and no
+        other work duplicates it. The export ships once, built the way Pam answered, with the table
+        Lena approved.
+      </p>
+    </div>
+  </div>
+</div>
+
+<style>
+  .story {
+    --lane-bg: var(--story-bg, var(--bg));
+    --rail: var(--ink);
+  }
+
+  /* Phone: one rail down the left, a station on it for each step. */
+  .story-lanes {
+    display: none;
+  }
+
+  .story-steps {
+    position: relative;
+    display: grid;
+    gap: 3rem;
+    padding-left: 2.25rem;
+  }
+
+  .story-steps::before {
+    content: '';
+    position: absolute;
+    top: 0.75rem;
+    bottom: -3rem;
+    left: 0.5rem;
+    width: 2px;
+    background: var(--rail);
+  }
+
+  .step {
+    position: relative;
+    display: grid;
+    gap: 1rem;
+    align-content: start;
+  }
+
+  .step::before {
+    content: '';
+    position: absolute;
+    top: 0.375rem;
+    left: calc(-2.25rem + 0.5rem - 0.5rem + 1px);
+    width: 1rem;
+    height: 1rem;
+    border: 2px solid var(--rail);
+    background: var(--lane-bg);
+  }
+
+  .step-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    align-items: center;
+  }
+
+  .step-time {
+    padding: 0.125rem 0.5rem;
+    border-radius: 0.25rem;
+    background: var(--ink);
+    color: var(--bg);
+    font-family: var(--font-mono);
+    font-size: var(--step-small);
+    font-weight: 600;
+  }
+
+  .step-who {
+    font-weight: 600;
+  }
+
+  .step-caption {
+    max-width: 34rem;
+  }
+
+  /* A chat window: a plain app, not any one brand. */
+  .chat {
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 0.5rem;
+    background: light-dark(#ffffff, #1f1f1d);
+    font-size: var(--step-small);
+  }
+
+  .chat-bar {
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+    padding: 0.625rem 1rem;
+    border-bottom: 1px solid var(--line);
+    color: var(--muted);
+  }
+
+  .chat-app {
+    padding: 0 0.375rem;
+    border: 1px solid var(--line);
+    border-radius: 0.25rem;
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .chat-body {
+    display: grid;
+    gap: 1rem;
+    padding: 1rem;
+  }
+
+  .post {
+    display: grid;
+    grid-template-columns: 2rem minmax(0, 1fr);
+    gap: 0.75rem;
+  }
+
+  .avatar {
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 50%;
+    background: var(--ink);
+    color: var(--bg);
+    font-weight: 600;
+  }
+
+  .avatar-app {
+    border-radius: 0.25rem;
+    background: #0f0f0f;
+    outline: 1px solid var(--line);
+  }
+
+  .avatar-app span {
+    width: 0.625rem;
+    height: 0.625rem;
+    background: var(--accent);
+  }
+
+  .post-main {
+    display: grid;
+    gap: 0.25rem;
+    overflow-wrap: anywhere;
+  }
+
+  .post-by,
+  .post-main strong {
+    font-weight: 600;
+  }
+
+  .post-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.375rem;
+  }
+
+  .post-button {
+    padding: 0.25rem 0.75rem;
+    border: 1px solid var(--line);
+    border-radius: 0.375rem;
+    font-weight: 600;
+  }
+
+  .post-button.primary {
+    border-color: var(--accent-edge);
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+
+  .post-button.danger {
+    border-color: currentColor;
+    color: light-dark(#b42318, #ff9a8f);
+  }
+
+  /* A terminal: the site's own, set a little smaller, a line per output. */
+  .story-pane + .story-pane {
+    border-top: 1px solid #2e2e2e;
+  }
+
+  .story-term-body {
+    font-size: 0.8125rem;
+    white-space: normal;
+  }
+
+  .story-term-body .ps {
+    margin-right: 1ch;
+  }
+
+  .tl {
+    white-space: pre-wrap;
+  }
+
+  .typed {
+    color: var(--term-prompt);
+  }
+
+  /* The day ends at the shipped feature. */
+  .story-end {
+    position: relative;
+    margin-top: 3rem;
+    padding-left: 2.25rem;
+  }
+
+  .story-end::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0.5rem;
+    width: 2px;
+    height: calc(1.875rem + 2px);
+    background: var(--rail);
+  }
+
+  .story-merge {
+    display: none;
+  }
+
+  .shipped {
+    position: relative;
+    display: grid;
+    gap: 0.75rem;
+    max-width: 36rem;
+    padding: 1.5rem;
+    border-radius: 0.5rem;
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+
+  .shipped::before {
+    content: '';
+    position: absolute;
+    top: 1.875rem;
+    left: calc(-2.25rem + 0.5rem + 1px);
+    width: calc(2.25rem - 0.5rem - 1px);
+    height: 2px;
+    background: var(--rail);
+  }
+
+  .shipped .step-time {
+    background: var(--accent-ink);
+    color: var(--accent);
+  }
+
+  .shipped-title {
+    font-size: var(--step-section);
+    line-height: 1.05;
+    letter-spacing: -0.025em;
+  }
+
+  .shipped-text {
+    font-size: var(--step-lead);
+    line-height: 1.45;
+  }
+
+  /* Wide: two lanes, Slack on the left and the terminal on the right, each
+     step a little below the last, and the lanes curving into the goal. */
+  @media (min-width: 64rem) {
+    .story-lanes {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      margin-bottom: 1.5rem;
+    }
+
+    .lane-label {
+      display: grid;
+      justify-items: center;
+      gap: 0.25rem;
+      padding-inline: 1.5rem;
+      text-align: center;
+    }
+
+    .lane-name {
+      font-size: var(--step-lead);
+      font-weight: 600;
+    }
+
+    .lane-who {
+      color: var(--muted);
+      font-size: var(--step-small);
+    }
+
+    .story-steps {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0;
+      padding-left: 0;
+    }
+
+    .story-steps::before,
+    .story-steps::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: calc(25% - 1px);
+      width: 2px;
+      background: var(--rail);
+    }
+
+    .story-steps::after {
+      left: calc(75% - 1px);
+    }
+
+    .step {
+      z-index: 1;
+      grid-row: var(--row) / span 2;
+      padding: 1.5rem;
+    }
+
+    .step-chat {
+      grid-column: 1;
+    }
+
+    .step-term {
+      grid-column: 2;
+    }
+
+    .step::before {
+      display: none;
+    }
+
+    .step-head,
+    .step-caption {
+      justify-self: center;
+      padding: 0.25rem 0.75rem;
+      background: var(--lane-bg);
+      text-align: center;
+    }
+
+    .story-end {
+      display: grid;
+      justify-items: center;
+      margin-top: 0;
+      padding-left: 0;
+    }
+
+    .story-end::before {
+      display: none;
+    }
+
+    .story-merge {
+      display: block;
+      width: 100%;
+      height: 6rem;
+    }
+
+    .story-merge path {
+      fill: none;
+      stroke: var(--rail);
+      stroke-width: 2;
+      vector-effect: non-scaling-stroke;
+    }
+
+    .shipped {
+      justify-items: center;
+      padding: 2rem 2.5rem;
+      text-align: center;
+    }
+
+    .shipped .step-head {
+      padding: 0;
+      background: none;
+    }
+
+    .shipped::before {
+      display: none;
+    }
+  }
+</style>

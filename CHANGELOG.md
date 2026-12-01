@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The `zentri.dev` home page tells one team's story instead of the mechanics: the shared goal, the collisions today, everyone around one record, what Zentri is built to give, and one feature's day across Slack and the terminal, drawn in inline SVG and CSS. A unit test holds every line Zentri says in that story to the CLI, hook, coordinator, and Slack bot sources.
 - The Go floor is 1.27 (`go 1.27.0` in `go.mod`, `golang:1.27` in the server image). go1.26.4 and earlier carry standard-library vulnerabilities. Updated: the MCP Go SDK to 1.9.0, goose to 3.30.2, pflag to 1.1.0, ollama to 0.40.19, and `actions/download-artifact` to v8, which fails on a digest mismatch.
 
 ### Security
