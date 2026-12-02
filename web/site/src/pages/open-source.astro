@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import Base from '../layouts/Base.astro';
 import { pages } from '../lib/pages';
-import { placeholders as p, site } from '../site.config';
+import { owner as p, site } from '../site.config';
 
 const file = (path: string) => `${site.repoUrl}/blob/main/${path}`;
 const adr0002 = file('docs/adr/0002-open-core-boundary.md');
@@ -152,8 +152,9 @@ const ee = [
       <p>
         A contributor can become a maintainer after at least three months of sustained
         contributions, such as code, reviews, docs, or triage. When the project has at least three
-        active maintainers, one of them from outside {p.legalEntity}, a maintainer council will
-        replace the single lead. <a href={file('GOVERNANCE.md')}>Read GOVERNANCE.md</a>.
+        active maintainers, one of them other than the founder, {p.legalEntity}, a maintainer
+        council will replace the single lead. <a href={file('GOVERNANCE.md')}>Read GOVERNANCE.md</a>
+        .
       </p>
     </div>
   </section>

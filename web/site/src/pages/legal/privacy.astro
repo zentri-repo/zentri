@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import Prose from '../../layouts/Prose.astro';
 import { pages } from '../../lib/pages';
-import { labels, placeholders as p } from '../../site.config';
+import { labels, owner as p } from '../../site.config';
 ---
 
 <Prose
@@ -12,9 +12,8 @@ import { labels, placeholders as p } from '../../site.config';
 >
   <h2>Who is responsible</h2>
   <p>
-    {p.legalEntity}, registered in {p.country}, at {p.address}, is responsible for this website.
-    Write to <a href={`mailto:${p.contactEmail}`}>{p.contactEmail}</a> with any question about your
-    data.
+    {p.legalEntity}, at {p.address}, {p.country}, is responsible for this website. Write to{' '}
+    <a href={`mailto:${p.contactEmail}`}>{p.contactEmail}</a> with any question about your data.
   </p>
 
   <h2>What this website collects</h2>

@@ -9,7 +9,7 @@ See docs/adr/0002-open-core-boundary.md.
 
 Zentri Enterprise License (DRAFT, owner-approved terms, requires legal review)
 
-Copyright 2026 <LEGAL_ENTITY_NAME>
+Copyright 2026 Roberto Carlos Frias Sobrevilla
 
 1. Scope. This license covers every file under the ee/ directory of the
    Zentri repository ("the Software"). Files outside ee/ are licensed under
@@ -19,7 +19,7 @@ Copyright 2026 <LEGAL_ENTITY_NAME>
    Software.
 
 3. Production use. You may use the Software in production only while you
-   hold a valid, unexpired Zentri license key issued by <LEGAL_ENTITY_NAME>
+   hold a valid, unexpired Zentri license key issued by Roberto Carlos Frias Sobrevilla
    that covers your use. Development and testing use without a key is
    permitted.
 
@@ -29,7 +29,7 @@ Copyright 2026 <LEGAL_ENTITY_NAME>
 5. No redistribution. You may not distribute, sublicense, sell, or make the
    Software or any modified version available to third parties, including
    as a hosted service, except as part of an unmodified Zentri release
-   distributed by <LEGAL_ENTITY_NAME>.
+   distributed by Roberto Carlos Frias Sobrevilla.
 
 6. No circumvention. You may not remove, disable, or work around the license
    key check, or any notice of this license.
@@ -39,4 +39,4 @@ Copyright 2026 <LEGAL_ENTITY_NAME>
    HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY ARISING FROM
    THE SOFTWARE OR ITS USE.
 
-Contact: <CONTACT_EMAIL>
+Contact: rcfrias@zentri.dev

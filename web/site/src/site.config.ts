@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-// Values the owner has not supplied stay as placeholders (docs/plan/NEEDS.md).
-// The site never invents them.
-export const placeholders = {
-  legalEntity: '<LEGAL_ENTITY_NAME>',
-  address: '<ADDRESS>',
-  country: '<COUNTRY_OF_INCORPORATION>',
-  securityEmail: '<SECURITY_EMAIL>',
-  contactEmail: '<CONTACT_EMAIL>',
+// The owner's details, as the owner supplied them (docs/plan/NEEDS.md). Zentri
+// has no registered company yet: the owner is an individual, so the legal pages
+// say "based in", not "registered in".
+export const owner = {
+  legalEntity: 'Roberto Carlos Frias Sobrevilla',
+  address: 'San Jeronimo 310, Monterrey, N.L.',
+  country: 'Mexico',
+  securityEmail: 'security@zentri.dev',
+  contactEmail: 'rcfrias@zentri.dev',
 } as const;
 
 // The owner chose the GitHub organization zentri-repo (docs/plan/NEEDS.md).

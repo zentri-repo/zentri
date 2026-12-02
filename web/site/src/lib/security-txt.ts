@@ -10,9 +10,6 @@ export interface SecurityTxtInput {
 
 export function securityTxt({ email, siteUrl, expires }: SecurityTxtInput): string {
   return [
-    '# Owner: set placeholders.securityEmail in web/site/src/site.config.ts to',
-    '# the real address, and move securityTxtExpires forward before it passes.',
-    '# RFC 9116 asks for an Expires less than a year away.',
     `Contact: mailto:${email}`,
     `Expires: ${expires}`,
     `Canonical: ${new URL('/.well-known/security.txt', siteUrl).href}`,

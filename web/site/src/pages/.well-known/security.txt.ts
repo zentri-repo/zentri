@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { APIRoute } from 'astro';
 import { securityTxt } from '../../lib/security-txt';
-import { placeholders, site } from '../../site.config';
+import { owner, site } from '../../site.config';
 
 export const GET: APIRoute = () =>
   new Response(
     securityTxt({
-      email: placeholders.securityEmail,
+      email: owner.securityEmail,
       siteUrl: site.url,
       expires: site.securityTxtExpires,
     }),

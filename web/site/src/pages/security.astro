@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import Base from '../layouts/Base.astro';
 import { pages } from '../lib/pages';
-import { placeholders as p, site } from '../site.config';
+import { owner as p, site } from '../site.config';
 
 const file = (path: string) => `${site.repoUrl}/blob/main/${path}`;
 const advisory = `${site.repoUrl}/security/advisories/new`;

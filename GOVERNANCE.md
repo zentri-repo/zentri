@@ -22,7 +22,7 @@ Decisions happen in public, in issues, pull requests, and ADRs. Security reports
 
 ## Becoming a maintainer
 
-We want more maintainers, including people outside <LEGAL_ENTITY_NAME>. A contributor can become a maintainer after they have:
+We want more maintainers, including people other than the founder. A contributor can become a maintainer after they have:
 
 - made sustained, high-quality contributions over at least three months, such as code, reviews, docs, or triage
 - shown good judgment in review and in design discussion
@@ -34,7 +34,7 @@ Maintainers can review and merge pull requests in the areas `CODEOWNERS` assigns
 
 ## The path beyond one maintainer
 
-When the project has at least three active maintainers, at least one of them outside <LEGAL_ENTITY_NAME>, we will replace this document with a maintainer council model, in which maintainers vote on ADRs and releases. That change will itself be an ADR.
+When the project has at least three active maintainers, at least one of them other than the founder, we will replace this document with a maintainer council model, in which maintainers vote on ADRs and releases. That change will itself be an ADR.
 
 ## Changes to this document
 

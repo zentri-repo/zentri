@@ -29,13 +29,15 @@ Zentri never invents these values. Each entry says what it is for and the milest
 
 ## Placeholders
 
-The website reads all of its placeholders from `web/site/src/site.config.ts`, so each one is filled in there once.
+Filled by the owner on 2026-12-02. The website reads them from `owner` in `web/site/src/site.config.ts`. There is no registered company yet: the legal entity is the owner as an individual, so the legal pages say "based in", not "registered in". Change them in one place if a company is formed.
 
-| Placeholder | Used in |
+| Value | Used in |
 | --- | --- |
-| `<CONTACT_EMAIL>` | `CODE_OF_CONDUCT.md`, the website's pricing, legal, and contact links |
-| `<SECURITY_EMAIL>` (planned: security@zentri.dev) | `SECURITY.md`, website security page, `security.txt` |
-| `<LEGAL_ENTITY_NAME>`, `<ADDRESS>`, `<COUNTRY_OF_INCORPORATION>` | `ee/LICENSE`, the website's legal pages and footer |
+| Contact email `rcfrias@zentri.dev` | `CODE_OF_CONDUCT.md`, `ee/LICENSE`, the website's pricing, legal, and contact links |
+| Security email `security@zentri.dev` | `SECURITY.md`, website security page, `security.txt` |
+| Legal entity, address, and country | `NOTICE`, `ee/LICENSE`, the website's legal pages and footer |
+
+Both addresses need Cloudflare Email Routing on `zentri.dev` to a real inbox, or mail to them bounces.
 
 ## Credentials and accounts
 

@@ -17,7 +17,7 @@ Before you start: CI is green on `main`, M7 slices A and B are merged, and `make
 - [ ] Add no secret in step 3 until this is settled.
 - [ ] After it is public: CodeQL's `analyze` job runs on the next push to `main`. Check that it passes.
 - [ ] Approve filing the 15 deferred security issues drafted in [SECURITY_REVIEW.md](SECURITY_REVIEW.md). The lead files them once the repository's final home is settled.
-- [ ] Set the security contact in `SECURITY.md` (`<SECURITY_EMAIL>`, [NEEDS.md](NEEDS.md)).
+- [x] Set the security contact in `SECURITY.md` (security@zentri.dev, 2026-12-02). Mail reaches it once Email Routing forwards it ([NEEDS.md](NEEDS.md#placeholders)).
 
 ## 3. Secrets and environments
 
@@ -48,7 +48,7 @@ Optional for the release candidate. The bot is tested against a fake Slack only.
 
 ## 7. Legal review
 
-- [ ] Fill the placeholders in `web/site/src/site.config.ts`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, and `ee/LICENSE`: `<CONTACT_EMAIL>`, `<SECURITY_EMAIL>`, `<LEGAL_ENTITY_NAME>`, `<ADDRESS>`, `<COUNTRY_OF_INCORPORATION>` ([NEEDS.md, Placeholders](NEEDS.md#placeholders)).
+- [x] Fill the placeholders in `web/site/src/site.config.ts`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `NOTICE`, and `ee/LICENSE` (2026-12-02, [NEEDS.md, Placeholders](NEEDS.md#placeholders)).
 - [ ] Legal review of the Terms, Privacy, and Acceptable Use drafts, including the privacy page's new `accounts.zentri.dev` section, then remove the draft notices ([NEEDS.md, Decisions](NEEDS.md#decisions)).
 - [ ] Legal review of `ee/LICENSE` before a release that ships `ee/` code. `v0.1.0-rc.1` ships none.
 

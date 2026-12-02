@@ -5,7 +5,7 @@ import ThemeToggle from '../components/ThemeToggle.astro';
 import Wordmark from '../components/Wordmark.astro';
 import { analyticsFrom } from '../lib/analytics';
 import { documentTitle, ogImagePath, type PageMeta } from '../lib/pages';
-import { nav, placeholders, site } from '../site.config';
+import { nav, owner, site } from '../site.config';
 
 interface Props {
   page: PageMeta;
@@ -208,7 +208,7 @@ function current(href: string): 'page' | 'true' | undefined {
           {site.trademarks.slice(0, -1).join(', ')}, and {site.trademarks.at(-1)} are trademarks of
           their owners. {site.name} is not affiliated with or endorsed by them.
         </p>
-        <p>Copyright 2026 {placeholders.legalEntity} and the Zentri contributors.</p>
+        <p>Copyright 2026 {owner.legalEntity} and the Zentri contributors.</p>
       </div>
     </footer>
     <script is:inline>

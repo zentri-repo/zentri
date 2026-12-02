@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { placeholders } from '../../src/site.config';
+import { owner } from '../../src/site.config';
 
 const siteRoot = fileURLToPath(new URL('../../', import.meta.url));
 const binary = /\.(png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf)$/;
@@ -33,12 +33,12 @@ describe('site text', () => {
     expect(files.filter((f) => f.text.includes('—')).map((f) => f.path)).toEqual([]);
   });
 
-  it('keeps every placeholder in src/site.config.ts', () => {
-    for (const value of Object.values(placeholders)) {
-      expect(value).toMatch(/^<[A-Z][A-Z0-9_]{2,}>$/);
+  it('leaves no unfilled placeholder', () => {
+    for (const value of Object.values(owner)) {
+      expect(value).not.toMatch(/<[A-Z][A-Z0-9_]{2,}>/);
     }
     const holders = files.filter((f) => /<[A-Z][A-Z0-9_]{2,}>/.test(f.text)).map((f) => f.path);
-    expect(holders).toEqual(['src/site.config.ts']);
+    expect(holders).toEqual([]);
   });
 
   it('keeps the space between a word and an inline element across a line break', () => {

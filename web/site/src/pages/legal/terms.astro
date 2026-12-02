@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import Prose from '../../layouts/Prose.astro';
 import { pages } from '../../lib/pages';
-import { labels, placeholders as p, site } from '../../site.config';
+import { labels, owner as p, site } from '../../site.config';
 ---
 
 <Prose
@@ -12,8 +12,8 @@ import { labels, placeholders as p, site } from '../../site.config';
 >
   <h2>Who runs this site</h2>
   <p>
-    {p.legalEntity}, registered in {p.country}, runs this website. Its address is {p.address}. You
-    can reach it at <a href={`mailto:${p.contactEmail}`}>{p.contactEmail}</a>.
+    {p.legalEntity}, based in {p.country}, runs this website. The address is {p.address},{' '}
+    {p.country}. You can reach it at <a href={`mailto:${p.contactEmail}`}>{p.contactEmail}</a>.
   </p>
 
   <h2>The software has its own licenses</h2>

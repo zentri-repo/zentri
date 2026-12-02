@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
 import { securityTxt } from '../../src/lib/security-txt';
-import { placeholders, site } from '../../src/site.config';
+import { owner, site } from '../../src/site.config';
 
 const text = securityTxt({
-  email: placeholders.securityEmail,
+  email: owner.securityEmail,
   siteUrl: site.url,
   expires: site.securityTxtExpires,
 });
@@ -23,7 +23,7 @@ describe('security.txt', () => {
   const f = fields(text);
 
   it('has the fields RFC 9116 requires, once where it says once', () => {
-    expect(f.get('Contact')).toEqual([`mailto:${placeholders.securityEmail}`]);
+    expect(f.get('Contact')).toEqual([`mailto:${owner.securityEmail}`]);
     expect(f.get('Expires')).toHaveLength(1);
     expect(f.get('Preferred-Languages')).toEqual(['en']);
   });

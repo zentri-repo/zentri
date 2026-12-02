@@ -118,10 +118,12 @@ Sign wrangler in with your own account, then make the three projects once.
 
 ```sh
 npx wrangler@4.169.1 login
-npx wrangler@4.169.1 pages project create zentri-site --production-branch main
-npx wrangler@4.169.1 pages project create zentri-docs --production-branch main
-npx wrangler@4.169.1 pages project create zentri-get  --production-branch main
+npx wrangler@4.169.1 pages project create zentri-site --production-branch main --force
+npx wrangler@4.169.1 pages project create zentri-docs --production-branch main --force
+npx wrangler@4.169.1 pages project create zentri-get  --production-branch main --force
 ```
+
+`--force` keeps each project on Cloudflare Pages. Without it, wrangler 4.169 tries to turn the command into a Workers deploy and fails. Later `pages deploy` commands need no flag once the project exists.
 
 Each project gets `<name>.pages.dev`. If Cloudflare adds a suffix because the name is taken, use the name it shows in step 9.
 
