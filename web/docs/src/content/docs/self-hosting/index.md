@@ -13,7 +13,7 @@ A Zentri install needs one coordinator and one Postgres database. Everything els
 | --- | --- | --- | --- | --- |
 | Coordinator (`zentri-server`) | Yes | Built from this repository | 8080 | Holds sessions, claims, intents, questions and the audit log. Serves the HTTP API and MCP. |
 | Postgres | Yes | 16, with the `vector` (pgvector) and `pg_trgm` extensions | 5432 | Stores everything. Compose uses the `pgvector/pgvector:pg16` image. |
-| Model server | No | Ollama 0.40.17 in Compose, or any OpenAI-compatible API | 11434 for Ollama | Embeds intents and runs the LLM judge. Without one, the offline hash embedder runs. |
+| Model server | No | Ollama 0.40.19 in Compose, or any OpenAI-compatible API | 11434 for Ollama | Embeds intents and runs the LLM judge. Without one, the offline hash embedder runs. |
 | Slack bot | No | Node 22.19 or later | None in Socket Mode, 3000 in HTTP mode | Lets people who never open a terminal send requests, answer questions and review decisions from Slack. |
 | GitHub check | No | | None | Calls the merge check from a pull request job. |
 | Engineer machines | Yes | `zt`, git 2.31 or later, tmux 3.2 or later, and an agent CLI | None | Start agent sessions and talk to the coordinator. |
@@ -102,15 +102,15 @@ The coordinator role cannot delete snapshots, plans or audit rows, and no job pr
 
 ### Model host
 
-The one measured figure is for the model host. ADR-0006 ran the intent check on a 16 GB laptop with 10 CPU cores and no GPU. It used Ollama 0.40.17 in Docker, `embeddinggemma:300m` for embeddings and `qwen3:4b-instruct` as the judge, one call at a time, with the 5 s timeout. Over 164 checks:
+The one measured figure is for the model host. ADR-0006 ran the intent check on a 16 GB laptop with 10 CPU cores (4 performance and 6 efficiency) and no GPU. It used Ollama 0.40.19 in Docker with the Compose settings, 4 threads per model and both models kept loaded, `embeddinggemma:300m` for embeddings and `qwen3:4b-instruct` as the judge, one call at a time, with the 5 s timeout. Over 863 checks on four labeled sets, the range across the sets was:
 
 | Measure | Time |
 | --- | --- |
-| Median | 5.5 s |
-| 95th percentile | 10.4 s |
-| Maximum | 14.7 s |
+| Median | 4.2 to 5.6 s |
+| 95th percentile | 9.1 to 12.1 s |
+| Maximum | 18.9 s |
 
-29 of 514 judge calls timed out. A check that times out falls back and counts in `zentri_intent_degraded_total`. These figures come from one machine with one call at a time. They do not tell you how the model host behaves with many sessions at once.
+82 of 2,506 judge calls failed, and more of them when other work loaded the laptop. Before Ollama ran on 4 threads, 17% to 38% did. Set `OLLAMA_THREADS` to your number of performance cores. A check that times out falls back and counts in `zentri_intent_degraded_total`. These figures come from one machine with one call at a time. They do not tell you how the model host behaves with many sessions at once.
 
 ## Limitations
 

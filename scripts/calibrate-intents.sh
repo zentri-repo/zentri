@@ -13,7 +13,7 @@
 #
 # Other arguments go to `zentri-server intents calibrate`. For example:
 #   --heldout examples/intents/heldout/pairs.jsonl  also score a frozen test
-#             set; repeat it for heldout-v2/pairs.jsonl
+#             set; repeat it for heldout-v2/ and heldout-v3/
 #   --judge   ask the chat model in ZENTRI_LLM_MODEL (on the same Ollama unless
 #             ZENTRI_LLM_BASE_URL is set) about the closest stored tasks of
 #             each check, as the coordinator does
@@ -24,7 +24,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # Keep in step with deploy/docker-compose.yml.
-ollama_image=ollama/ollama:0.40.17
+ollama_image=ollama/ollama:0.40.19
 
 container=false
 args=()
@@ -52,7 +52,9 @@ url=${OLLAMA_URL:-http://127.0.0.1:11434}
 if $container; then
   name="zentri-calibrate-ollama-$$"
   docker volume create "$name" >/dev/null
-  docker run -d --rm --name "$name" -v "$name:/root/.ollama" -p 127.0.0.1::11434 "$ollama_image" >/dev/null
+  # The same runner settings as the Compose service.
+  docker run -d --rm --name "$name" -v "$name:/root/.ollama" -p 127.0.0.1::11434 \
+    -e LLAMA_ARG_THREADS="${OLLAMA_THREADS:-4}" -e OLLAMA_KEEP_ALIVE=-1 "$ollama_image" >/dev/null
   port=$(docker port "$name" 11434/tcp | head -n1 | sed 's/.*://')
   url="http://127.0.0.1:$port"
   for _ in $(seq 1 60); do

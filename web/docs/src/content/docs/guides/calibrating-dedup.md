@@ -94,30 +94,30 @@ Add `--json` for the full report.
 The shipped semantic setup is `embeddinggemma:300m` for embeddings and `qwen3:4b-instruct` as the judge. These are the commands behind ADR-0006's shipped rows. `--ollama-container` starts a throwaway Ollama on a random local port, pulls the models, and removes the container and its volume afterwards:
 
 ```sh
-H="--heldout examples/intents/heldout/pairs.jsonl --heldout examples/intents/heldout-v2/pairs.jsonl"
+H="--heldout examples/intents/heldout/pairs.jsonl --heldout examples/intents/heldout-v2/pairs.jsonl --heldout examples/intents/heldout-v3/pairs.jsonl"
 ZENTRI_EMBED_MODEL=embeddinggemma:300m ZENTRI_LLM_MODEL=qwen3:4b-instruct ZENTRI_MODEL_TIMEOUT=5s \
   scripts/calibrate-intents.sh --ollama-container --judge --judge-floor 0.4 --judge-ceiling 0.95 --judge-top 3 $H
 ```
 
-Drop `--ollama-container` to use an Ollama that already answers at `OLLAMA_URL`, which defaults to `http://127.0.0.1:11434`. Drop `--judge` and its flags to score the embedder alone.
+Drop `--ollama-container` to use an Ollama that already answers at `OLLAMA_URL`, which defaults to `http://127.0.0.1:11434`. The throwaway container runs each model on 4 threads (`OLLAMA_THREADS` changes that) and keeps both loaded, as the Compose service does, so give your own Ollama the same settings before you compare latency. Drop `--judge` and its flags to score the embedder alone.
 
-- A check makes 3 to 6 chat calls when every candidate is in the judge's band. At 5 s, ADR-0006 measured a median check of 5.3 to 5.8 s on a laptop CPU.
+- A check makes 3 to 6 chat calls when every candidate is in the judge's band. At 5 s, ADR-0006 measured a median check of 4.2 to 5.6 s on a laptop CPU, with Ollama on 4 threads.
 - `--cache DIR` keeps model answers on disk, so a rerun is fast. Latency means nothing in a cached run.
 - `ZENTRI_MODEL_TIMEOUT` is the per-call limit. The shipped value is 5 s. All the model calls of one check also share a 25 s budget.
 - A reasoning model needs `ZENTRI_LLM_REASONING_EFFORT=none`. The judge allows 32 completion tokens.
 
-What ADR-0006 measured on 2026-11-28, CPU only:
+What ADR-0006 measured on 2026-12-01, CPU only, with Ollama on 4 threads:
 
 | Set | Setup | Macro F1 | `active_duplicate` precision / recall |
 | --- | --- | ---: | --- |
 | Training, 349 pairs | `hash`, no judge | 0.565 | 1.000 / 0.368 |
-| Training, 349 pairs | `embeddinggemma:300m` + judge, 5 s (shipped) | 0.678 | 1.000 / 0.528 |
-| Held-out v2, 174 pairs | `hash`, no judge | 0.403 | 0.857 / 0.231 |
-| Held-out v2, 174 pairs | `embeddinggemma:300m` + judge, 5 s (shipped) | 0.703 | 0.879 / 0.558 |
-| Held-out v2, 174 pairs | `embeddinggemma:300m` + judge, 25 s | 0.788 | 0.911 / 0.788 |
+| Training, 349 pairs | `embeddinggemma:300m` + judge, 5 s (shipped) | 0.760 | 0.952 / 0.755 |
+| Held-out v2, 174 pairs | `embeddinggemma:300m` + judge, 5 s (shipped) | 0.806 | 0.896 / 0.827 |
+| Held-out v3, 176 pairs | `hash`, no judge | 0.356 | 0.727 / 0.133 |
+| Held-out v3, 176 pairs | `embeddinggemma:300m` + judge, 5 s (shipped) | 0.767 | 0.905 / 0.633 |
 
-:::caution[The precision floor was missed on fresh data]
-On held-out v2, which nothing was fitted on, the shipped setup's `active_duplicate` precision was 0.879, under the 0.95 the rule holds on the training set. At 5 s, many judge calls time out on slow hardware, and a failed call keeps the threshold verdict. ADR-0006 found that the 5 s precision on its training set came from those timeouts, not from the judge. Measure on your own hardware before you rely on these numbers.
+:::caution[The target was missed on fresh data]
+On held-out v3, which nothing was fitted on and which was scored once, the shipped setup's `active_duplicate` precision was 0.905 and its recall 0.633. The target is 0.95 and 0.80. Four of v3's six false duplicates and false finished work came from a ticket named in passing, which the judge never reads. A judge call that fails keeps the threshold verdict, and failures rise with the host's load: 3% of calls failed in ADR-0006's run, against 17% to 38% before Ollama ran on 4 threads. Measure on your own hardware before you rely on these numbers.
 :::
 
 ## 5. Check against a held-out set
@@ -249,7 +249,7 @@ This threshold is not a project setting. It is the constant `NearDuplicateSimila
 | Symptom | Cause and fix |
 | --- | --- |
 | `=== ollama embedder: nothing answers at ..., skipped` | No Ollama at `OLLAMA_URL`. Start one, or pass `--ollama-container`. |
-| Many judge calls fail and recall drops | The 5 s per-call timeout is too short for your hardware. Compare runs at a longer `ZENTRI_MODEL_TIMEOUT`. A longer timeout also makes each check slower. |
+| Many judge calls fail and recall drops | Ollama may run on too many threads, or unload the judge between checks. Set `LLAMA_ARG_THREADS` on the Ollama container to your number of performance cores (`OLLAMA_THREADS` in `deploy/.env` for Compose), and `OLLAMA_KEEP_ALIVE=-1`. If calls still fail, the 5 s per-call timeout is too short for your hardware. Compare runs at a longer `ZENTRI_MODEL_TIMEOUT`, which also makes each check slower. |
 | A reasoning model's judge calls all fail | Set `ZENTRI_LLM_REASONING_EFFORT=none`. |
 | The PUT returns 400 | The body breaks a rule in step 7, or names an unknown field. The `error.message` says which. |
 | The PUT returns 403 | Your role is below lead. |
@@ -261,7 +261,7 @@ This threshold is not a project setting. It is the constant `NearDuplicateSimila
 - All the labeled sets are synthetic. No real project's prompts have been measured.
 - Hosted embedders such as OpenAI's `text-embedding-3` models, and hosted chat models, were not measured.
 - Concurrent checks were not measured. Ollama answered one call at a time, so checks from several users queue behind each other.
-- No measured setup reached the 0.95 duplicate precision floor on both held-out sets.
+- No measured setup reached both 0.95 duplicate precision and 0.80 recall on a held-out set.
 - No `zt` command reads or sets thresholds.
 - The symbol threshold is compiled in and is the same for every project.
 

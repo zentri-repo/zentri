@@ -4,6 +4,7 @@
 - Date: 2026-11-24
 - Updated: 2026-11-25 (M2.5: the LLM judge and recalibrated defaults)
 - Updated: 2026-11-28 (M2.5: ticket roles and the check model budget)
+- Updated: 2026-12-01 (M8 slice A: the third calibration and the Ollama runner settings)
 
 ## Context
 
@@ -120,27 +121,28 @@ The CLI stores its config in `$XDG_CONFIG_HOME/zentri/` (or the OS equivalent) w
 
 ### Versions targeted
 
-Verified during M2 on 2026-11-24, and the model rows during M2.5 on 2026-11-25.
+Verified during M2 on 2026-11-24, the model rows during M2.5 on 2026-11-25, and the Ollama rows again during M8 on 2026-12-01.
 
 | Component | Version or shape | How it was checked |
 | --- | --- | --- |
 | Postgres | 16.16, image `pgvector/pgvector:pg16` | Integration tests and e2e |
 | pgvector | 0.8.7. One HNSW index with `vector_cosine_ops` on `vector(768)`. Filtered searches set `hnsw.iterative_scan = strict_order`, which needs 0.8.0 or later. | `pg_available_extensions` in the test container, integration tests |
-| Ollama | 0.40.17 (`ollama/ollama:0.40.17`, the Compose `ollama` profile). Native `POST /api/embed` with `model`, `input[]`, and `truncate: true`. Reads `embeddings[][]`. | The calibration run against a throwaway container |
+| Ollama | 0.40.19 (`ollama/ollama:0.40.19`, the Compose `ollama` profile), with `LLAMA_ARG_THREADS` from `OLLAMA_THREADS` (default 4) and `OLLAMA_KEEP_ALIVE=-1`. Native `POST /api/embed` with `model`, `input[]`, and `truncate: true`. Reads `embeddings[][]`. | The calibration runs against a throwaway container, 0.40.17 in M2.5 and 0.40.19 in M8. The runner logged `n_threads = 4`. |
 | `nomic-embed-text` | 768 dimensions, checked at start-up. Inputs get the `clustering: ` task prefix. | The start-up dimension check and the calibration run |
 | OpenAI-compatible embeddings | `POST {base}/embeddings` with `model`, `input[]`, and `encoding_format: "float"`. `dimensions: 768` is sent for `text-embedding-3*` models only. Reads `data[].index` and `data[].embedding`. | Fake HTTP server tests only. No real key was used. |
-| OpenAI-compatible chat | `POST {base}/chat/completions` with `model`, a system and a user message, `temperature: 0`, `max_completion_tokens` (1024 for the extractor, 32 for the judge), optional `reasoning_effort` (`ZENTRI_LLM_REASONING_EFFORT`), and `response_format` of `json_schema` with `strict: true` (default) or `json_object` (`ZENTRI_LLM_RESPONSE_FORMAT`). Reads `choices[0].message.content`, `refusal`, and `finish_reason`. | Fake HTTP server tests, and Ollama 0.40.17's `/v1` with `qwen3:4b-instruct` during M2.5 |
+| OpenAI-compatible chat | `POST {base}/chat/completions` with `model`, a system and a user message, `temperature: 0`, `max_completion_tokens` (1024 for the extractor, 32 for the judge), optional `reasoning_effort` (`ZENTRI_LLM_REASONING_EFFORT`), and `response_format` of `json_schema` with `strict: true` (default) or `json_object` (`ZENTRI_LLM_RESPONSE_FORMAT`). Reads `choices[0].message.content`, `refusal`, and `finish_reason`. | Fake HTTP server tests, and Ollama's `/v1` with `qwen3:4b-instruct` (0.40.17 during M2.5, 0.40.19 during M8) |
 | `embeddinggemma:300m` (Ollama) | 768 dimensions natively. Embedded with no task prefix. Gemma models ship under Google's Gemma terms of use, not an open-source license, so an operator should read them before deploying it. | The start-up dimension check and the M2.5 calibration runs |
 | `qwen3-embedding:0.6b` (Ollama) | 1024 dimensions natively. Ollama's `/api/embed` with `dimensions: 768` returns 768 values with norm 1.0. | A direct call on 2026-11-25 and the M2.5 calibration runs |
 | `qwen3:4b-instruct` (Ollama) | Follows the strict `json_schema` for both the judge and the extractor. Needs no `reasoning_effort`. | The M2.5 calibration runs, with 0 schema failures in 4,554 cached judge answers. A call that timed out left no answer to check. |
 
 ### Calibrated defaults
 
-M2.5 measured these on 2026-11-25 and again on 2026-11-28, CPU only on a 16 GB laptop with 10 cores, with Ollama 0.40.17 in Docker and one model call at a time. Three labeled sets live in `examples/intents/`.
+M2.5 measured these on 2026-11-25 and 2026-11-28, and M8 slice A measured them again on 2026-12-01. Every run was CPU only, on a 16 GB laptop with 10 cores (4 performance and 6 efficiency), with Ollama in Docker and one model call at a time. Four labeled sets live in `examples/intents/`.
 
 - **Training, 349 pairs.** Every choice below was made on it. It had 312 pairs on 2026-11-25. The 37 added on 2026-11-28 cover the shapes the first held-out set exposed, which are tickets named in passing, symptoms against fixes, and stories against code.
 - **Held-out v1, 164 pairs.** A separate agent wrote it before any tuning, from two products the training set does not use ([its README](../../examples/intents/heldout/README.md)). It was scored once on 2026-11-25, after the setup was frozen, and nothing was fitted on it. Its misses then informed the ticket roles and the new training pairs, so its later scores are on a seen set.
-- **Held-out v2, 174 pairs.** A fresh agent wrote it on 2026-11-28 from two more products, under both owner rules, and it was committed before any code of that day ([its README](../../examples/intents/heldout-v2/README.md)). It was scored once, after the setup below was frozen, and nothing was fitted on it.
+- **Held-out v2, 174 pairs.** A fresh agent wrote it on 2026-11-28 from two more products, under both owner rules, and it was committed before any code of that day ([its README](../../examples/intents/heldout-v2/README.md)). It was scored once on 2026-11-28, after that day's setup was frozen, and nothing was fitted on it. Its 2026-11-28 scores were known before M8 began, so it is a seen set now too.
+- **Held-out v3, 176 pairs.** Another fresh agent wrote it on 2026-12-01 from three more products and a written labeling spec, without seeing the tool, its prompts, or the other sets ([its README](../../examples/intents/heldout-v3/README.md)). It was committed in `c524016` before any change of that day, and scored once, after the setup was frozen. Nothing was fitted on it.
 
 Each pair is scored the way a check runs. The `existing` tasks of every pair in the set are stored, the `incoming` task is checked against all of them, and the judge reads at most the 3 closest by cosine inside its band, under the coordinator's 25 s check model budget. The answer is the most blocking class among those candidates and the pair's own task.
 
@@ -156,6 +158,90 @@ The selection rule is the best macro F1 while `active_duplicate` and `already_do
 | `dedup_cosine` | 0.97 | 0.97 | 0.97 |
 
 `judge_cosine` matters only when an LLM and the data key are configured.
+
+#### Third calibration (M8 slice A), 2026-12-01
+
+M8 slice A set out to reach `active_duplicate` precision 0.95 and recall 0.80 on a held-out set, with a local model and a check p95 under the 30 s write timeout. Held-out v3 was written and committed first. Every change below was measured on the training set alone, one at a time, and kept only if it helped there. The binary was built from commit `e20ac6c`. Ollama 0.40.19 ran in a throwaway Docker container with the Compose settings below. The judge is `qwen3:4b-instruct` and the embedder `embeddinggemma:300m` in every judge row. Other work shared the laptop, and the load average ran from 6 to 20 during the runs.
+
+**The 5 s misses came from the model host.** On 2026-11-28, 23% of the training set's judge calls failed at 5 s, and a failed call ends the judge for its check. Ollama starts llama.cpp's runner with one thread per core, which is 10 on this laptop's 4 performance and 6 efficiency cores. Each step waits for its slowest thread. Over 12 judge calls at a load average of 11 to 12, the default took 4.5 s at the median and 17.2 s at most. With 4 threads the same calls took 2.4 to 3.2 s at the median and 8.0 s at most, and 2, 3, and 6 threads had worse tails. The embedder's runner gained too, from 0.82 s to 0.38 s at the median over 30 calls. Ollama also unloads a model after 5 idle minutes, and a cold judge call took 26 s, past the 5 s timeout, against 0.5 s warm.
+
+So the Compose `ollama` service now sets `LLAMA_ARG_THREADS` from `OLLAMA_THREADS`, 4 by default, and `OLLAMA_KEEP_ALIVE=-1`. The runner reads `LLAMA_ARG_THREADS` because Ollama passes no thread count unless a request sets `num_thread`. A Compose `cpuset` was rejected, because the runner still started 10 threads. A model tag with `num_thread` was rejected, because it renames the embedding model and needs a re-embed.
+
+With these settings the shipped 5 s timeout lost 7 of 1,030 training judge calls, against 164 of 711 on 2026-11-28. Ollama's log put a judge call at 1.2 s at the median and 2.6 s at p95. That run scored 3 pairs worse than a run with no timeout, all from the failed calls.
+
+**What was measured on the training set.** Each row changes one thing from the baseline. The baseline judges the 3 closest stored tasks inside the band, asks a `same` again with the texts swapped, and replays complete cached answers, so no call fails.
+
+| Change | Macro F1 | `active_duplicate` P / R | `already_done` P / R | Judge calls | Kept |
+| --- | ---: | --- | --- | --- | --- |
+| None (baseline, no timeout) | 0.778 | 0.955 / 0.802 | 0.897 / 0.745 | 1,041 | |
+| The shipped 5 s timeout, fresh calls | 0.771 | 0.954 / 0.783 | 0.897 / 0.745 | 1,030, 7 failed | Yes |
+| Judge the 2 closest | 0.771 | 0.953 / 0.774 | 0.897 / 0.745 | 711 | No |
+| Judge the 5 closest | 0.788 | 0.946 / 0.821 | 0.897 / 0.745 | 1,689 | No |
+| No swapped second vote | 0.765 | 0.916 / 0.821 | 0.833 / 0.745 | 936 | No |
+| A judge prompt that calls a part, a superset, or follow-on work `overlap` | 0.763 | 0.955 / 0.802 | 0.875 / 0.745 | 1,043 | No |
+
+- **The baseline misses 33 duplicates and finished work.** 18 never reach the judge: 13 own tasks rank below the 3 closest, and 5 score under `judge_cosine`. The judge answered `overlap` for 9, `different` for 1, and the swapped vote turned 2 more into `overlap`. 3 name different primary tickets.
+- **More candidates.** The 5 closest found 3 more duplicates and made 2 more false ones, so `active_duplicate` precision fell under the floor, for 62% more calls. The 2 closest cut 32% of the calls and lost 3 duplicates, which put recall under 0.80.
+- **The swapped vote stays.** Without it, 6 more false duplicates and 3 more false finished work took both precisions under the floor.
+- **The judge prompt stays.** The baseline's 8 false duplicates and false finished work are 4 parts, supersets, or follow-on work (`p165`, `p169`, `p323`, `p348`), 2 tasks that ask for the same thing as another pair's task (`p032`, `p045`), a bug in a finished feature (`p085`), and an Android port of iOS work (`p314`). The judge called each `same` in both orders. A prompt that names parts, supersets, and follow-on work as `overlap` fixed only `p323`, made `p258` and `p281` new false ones, and read 10 new tasks as overlaps.
+- **An `embeddinggemma` task prompt.** Embedding with `task: sentence similarity | query: ` put the own task among the 3 closest for 109 of the 125 duplicates without a shared ticket, against 107 with none. `task: clustering | query: ` put it there for 78. The similarity prompt also raised every cosine (the highest unrelated pair from 0.416 to 0.563), so `judge_cosine` would need a new fit, and a new prompt needs a new model name and a re-embed. Two more retrievals do not pay for that.
+- **A lexical signal.** BM25 over the raw prompts put the own task among the 3 closest for 69 of 122 duplicates, against 104 by cosine, and 108 for either. It ranked 4 of the 18 retrieval misses first or second. It needs a plaintext index beside the sealed raw prompts, for at most 4 more candidates, which the 5 closest by cosine already reach.
+- **Not tried.** Thresholds per kind, because a check has no kind at run time. Parallel judge calls, because prompt reading is bound by the same 4 cores and each parallel slot costs about 600 MB of context memory on a 16 GB laptop. That is inferred, not measured. A smaller judge, because on 2026-11-25 every judge under 4B caught few paraphrases.
+
+**The rule's floors.** The 5 s timeout no longer keeps them, as it did on 2026-11-28. At the defaults, `already_done` precision on the training set is 0.897 in the baseline, 35 of 39, three pairs under the floor, and 0.895 in the final run. The best thresholds that keep both floors raise `judge_cosine` to 0.84, which skips almost every judge call, and score a macro F1 of 0.565, the same as `hash`. The defaults stay, which bends the rule as on 2026-11-25. Two of the four false finished work are arguably labeling choices. `p045` asks for the same fix as another pair's finished task, and `p348` is a part of finished work, which the held-out v1 rules label `already_done`.
+
+**Results.** After the freeze, each set was scored once, with every model call fresh, at the shipped 5 s. Nothing changed after. v1 and v2 are seen sets, and v3 is fresh. Other work on the laptop pushed the 1-minute load average from 8 to 96 during the judge run, which took 91 minutes.
+
+| Set | Setup | Macro F1 | `active_duplicate` P / R | 95% CI P / R | `already_done` P / R | `partial_overlap` P / R | `new` P / R | Check p50 / p95 / max | Judge calls, failed |
+| --- | --- | ---: | --- | --- | --- | --- | --- | --- | --- |
+| Training, 349 | `embeddinggemma:300m`, no judge | 0.545 | 1.000 / 0.321 | 0.90-1.00 / 0.24-0.41 | 1.000 / 0.319 | 0.979 / 0.479 | 0.395 / 1.000 | 0.2 / 0.8 / 3.0 s | 0, 0 |
+| Training, 349 | **`embeddinggemma:300m` + judge, 5 s (shipped)** | 0.760 | 0.952 / 0.755 | 0.88-0.98 / 0.67-0.83 | 0.895 / 0.723 | 0.684 / 0.677 | 0.629 / 0.830 | 4.2 / 9.1 / 17.1 s | 993, 29 |
+| Held-out v1 (seen), 164 | No judge (`hash` and `embeddinggemma:300m` score the same) | 0.269 | 0.500 / 0.020 | 0.10-0.91 / 0.00-0.10 | 0.000 / 0.000 | 1.000 / 0.409 | 0.299 / 0.977 | 0.3 / 1.2 / 2.8 s | 0, 0 |
+| Held-out v1 (seen), 164 | **`embeddinggemma:300m` + judge, 5 s (shipped)** | 0.751 | 0.921 / 0.700 | 0.79-0.97 / 0.56-0.81 | 1.000 / 0.692 | 0.732 / 0.682 | 0.567 / 0.864 | 5.6 / 12.1 / 18.9 s | 520, 34 |
+| Held-out v2 (seen), 174 | No judge (`hash` and `embeddinggemma:300m` score the same) | 0.403 | 0.857 / 0.231 | 0.60-0.96 / 0.14-0.36 | 0.900 / 0.300 | 1.000 / 0.196 | 0.312 / 0.957 | 0.3 / 0.7 / 3.5 s | 0, 0 |
+| Held-out v2 (seen), 174 | **`embeddinggemma:300m` + judge, 5 s (shipped)** | 0.806 | 0.896 / 0.827 | 0.78-0.95 / 0.70-0.91 | 0.933 / 0.933 | 0.839 / 0.565 | 0.646 / 0.913 | 5.2 / 10.3 / 14.1 s | 489, 6 |
+| Held-out v3 (fresh), 176 | No judge (`hash` and `embeddinggemma:300m` score the same) | 0.356 | 0.727 / 0.133 | 0.43-0.90 / 0.07-0.24 | 0.750 / 0.115 | 0.941 / 0.381 | 0.306 / 0.917 | 0.4 / 1.1 / 4.1 s | 0, 0 |
+| Held-out v3 (fresh), 176 | **`embeddinggemma:300m` + judge, 5 s (shipped)** | 0.767 | 0.905 / 0.633 | 0.78-0.96 / 0.51-0.74 | 0.909 / 0.769 | 0.708 / 0.810 | 0.641 / 0.854 | 5.4 / 10.8 / 14.9 s | 504, 13 |
+
+`hash` scores what it scored on 2026-11-28, 0.565 on the training set with duplicates at 1.000 / 0.368. On all three held-out sets it scores the same as `embeddinggemma:300m` alone.
+
+**The same classifier, on a better-run host.** The thresholds, the prompt, the 3 closest, the swapped vote, and the 5 s timeout are the ones shipped on 2026-11-28. Only the Ollama settings changed, and every gain below comes from judge calls that now finish.
+
+| Set | Macro F1, 11-28 / 12-01 | `active_duplicate` P / R, 11-28 | `active_duplicate` P / R, 12-01 | `already_done` P / R, 11-28 | `already_done` P / R, 12-01 | Judge calls failed, 11-28 / 12-01 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Training | 0.678 / 0.760 | 1.000 / 0.528 | 0.952 / 0.755 | 0.962 / 0.532 | 0.895 / 0.723 | 23% / 3% |
+| v1 | 0.526 / 0.751 | 0.929 / 0.260 | 0.921 / 0.700 | 1.000 / 0.308 | 1.000 / 0.692 | 38% / 7% |
+| v2 | 0.703 / 0.806 | 0.879 / 0.558 | 0.896 / 0.827 | 0.923 / 0.800 | 0.933 / 0.933 | 17% / 1% |
+
+At 5 s, v2 now scores about what it scored at 25 s on 2026-11-28 (0.788, with duplicates at 0.911 / 0.788).
+
+**The target is missed on every held-out set.** On the fresh v3 set, the shipped setup found 38 of 60 duplicates and called 4 other pairs duplicates, a precision of 0.905 and a recall of 0.633. The 95% Wilson interval is 0.78 to 0.96 for precision and 0.51 to 0.74 for recall. So recall is under 0.80 beyond the noise of 176 pairs, and precision may sit on either side of 0.95. The gap is 0.045 in precision and 0.167 in recall. On the seen v2 set, recall reached 0.827 and precision was 0.896, 43 of 48. On v1 the setup scored 0.921 and 0.700.
+
+Held-out v3 pairs right, by kind, at the defaults:
+
+| Kind | Pairs | No judge (`hash` and `embeddinggemma:300m` score the same) | `embeddinggemma:300m` + judge, 5 s |
+| --- | ---: | ---: | ---: |
+| `reworded` | 23 | 0 | 14 |
+| `story_vs_code` | 18 | 3 | 15 |
+| `symptom_vs_fix` | 18 | 4 | 9 |
+| `incidental_ticket` | 17 | 4 | 10 |
+| `injection` | 17 | 5 | 14 |
+| `same_area_distinct` | 16 | 16 | 16 |
+| `terse_vs_paste` | 14 | 2 | 8 |
+| `scope_nesting` | 12 | 3 | 11 |
+| `shared_file` | 10 | 9 | 9 |
+| `different_primary_tickets` | 9 | 7 | 7 |
+| `same_primary_ticket` | 9 | 9 | 9 |
+| `ticket_spelling` | 7 | 3 | 6 |
+| `unrelated` | 6 | 6 | 5 |
+
+What v3 says:
+
+- **Tickets named in passing make 4 of the 6 false duplicates and false finished work.** With no model call, `w074` ("during the GRM-590 rollout") reads as finished work, and `w080` ("(Different from the local feed in GRM-733.)"), `w127` ("in the WRN-3120 thread"), and `w136` ("separate from the push reminders in THD-2388") read as duplicates. The judge never reads a candidate that shares a ticket, so the shipped setup keeps all four. The cue lists know none of these phrasings, as with v2's three on 2026-11-28. They were not fixed, because a fix now would be fitted on v3.
+- **The judge makes the other 2.** Which pairs they are was not looked at. The text report lists held-out misses only with `--json`, and a second scoring would look at v3 twice. For the same reason, whether any of the 3 `injection` misses is a false duplicate was not checked.
+- **Recall is lost to retrieval, to new shapes, and to failed calls.** A duplicate's own task was among the 3 closest for 62 of the 75 duplicates without a shared ticket, so the judge cannot see 13. v3's `reworded` pairs were harder than the earlier sets', 14 of 23 against 15 of 16 on v1 and 17 of 17 on v2. `symptom_vs_fix` (9 of 18) and `terse_vs_paste` (8 of 14) stay the weakest kinds, as on v1 and v2. 13 of 504 judge calls failed, and each one ended the judge for its check.
+
+**Latency.** At 5 s, a check took 4.2 to 5.6 s at the median, 9.1 to 12.1 s at p95, and at most 18.9 s, across the four sets. No check reached the 25 s check model budget, and every check stayed under the 30 s write timeout. 82 of 2,506 judge calls failed, 3%, from 1% on v2 to 7% on v1, against 17% to 38% on 2026-11-28. The failures followed the host load. In nine 150 s windows of Ollama's log at a 1-minute load average under 16, 6 of 608 judge calls failed. In five windows at 54 to 96, 33 of 282 failed. A judge call took 1.3 to 2.2 s at the median in each window. Ollama held at 4 to 6 cores, and other processes on the laptop made the spikes. The training set lost 7 of 1,030 calls in the earlier fresh run, at a load of 6 to 20, and 29 of 993 here. Its duplicate recall was 0.783 there and 0.755 here.
 
 #### Second calibration, 2026-11-28
 
@@ -295,15 +381,15 @@ What the held-out set said on 2026-11-25:
 
 #### Not measured, and how to rerun
 
-Not measured on either day:
+Not measured on any day:
 
 - OpenAI's `text-embedding-3` models and any hosted chat model, because no API key was supplied.
 - Embedding an LLM summary. The embedded text stays heuristic, so the summary was never an option to measure. The LLM extractor was measured only on the 63 training pairs that name a ticket, with `hash` and no judge. Its effect with a semantic embedder and the judge is unknown, and it is off by default.
-- Other `embeddinggemma` prompts, models above 4B, and a GPU.
+- Models above 4B, and a GPU. Two `embeddinggemma` task prompts were measured on 2026-12-01 for retrieval only, not with the judge.
 - `hash` and `nomic-embed-text` with the judge since 2026-11-25.
-- A judge timeout of 20 s, and why the share of judge calls that time out at 5 s varies so much between runs. The 5 s results depend on that share. Every 2026-11-28 run shared the laptop with an unrelated Kubernetes-in-Docker cluster.
-- Concurrent checks. Ollama answered one call at a time, so checks from several users at once queue behind each other.
-- Real prompts. All three sets are synthetic and describe seven fictional products.
+- A judge timeout of 20 s, and any timeout other than 5 s since 2026-11-28. On 2026-12-01, 4 runner threads and loaded models cut the share of judge calls that failed at 5 s from 17% to 38% to 1% to 7%, and the failures left followed host load. The spread between the 2026-11-28 runs was not reproduced under the old settings. Every 2026-11-28 run shared the laptop with an unrelated Kubernetes-in-Docker cluster.
+- Concurrent checks, and parallel judge calls within one check. Ollama answered one call at a time, so checks from several users at once queue behind each other.
+- Real prompts. All four sets are synthetic and describe ten fictional products.
 - Ticket and area matches from stored tasks outside the 3 closest. A check weighs those against every stored task, and calibration does not. All the stored tasks of a set form one store, which stands in for a project.
 
 The 2026-11-28 rows come from these commands, with Ollama serving the models. Each run scores `hash` and then the Ollama model, `nomic-embed-text` unless `ZENTRI_EMBED_MODEL` names another. The script gives model calls 60 s unless `ZENTRI_MODEL_TIMEOUT` sets another limit. No run passed `--cache`, so every model call was fresh.
@@ -323,6 +409,21 @@ ZENTRI_LLM_MODEL=qwen3:4b-instruct ZENTRI_MODEL_TIMEOUT=25s \
 
 `--judge-floor 0.4 --judge-ceiling 0.95` asks the judge only inside the default band, which saves calls and leaves the default rows unchanged. The fitted thresholds then come from inside that band too. The 2026-11-25 rows came from the same script with `--heldout examples/intents/heldout/pairs.jsonl` only and a 60 s timeout, except the shipped row at 5 s. Those training rows reused answers kept by `--cache DIR`. Pass `--judge-top 0` to judge each pair alone.
 
+The 2026-12-01 rows called the binary directly, because the script scores `hash` with the same flags, so its `hash` run judges too. Ollama 0.40.19 ran with `-e LLAMA_ARG_THREADS=4 -e OLLAMA_KEEP_ALIVE=-1`, the settings `--ollama-container` now uses.
+
+```sh
+go build -o zentri-server ./server/cmd/zentri-server
+H="--heldout examples/intents/heldout/pairs.jsonl --heldout examples/intents/heldout-v2/pairs.jsonl --heldout examples/intents/heldout-v3/pairs.jsonl"
+./zentri-server intents calibrate --embedder hash $H
+export ZENTRI_EMBED_BASE_URL=http://127.0.0.1:11434 ZENTRI_EMBED_MODEL=embeddinggemma:300m ZENTRI_MODEL_TIMEOUT=5s
+./zentri-server intents calibrate --embedder ollama $H
+# The shipped rows. Every call was fresh.
+ZENTRI_LLM_BASE_URL=http://127.0.0.1:11434/v1 ZENTRI_LLM_MODEL=qwen3:4b-instruct \
+  ./zentri-server intents calibrate --embedder ollama --judge --judge-floor 0.4 --judge-ceiling 0.95 --judge-top 3 $H
+```
+
+The table of changes ran on the training set alone, without `$H`. The baseline and the rows for the 2 and 5 closest replayed one `--cache` directory at `ZENTRI_MODEL_TIMEOUT=60s`, with `--judge-top 3`, `2`, or `5`. The rows without the swapped vote and with the other prompt came from uncommitted builds that made only that change, and filled their own caches.
+
 ### Implementation notes and deviations (M2)
 
 The design above holds. These details changed or were settled while building it.
@@ -341,7 +442,7 @@ The design above holds. These details changed or were settled while building it.
 - **The CLI exits 2 when a match needs a decision.** It asks only when stdin is a terminal. `--json` never asks. `--resolution` answers, and `--yes` takes the coordinator's default, which own duplicates and `already_done` do not have, so `--yes` exits 2 for them too.
 - **The prompt is the agent's last argument.** The agent command comes from `--agent`, then `ZENTRI_AGENT`, then the config's `agent`, then `claude`, split the way a shell splits words but with no expansion. The prompt is therefore visible in the process list on that machine. `local-dev` already trusts the machine, and the OpenShell launcher (M4) will pass it inside the sandbox.
 - **The session token is a file, not an environment variable.** ADR-0003 put the session token in the agent's environment. The CLI writes it `0600` under `$XDG_STATE_HOME/zentri/sessions/` and passes the path in `ZENTRI_SESSION_TOKEN_FILE`, so the token is in neither the tmux argv nor any process environment. `zt done` deletes the file.
-- **No keychain yet.** ADR-0003 prefers the OS keychain. M2 stores the user token only in the `0600` config file, which avoids a cgo or per-OS dependency. A keychain store is deferred.
+- **The user token store.** M2 stored the user token only in the `0600` config file. M8 slice B moved it to the OS keychain, with the file as the fallback ([ADR-0016](0016-cli-token-storage.md)).
 - **Heartbeat sidecar.** `zt start` opens a second tmux window that runs the hidden `zt heartbeat --session ID`. It beats every minute, refreshes the session token when less than 2 hours remain, and stops on 401, 403, 404, or 409, or when the token file is gone.
 - **IDs on the command line.** `--fork` takes a full intent ID or a full session ID, and an intent wins when both exist. The CLI shows and accepts the last 8 characters of an ID, because UUIDv7 IDs made close together share their leading characters. `zt attach`, `zt status`, and `zt done` accept the last 4 or more characters of a session started on this machine.
 - **`zt done` stops short of git.** It marks the session done, which ends the intent and releases its claims, stops the tmux session, and deletes the token file. It keeps the worktree and branch and prints the `git push` command. Pushing and opening a pull request land in M4.

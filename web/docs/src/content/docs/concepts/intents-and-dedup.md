@@ -103,7 +103,7 @@ The coordinator stores a raw prompt only when `ZENTRI_DATA_KEY_FILE` names a 32-
 
 The offline default (heuristic extractor and `hash`) catches the same ticket and near-identical wording, but no paraphrase. On 349 labeled training pairs it matched 0 of 73 paraphrases, and a semantic embedder alone did no better.
 
-The documented local setup runs `embeddinggemma:300m` and the `qwen3:4b-instruct` judge on Ollama. On a frozen held-out set, on a laptop without a GPU, it found 29 of 52 active duplicates and called 4 other pairs duplicates (precision 0.879, recall 0.558). A check took 5.7 s at the median and 11.8 s at p95, and 17% of judge calls hit the 5 s timeout. With `ZENTRI_MODEL_TIMEOUT=25s` it found 41 and still called 4 others duplicates (0.911 and 0.788). Both miss the target of 0.95 and 0.80. No OpenAI-compatible endpoint was measured.
+The documented local setup runs `embeddinggemma:300m` and the `qwen3:4b-instruct` judge on Ollama. On a fresh held-out set, scored once on a laptop without a GPU, it found 38 of 60 active duplicates and called 4 other pairs duplicates (precision 0.905, recall 0.633). That misses the target of 0.95 and 0.80. Four of its six false duplicates and false finished work came from a ticket named only in passing, which the judge does not read. A check took 5.4 s at the median and 10.8 s at p95, and 13 of 504 judge calls failed at the 5 s timeout. No OpenAI-compatible endpoint was measured.
 
 ## Use it
 
