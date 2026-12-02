@@ -55,6 +55,7 @@ Optional for the release candidate. The bot is tested against a fake Slack only.
 ## 8. Approve publishing
 
 - [ ] Approve publishing packages and deploying the sites ([NEEDS.md, Decisions](NEEDS.md#decisions)).
+- [ ] Decide whether to publish the Helm chart, for example as an OCI artifact to `ghcr.io/zentri-repo/charts` ([ADR-0018](../adr/0018-helm-chart.md)). Nothing publishes it today, and its default image is the `zentri-server` image above.
 - [ ] Read the [`v0.1.0-rc.1` release notes](../release/v0.1.0-rc.1.md) and decide whether they go on the GitHub release as written.
 - [ ] Decide the launch post: keep it a draft, edit it, or publish it by removing `draft: true`. Its numbers come from ADR-0006 and must stay the measured ones.
 

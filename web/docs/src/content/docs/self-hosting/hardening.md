@@ -2,7 +2,7 @@
 title: Security hardening
 description: Lock down a self-hosted coordinator. Container settings, network exposure, tokens, secrets, the audit chain, limits and sandbox egress.
 sidebar:
-  order: 4
+  order: 5
 ---
 
 The coordinator holds coordination state: sessions, claims, intents, questions, decisions and the audit log. It holds no model keys for your agents and no git credentials, so a compromise exposes that state, not the power to push code. This page lists what Zentri does to protect it and what you should set up around it. The threat model in `docs/plan/THREAT_MODEL.md` has the full list of threats.
@@ -18,6 +18,8 @@ The `migrate` and `server` services in `deploy/docker-compose.yml` run with thes
 | `cap_drop: [ALL]` | Drops every Linux capability. |
 | `no-new-privileges:true` | A process cannot gain privileges. |
 | Ports on `127.0.0.1` | Nothing outside the machine reaches the published ports. |
+
+The [Helm chart](/self-hosting/kubernetes/) sets the same in its pod and container security contexts, and adds the `RuntimeDefault` seccomp profile, no service account token, and no service links. `make test-helm` checks every container and pod it renders.
 
 The image is based on `gcr.io/distroless/static-debian13:nonroot`. It has no shell and no package manager. The end-to-end test `scripts/e2e-m1.sh` checks the Compose file for each setting above.
 

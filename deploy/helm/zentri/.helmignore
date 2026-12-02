@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# Patterns helm package leaves out of the chart archive.
+.DS_Store
+.git/
+*.swp
+*.bak
+*.tmp
+ci/

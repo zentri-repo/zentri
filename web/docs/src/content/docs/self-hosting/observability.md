@@ -2,7 +2,7 @@
 title: Observability
 description: Read the coordinator's logs, scrape its Prometheus metrics, send traces to an OpenTelemetry collector, and probe its health.
 sidebar:
-  order: 5
+  order: 6
 ---
 
 The coordinator writes JSON logs to standard output, serves Prometheus metrics at `/metrics`, and can send OpenTelemetry traces. It has two health endpoints. It sends nothing to Zentri's authors.

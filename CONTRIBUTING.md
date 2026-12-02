@@ -15,17 +15,18 @@ You need:
 - `shellcheck`, for `make lint`
 - `make`, `git`, `curl`, `jq`, `openssl`, and `python3`, the last three for `make e2e`
 
-`make lint` and `make release-dry-run` run golangci-lint, actionlint, and GoReleaser through `go run` at pinned versions, and `make release-dry-run` builds its pinned Syft into `bin/tools`, so you do not install them. `make release-dry-run` also needs Docker, `ssh-keygen` from OpenSSH 8.1 or later, and `python3`.
+`make lint` and `make release-dry-run` run golangci-lint, actionlint, and GoReleaser through `go run` at pinned versions, and `make release-dry-run` builds its pinned Syft into `bin/tools`, so you do not install them. The Helm checks build their pinned helm, kubeconform and kind into `bin/tools` the same way. `make release-dry-run` also needs Docker, `ssh-keygen` from OpenSSH 8.1 or later, and `python3`.
 
 | Target | What it does |
 | --- | --- |
 | `make help` | List the targets |
 | `make build` | Build `bin/zentri`, `bin/zentri-server`, and the `bin/zt` symlink (static, `CGO_ENABLED=0`), the Slack bot into `integrations/slack-bot/dist`, and the site and docs into `web/*/dist` |
-| `make test` | Go unit tests with the race detector, the terminal kit's smoke test, the Slack bot's Vitest suite, the web unit and accessibility tests, and the installer tests (`install.ps1` too when `pwsh` is on PATH) |
+| `make test` | Go unit tests with the race detector, the terminal kit's smoke test, the Slack bot's Vitest suite, the web unit and accessibility tests, the installer tests (`install.ps1` too when `pwsh` is on PATH), and the Helm chart tests |
 | `make test-integration` | Tests behind the `integration` build tag. They read `ZENTRI_TEST_DATABASE_URL`, or start a throwaway Postgres container. |
-| `make lint` | golangci-lint, shellcheck, the license-header check, the OpenShell policy check, actionlint on the workflows, ESLint, `tsc`, and Prettier on the Slack bot, and ESLint, `astro check`, and Prettier on the site and docs |
+| `make lint` | golangci-lint, shellcheck, the license-header check, the OpenShell policy check, actionlint on the workflows, `helm lint` and kubeconform on the Helm chart, ESLint, `tsc`, and Prettier on the Slack bot, and ESLint, `astro check`, and Prettier on the site and docs |
 | `make dev` | Run Postgres (pgvector) and the coordinator with Docker Compose |
 | `make e2e` | One end-to-end script per milestone, `scripts/e2e-m0.sh` to `scripts/e2e-m5b.sh`. Each brings up its own Compose project and removes it. Run `make build` first. |
+| `make e2e-helm` | Installs the Helm chart on a throwaway kind cluster with an image built from the checkout, logs in with `zt`, and deletes the cluster. Not part of `make e2e`. |
 | `make release-dry-run` | A GoReleaser snapshot of every release artifact into `dist/`, signed with a throwaway key, then checked and installed from `127.0.0.1` ([ADR-0014](docs/adr/0014-distribution-and-deploy.md)). Nothing is published. |
 | `make docs-gen` | Regenerate the docs reference pages from the code. `go test` fails while one is stale. |
 | `make lighthouse` | Lighthouse CI on the built site and docs. Every category must score 95 or more. |

@@ -115,12 +115,13 @@ The one measured figure is for the model host. ADR-0006 ran the intent check on 
 ## Limitations
 
 - No release has been published. You build the binaries and the image from source. See [Release process](/contributing/release/).
-- The Helm chart is planned after M7. Docker Compose is the only deploy file in the repository today.
+- The Helm chart is tested on a local kind cluster only, and is not published. See [Kubernetes](/self-hosting/kubernetes/).
 - Running more than one coordinator against one database is not tested. Only the shared claim rate limit is tested with two claim services on one database.
 
 ## Related
 
 - [Docker Compose](/self-hosting/docker-compose/)
+- [Kubernetes](/self-hosting/kubernetes/)
 - [Security hardening](/self-hosting/hardening/)
 - [Production setup](/getting-started/production/)
 - [Backups](/guides/backups/)

@@ -23,3 +23,4 @@ To propose a decision, copy `template.md` to the next free number, set the statu
 | [0015](0015-release-candidate-demo-and-notarization.md) | Release candidate versioning, the recorded demo, and Apple notarization | Accepted (nothing tagged; notarization off) |
 | [0016](0016-cli-token-storage.md) | CLI token storage: the OS keychain, with the 0600 file as the fallback | Accepted (keychain checked by hand on macOS only) |
 | [0017](0017-doc-text-near-duplicate-symbols.md) | Doc text as a second signal for near-duplicate symbols | Accepted (doc thresholds measured for the lexical scorer and two Ollama models) |
+| [0018](0018-helm-chart.md) | The Helm chart: migrations in an init container, secrets by reference, and Postgres you bring | Accepted (not published) |

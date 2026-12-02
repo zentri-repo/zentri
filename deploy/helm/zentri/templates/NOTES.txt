@@ -1,0 +1,37 @@
+Zentri {{ .Chart.AppVersion }} is installed as {{ include "zentri.fullname" . }} in namespace {{ .Release.Namespace }}.
+
+Reach the coordinator:
+{{- if .Values.ingress.enabled }}
+{{- range .Values.ingress.hosts }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ .host }}
+{{- end }}
+{{- else }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "zentri.fullname" . }} 8080:{{ .Values.service.port }}
+  curl -fsS http://127.0.0.1:8080/readyz
+{{- end }}
+
+{{- if not (or .Values.bootstrapAdminToken.existingSecret .Values.bootstrapAdminToken.value) }}
+
+The first admin token is printed once, on the coordinator's first start:
+  kubectl -n {{ .Release.Namespace }} logs deploy/{{ include "zentri.fullname" . }} -c coordinator | grep -A1 'bootstrap admin token'
+Store it now. It is not printed again.
+{{- end }}
+
+{{- if .Values.postgresql.enabled }}
+
+WARNING: postgresql.enabled runs a single Postgres for evaluation only. It has
+no backups, no replication and no TLS. Use your own Postgres for real use.
+{{- end }}
+
+{{- if and .Values.ollama.enabled (eq .Values.models.embedder "ollama") }}
+
+Pull the embedding model once Ollama is ready:
+  kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "zentri.ollama.fullname" . }} -- ollama pull {{ default "nomic-embed-text" .Values.models.embedModel }}
+{{- end }}
+
+{{- if and .Values.networkPolicy.enabled (not .Values.postgresql.enabled) (not .Values.networkPolicy.extraEgress) }}
+
+WARNING: networkPolicy.enabled allows the coordinator DNS only. Add your
+database (and any model API) to networkPolicy.extraEgress, or it cannot
+connect.
+{{- end }}
