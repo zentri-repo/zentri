@@ -175,8 +175,8 @@ func TestDoctorChecks(t *testing.T) {
 		detail string // a part of the detail
 	}{
 		{"config ok", nil, "config", statusOK, ", server http://127.0.0.1:"},
-		{"config missing", func(h *doctorHarness) { _ = os.Remove(h.env["ZENTRI_CONFIG"]) }, "config", statusFail, "config.json is missing or holds no server or token"},
-		{"config without a token", func(h *doctorHarness) { h.saveConfig(local.Config{Server: h.url}) }, "config", statusFail, "is missing or holds no server or token"},
+		{"config missing", func(h *doctorHarness) { _ = os.Remove(h.env["ZENTRI_CONFIG"]) }, "config", statusFail, "config.json is missing"},
+		{"config without a token", func(h *doctorHarness) { h.saveConfig(local.Config{Server: h.url}) }, "config", statusFail, "holds no token"},
 		{"config not JSON", func(h *doctorHarness) {
 			if err := os.WriteFile(h.env["ZENTRI_CONFIG"], []byte("{"), 0o600); err != nil {
 				h.t.Fatal(err)

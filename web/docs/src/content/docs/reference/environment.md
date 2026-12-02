@@ -16,6 +16,7 @@ Paths are symbolic, not as resolved on any one machine: `~` is the home director
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `CODEX_HOME` | `~/.codex` | Where Codex reads its profiles. `zt start` writes the Zentri profile there. |
+| `DBUS_SESSION_BUS_ADDRESS` | none | D-Bus session bus on Linux, which zt reaches the Secret Service keychain over. Without it, zt looks for the bus at `/run/user/UID/bus`. zt never starts a bus, so with none the token goes in the config file. |
 | `GH_TOKEN` | none | GitHub token `zt done` opens a pull request with when `gh` is not logged in. It stays on this machine. |
 | `GITHUB_TOKEN` | none | Read when `GH_TOKEN` is unset. |
 | `GIT_CONFIG_COUNT` | none | Git's count of `GIT_CONFIG_KEY_n` and `GIT_CONFIG_VALUE_n` pairs. Zentri keeps the pairs and adds one that points `core.hooksPath` at the session's git hooks. |
@@ -38,6 +39,7 @@ Paths are symbolic, not as resolved on any one machine: `~` is the home director
 | `ZENTRI_SESSION_TOKEN` | none | Session token of the agent session. Wins over `ZENTRI_SESSION_TOKEN_FILE`. |
 | `ZENTRI_SESSION_TOKEN_FILE` | none | File holding the session token. `zt start` sets it for the agent. A file the group or others can read is refused. |
 | `ZENTRI_TMUX` | `tmux` | tmux program the local-dev launcher and `zt doctor` run. |
+| `ZENTRI_TOKEN_STORE` | `auto` | Where zt keeps your user token. `auto` uses the OS keychain when one answers and the config file otherwise, `file` keeps it in the config file and never touches the keychain, and `keychain` fails rather than use the file. See [Configuration](/reference/configuration/). |
 | `ZENTRI_WORKTREE` | none | Worktree of the agent session. `zt start` sets it for the agent. |
 | `ZENTRI_WORKTREE_ROOT` | `$XDG_DATA_HOME/zentri/worktrees` when `XDG_DATA_HOME` is absolute, else `~/.local/share/zentri/worktrees` | Directory the launchers create session worktrees in. |
 

@@ -25,9 +25,12 @@ import (
 // configDocs describes each field of the CLI config file, by JSON name. The
 // test fails on a field missing here and on an entry with no field.
 var configDocs = map[string]string{
-	"server":   "Coordinator URL. `zt login --server` sets it.",
-	"token":    "Your user token. A secret, which `zt login` writes and never prints.",
-	"handle":   "Your handle, as the coordinator reported it at login.",
+	"server": "Coordinator URL. `zt login --server` sets it.",
+	"token":  "Your user token, when `token_store` is `file`. A secret, which `zt login` writes and never prints.",
+	"token_store": "Where your token is: `keychain` for the OS keychain, or `file` for this file. zt sets it. " +
+		"Unless `ZENTRI_TOKEN_STORE` is `file`, zt moves a token it finds in this file to the keychain the next time it loads it, " +
+		"and drops it from the file once the keychain gives it back.",
+	"handle":   "Your handle, as the coordinator reported it at login. With the token in the keychain, zt finds it by handle and server.",
 	"project":  "Default project, by name or ID. `zt login --project` sets it, and `--project` and `ZENTRI_PROJECT` win over it.",
 	"agent":    "Default agent command line for `zt start`. `--agent` and `ZENTRI_AGENT` win over it, and with none of them zt runs `claude`.",
 	"launcher": "Default launcher for `zt start`. `--launcher` and `ZENTRI_LAUNCHER` win over it.",
@@ -54,7 +57,7 @@ func TestReferenceDocsConfiguration(t *testing.T) {
 	b.WriteString("Zentri reads two settings files, both JSON. The coordinator reads none: `zentri-server` takes flags and environment variables, " +
 		"on [zentri-server CLI](/reference/server-cli/) and [Environment variables](/reference/environment/).\n\n")
 	b.WriteString("## CLI config file\n\n")
-	b.WriteString("`zt login` writes the file, and zt reads your server, token and defaults from it. Its path is the first of these that applies. " +
+	b.WriteString("`zt login` writes the file, and zt reads your server and defaults from it. Its path is the first of these that applies. " +
 		"`~` is your home directory.\n\n")
 	for i, p := range configPaths(t) {
 		fmt.Fprintf(&b, "%d. %s\n", i+1, p)
@@ -62,6 +65,7 @@ func TestReferenceDocsConfiguration(t *testing.T) {
 	b.WriteString("\n")
 	checkConfigMode(t)
 	b.WriteString("zt writes the file with mode `0600` in a `0700` directory, and refuses to read one the group or others can read.\n\n")
+	b.WriteString(tokenStoreDoc(t))
 	var rows [][]string
 	for _, f := range jsonFields(t, reflect.TypeFor[local.Config](), "") {
 		required := "no"
@@ -203,8 +207,33 @@ func configRequired(t *testing.T, i int) bool {
 			v.Field(j).SetString("x")
 		}
 	}
+	if c.TokenStore != "" {
+		c.TokenStore = local.TokenInKeychain // it takes only its own values
+	}
 	_, err := local.LoadConfig(writeConfig(t, c, 0o600))
 	return err != nil
+}
+
+// tokenStoreDoc says where the user token lives. It checks the names it
+// gives against the code.
+func tokenStoreDoc(t *testing.T) string {
+	t.Helper()
+	for _, p := range []local.TokenPolicy{local.PolicyAuto, local.PolicyFile, local.PolicyKeychain} {
+		if got, err := local.ParseTokenPolicy(string(p)); err != nil || got != p {
+			t.Fatalf("ZENTRI_TOKEN_STORE=%s is not a policy: %v", p, err)
+		}
+	}
+	if got, _ := local.ParseTokenPolicy(""); got != local.PolicyAuto {
+		t.Fatalf("the default policy is %s, the page says auto", got)
+	}
+	return fmt.Sprintf("zt keeps your token in the OS keychain when one answers: the macOS Keychain, the Windows Credential Manager, "+
+		"or the Secret Service on Linux. The entry has service %s and account %s. "+
+		"With no keychain, as in an SSH session, a container or CI, the token goes in this file. "+
+		"`ZENTRI_TOKEN_STORE` picks the store: `%s` (the default) tries the keychain first, `%s` never touches it, "+
+		"and `%s` fails rather than use the file. `zt status` and `zt doctor` say which store holds the token, "+
+		"and `zt logout` removes it from both.\n\n",
+		refdoc.Code(local.KeychainService), refdoc.Code(local.KeychainAccount("SERVER", "HANDLE")),
+		local.PolicyAuto, local.PolicyFile, local.PolicyKeychain)
 }
 
 // launcherNames lists the launchers zt start knows, default first.

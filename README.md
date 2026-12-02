@@ -65,7 +65,7 @@ for u in ana ben; do
 done
 ```
 
-Log in as ana. `zt` reads the invite from stdin, so it stays out of shell history, and saves the user token in a `0600` file. No command prints a token. Plain `http://` is allowed only for a loopback host.
+Log in as ana. `zt` reads the invite from stdin, so it stays out of shell history, and saves the user token in the OS keychain, or in a `0600` file where there is none. No command prints a token. Plain `http://` is allowed only for a loopback host.
 
 ```sh
 zt login --server $API --project demo --invite - < ~/ana.invite

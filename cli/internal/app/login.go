@@ -32,10 +32,17 @@ The invite comes from --invite CODE, from stdin with --invite -, or from
 ZENTRI_INVITE. Reading it from stdin or the environment keeps it out of your
 shell history and the process list.
 
-The token goes to the config file and is never printed. The file is
-$ZENTRI_CONFIG, else $XDG_CONFIG_HOME/zentri/config.json, else config.json in
-the zentri folder of your OS config dir. It is written with mode 0600 in a
-0700 folder, and zt refuses to read it if others can.`,
+The token is never printed. It goes to the OS keychain (macOS Keychain,
+Windows Credential Manager, or the Secret Service on Linux) under service
+zentri and account HANDLE@SERVER. When no keychain answers, as in an SSH
+session, a container or CI, it goes to the config file instead.
+ZENTRI_TOKEN_STORE picks the store: auto (the default) tries the keychain
+first, file never touches it, and keychain fails rather than use the file.
+
+The config file holds your other settings. It is $ZENTRI_CONFIG, else
+$XDG_CONFIG_HOME/zentri/config.json, else config.json in the zentri folder of
+your OS config dir. It is written with mode 0600 in a 0700 folder, and zt
+refuses to read it if others can.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return d.login(cmd.Context(), server, invite, label, project)
@@ -59,6 +66,14 @@ func (d Deps) login(ctx context.Context, server, invite, label, project string) 
 	if err != nil {
 		return err
 	}
+	tokens, err := d.tokens()
+	if err != nil {
+		return err
+	}
+	// Stop before the invite is spent if the token would have nowhere to go.
+	if err := tokens.Ready(); err != nil {
+		return err
+	}
 	code, err := d.inviteCode(invite)
 	if err != nil {
 		return err
@@ -74,7 +89,7 @@ func (d Deps) login(ctx context.Context, server, invite, label, project string) 
 	}
 
 	// Keep the settings a person chose before, unless the old file is unsafe.
-	prev, _ := local.LoadConfig(path)
+	prev, _ := local.ReadConfig(path)
 	if project == "" && prev.Server == server {
 		project = prev.Project
 	}
@@ -89,8 +104,9 @@ func (d Deps) login(ctx context.Context, server, invite, label, project string) 
 	}
 	cfg := local.Config{Server: server, Token: red.Token, Handle: red.User.Handle, Project: project, Agent: prev.Agent}
 	// The invite is spent now, so save the token before anything else can fail.
-	if err := local.SaveConfig(path, cfg); err != nil {
-		return fmt.Errorf("save config %s: %w", path, err)
+	saved, err := tokens.Save(path, cfg)
+	if err != nil {
+		return fmt.Errorf("save your token: %w; the invite is spent, so ask for a new one", err)
 	}
 
 	api, err := client.New(server, red.Token)
@@ -99,26 +115,29 @@ func (d Deps) login(ctx context.Context, server, invite, label, project string) 
 	}
 	me, err := api.Me(ctx)
 	if err != nil {
-		return fmt.Errorf("logged in and saved the token to %s, but GET /v1/me failed: %w", path, err)
+		return fmt.Errorf("logged in and saved the token in %s, but GET /v1/me failed: %w", tokenPlace(saved, path), err)
 	}
 	cfg.Handle = me.Handle
 	if project != "" {
-		p, err := d.project(ctx, connection{cfg: cfg, api: api}, project)
+		p, err := d.project(ctx, connection{cfg: local.Login{Config: cfg}, api: api}, project)
 		if err != nil {
 			fmt.Fprintf(d.Stderr, "warning: %v; keeping %q as the default project anyway\n", err, project)
 		} else {
 			cfg.Project = p.Name
 		}
 	}
-	if err := local.SaveConfig(path, cfg); err != nil {
-		return fmt.Errorf("save config %s: %w", path, err)
+	if saved, err = tokens.Save(path, cfg); err != nil {
+		return fmt.Errorf("save your token: %w", err)
 	}
 
 	fmt.Fprintf(d.Stdout, "Logged in to %s as @%s (%s).\n", server, client.Clean(me.Handle), client.Clean(me.Role))
 	if cfg.Project != "" {
 		fmt.Fprintf(d.Stdout, "Default project: %s\n", client.Clean(cfg.Project))
 	}
-	fmt.Fprintf(d.Stdout, "Saved your token to %s (mode 0600).\n", path)
+	fmt.Fprintf(d.Stdout, "Saved your token to %s.\n", tokenPlace(saved, path))
+	if saved.KeychainErr != nil {
+		fmt.Fprintf(d.Stderr, "note: the OS keychain did not take the token (%v); set ZENTRI_TOKEN_STORE=file to skip the keychain\n", saved.KeychainErr)
+	}
 	return nil
 }
 

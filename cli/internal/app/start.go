@@ -153,7 +153,7 @@ func (d Deps) start(ctx context.Context, prompt string, o startOpts) error {
 	if err != nil {
 		return err
 	}
-	plan, err := d.plan(c.cfg, o)
+	plan, err := d.plan(c.cfg.Config, o)
 	if err != nil {
 		return err
 	}
@@ -198,7 +198,7 @@ func (d Deps) startQueued(ctx context.Context, prompt string, o startOpts) error
 	if err != nil {
 		return err
 	}
-	plan, err := d.plan(c.cfg, o)
+	plan, err := d.plan(c.cfg.Config, o)
 	if err != nil {
 		return err
 	}

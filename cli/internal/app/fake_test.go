@@ -22,6 +22,7 @@ import (
 
 	"zentri.dev/zentri/cli/internal/forge"
 	"zentri.dev/zentri/cli/internal/hook"
+	"zentri.dev/zentri/cli/internal/keyring"
 	"zentri.dev/zentri/cli/internal/local"
 	"zentri.dev/zentri/cli/internal/sandbox"
 	"zentri.dev/zentri/pkg/launcher"
@@ -359,6 +360,8 @@ type harness struct {
 	// here is not on PATH.
 	tools map[string]fakeTool
 	forge *fakeForge
+	// keyring is the OS keychain; nil means this machine has none.
+	keyring *keyring.Memory
 }
 
 // fakeForge records the pull requests that zt opens.
@@ -403,6 +406,7 @@ func newHarness(t *testing.T) *harness {
 		},
 		repo:    repo,
 		forge:   &fakeForge{},
+		keyring: &keyring.Memory{},
 		now:     time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC),
 		version: "2.1.332 (Claude Code)\n",
 	}
@@ -475,6 +479,9 @@ func (h *harness) run(args ...string) (stdout, stderr string, err error) {
 			}
 			return h.forge, nil
 		},
+	}
+	if h.keyring != nil {
+		d.Keyring = h.keyring
 	}
 	root := NewRoot("zt", d)
 	root.SetArgs(args)

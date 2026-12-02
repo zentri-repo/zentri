@@ -55,7 +55,7 @@ Each package in `server/internal` owns one subsystem and its own SQL.
 
 An agent and a person reach the same services by two paths.
 
-1. **An engineer runs `zt`.** The CLI reads the user token from its config file and calls the coordinator's REST API with `cli/internal/client`.
+1. **An engineer runs `zt`.** The CLI reads the user token from the OS keychain through `cli/internal/keyring`, or from its config file where there is none, and calls the coordinator's REST API with `cli/internal/client`.
 2. **An agent calls a tool.** The kit points the agent at `zentri mcp`, an MCP server on stdio. It forwards each tool call to the coordinator's `/mcp` endpoint with the session token. The agent's hooks run `zentri hook`, which claims a file before an edit.
 
 On the coordinator, each request passes through the same steps in `server/internal/api`:

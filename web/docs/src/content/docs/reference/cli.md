@@ -251,7 +251,9 @@ The server URL must use https. Plain http is allowed only for a loopback host (1
 
 The invite comes from --invite CODE, from stdin with --invite -, or from ZENTRI_INVITE. Reading it from stdin or the environment keeps it out of your shell history and the process list.
 
-The token goes to the config file and is never printed. The file is $ZENTRI_CONFIG, else $XDG_CONFIG_HOME/zentri/config.json, else config.json in the zentri folder of your OS config dir. It is written with mode 0600 in a 0700 folder, and zt refuses to read it if others can.
+The token is never printed. It goes to the OS keychain (macOS Keychain, Windows Credential Manager, or the Secret Service on Linux) under service zentri and account HANDLE@SERVER. When no keychain answers, as in an SSH session, a container or CI, it goes to the config file instead. ZENTRI_TOKEN_STORE picks the store: auto (the default) tries the keychain first, file never touches it, and keychain fails rather than use the file.
+
+The config file holds your other settings. It is $ZENTRI_CONFIG, else $XDG_CONFIG_HOME/zentri/config.json, else config.json in the zentri folder of your OS config dir. It is written with mode 0600 in a 0700 folder, and zt refuses to read it if others can.
 
 ```text
 zt login --server URL --invite CODE [flags]
@@ -265,6 +267,18 @@ Flags:
 | `--label` | `string` |  | name for this token in zt's token list (default zt@HOSTNAME) |
 | `--project` | `string` |  | default project for later commands, by name or ID |
 | `--server` | `string` |  | coordinator URL, such as https://zentri.example.com |
+
+## zt logout
+
+Remove your user token from this machine.
+
+Delete the OS keychain entry that holds your user token, and the token in the config file if it is there. Your other settings, such as the default project, stay. ZENTRI_TOKEN_STORE=file leaves the keychain alone.
+
+The coordinator still accepts the token until someone revokes it. Running zt logout again, or when you are not logged in, is no error.
+
+```text
+zt logout [flags]
+```
 
 ## zt ls
 

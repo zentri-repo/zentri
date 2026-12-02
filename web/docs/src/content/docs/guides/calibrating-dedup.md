@@ -168,10 +168,10 @@ Real prompts can hold customer data or secrets. Keep a file of real prompts out 
 
 ## 7. Set the project's thresholds
 
-No `zt` command sets thresholds. Use the HTTP API with a lead token. The token is the `token` field of your `zt` config file, `config.json` in the `zentri` folder of your OS config directory (`~/.config/zentri/` on Linux by default):
+No `zt` command sets thresholds. Use the HTTP API with a lead token, your own user token. `zt doctor` says where it is on its `config` line, and [Invite your team](/getting-started/production/#4-invite-your-team) shows how to read it from each store. On macOS, with the account `zt doctor` names:
 
 ```sh
-ZT_TOKEN="$(jq -r .token ~/.config/zentri/config.json)"
+ZT_TOKEN=$(security find-generic-password -s zentri -a 'you@https://zentri.example.com' -w | sed 's/^go-keyring-base64://' | base64 --decode)
 SERVER=https://zentri.example.com
 curl -fsS -H "Authorization: Bearer $ZT_TOKEN" "$SERVER/v1/projects"
 ```
