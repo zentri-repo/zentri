@@ -17,7 +17,7 @@ Before you start: CI is green on `main`, M7 slices A and B are merged, and `make
 - [ ] Add no secret in step 3 until this is settled.
 - [ ] After it is public: CodeQL's `analyze` job runs on the next push to `main`. Check that it passes.
 - [ ] Approve filing the 15 deferred security issues drafted in [SECURITY_REVIEW.md](SECURITY_REVIEW.md). The lead files them once the repository's final home is settled.
-- [x] Set the security contact in `SECURITY.md` (security@zentri.dev, 2026-12-02). Mail reaches it once Email Routing forwards it ([NEEDS.md](NEEDS.md#placeholders)).
+- [x] Set the security contact in `SECURITY.md` (security@zentri.dev, 2026-12-02). Email Routing forwards it and `rcfrias@zentri.dev` to the owner's inbox (2026-12-02, [NEEDS.md](NEEDS.md#placeholders)).
 
 ## 3. Secrets and environments
 
@@ -34,10 +34,10 @@ Before you start: CI is green on `main`, M7 slices A and B are merged, and `make
 ## 5. DNS and Cloudflare
 
 - [ ] The Cloudflare account and the `zentri.dev` zone. Both exist; the zone's SSL and HSTS settings are not applied yet ([DEPLOY.md step 4](DEPLOY.md#4-cloudflare-account-and-the-zentridev-zone)).
-- [ ] The three Pages projects. `zentri-site` exists (2026-12-02) ([DEPLOY.md step 6](DEPLOY.md#6-pages-projects)).
+- [ ] The three Pages projects. `zentri-site` and `zentri-docs` exist (2026-12-02); `zentri-get` waits on the release key ([DEPLOY.md step 6](DEPLOY.md#6-pages-projects)).
 - [ ] The accounts Worker: its D1 database, Turnstile widget, Resend domain and key, optional GitHub OAuth app, and the other secrets ([DEPLOY.md step 7](DEPLOY.md#7-the-accounts-worker), [NEEDS.md, Accounts Worker](NEEDS.md#accounts-worker)). Its sign-up records the terms and privacy versions, so set `TERMS_VERSION` and `PRIVACY_VERSION` after step 7 of this list, or redeploy when they change.
-- [ ] Deploy `site`, `docs`, and `get`. `site` is done (2026-12-02, from `ddd373c`) ([DEPLOY.md step 8](DEPLOY.md#8-deploy-the-pages-sites)). The launch post stays a draft: it is served with `X-Robots-Tag: noindex` and is out of the sitemap and the RSS feed until `draft: true` is removed from its frontmatter.
-- [ ] Custom domains and DNS records. `zentri.dev` is done (2026-12-02, Active with SSL) ([DEPLOY.md step 9](DEPLOY.md#9-custom-domains-and-dns-records)), then the checks ([DEPLOY.md step 10](DEPLOY.md#10-check)).
+- [ ] Deploy `site`, `docs`, and `get`. `site` and `docs` are done (2026-12-02, from `cab6225`, with the CSP from `web/csp.mjs`); `get` waits on the release key ([DEPLOY.md step 8](DEPLOY.md#8-deploy-the-pages-sites)). The launch post stays a draft: it is served with `X-Robots-Tag: noindex` and is out of the sitemap and the RSS feed until `draft: true` is removed from its frontmatter.
+- [ ] Custom domains and DNS records. `zentri.dev`, `docs.zentri.dev`, and the `www` redirect are done (2026-12-02, Active with SSL) ([DEPLOY.md step 9](DEPLOY.md#9-custom-domains-and-dns-records)), then the checks ([DEPLOY.md step 10](DEPLOY.md#10-check)).
 
 ## 6. Slack app
 

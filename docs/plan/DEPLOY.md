@@ -195,9 +195,9 @@ These are the records for `zentri.dev` when you are done. Every one is proxied.
 | `cloud` | none | Reserved | Do not create |
 | `status` | none | Reserved | Do not create |
 
-Optional, `www.zentri.dev`: add an `AAAA` record `www` with content `100::`, proxied. Then Rules > Redirect Rules > the template **Redirect from WWW to root**, status 301, keeping the path and query.
+Optional, `www.zentri.dev`: add an `AAAA` record `www` with content `100::`, proxied. Then Rules > Redirect Rules > the template **Redirect from WWW to root**, with request URL `https://www.zentri.dev/*`, target `https://zentri.dev/${1}`, status 301, and **Preserve query string**. Plain `http://www` needs **Always Use HTTPS** (step 4) to reach the rule.
 
-Other records are not part of these sites. The email provider for magic links (slice B) gives its own SPF, DKIM, and MX records in its dashboard. Email Routing for `security@zentri.dev` adds its MX and TXT records when you turn it on.
+Other records are not part of these sites. The email provider for magic links (slice B) gives its own SPF, DKIM, and MX records in its dashboard. Email Routing (Email > Email Routing > Settings > **Add missing records**) adds three `route*.mx.cloudflare.net` MX records, an SPF TXT, and a DKIM TXT. Its routing rules forward `security@` and `rcfrias@` to the owner's verified inbox.
 
 ## 10. Check
 
@@ -276,4 +276,5 @@ Check: on a Mac, download a darwin archive from the draft with a browser, unpack
 
 - The whole `.dev` TLD is on the HSTS preload list. Browsers never use plain HTTP for any `zentri.dev` name, so every host must have a certificate before anyone visits it. Custom domains in steps 7 and 9 provision one each.
 - curl, wget, and PowerShell do not read the preload list. The install commands spell out `https://`, `install.sh` and `install.ps1` refuse any `http://` download URL except loopback, and **Always Use HTTPS** redirects a plain-HTTP request. For more safety, `curl --proto '=https' --tlsv1.2 -fsSL https://get.zentri.dev | sh` refuses any downgrade.
+- `zentri.dev` and `docs.zentri.dev` send a Content-Security-Policy and other security headers from `_headers`, which `web/csp.mjs` writes at build time. `script-src` lists the SHA-256 hash of every inline script in the built pages, so it has no `'unsafe-inline'`. The docs add `'wasm-unsafe-eval'` for Pagefind search.
 - `get.zentri.dev` sends its own HSTS header, `text/plain`, `nosniff`, and a five-minute cache (`deploy/cloudflare/get/_headers`).
