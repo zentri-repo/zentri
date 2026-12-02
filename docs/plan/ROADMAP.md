@@ -212,6 +212,16 @@ Slices (parallel, each on its own branch, merged by the lead):
 
 CI passed on `main` at `f40a866` on 2026-12-01. What is left is the owner's: the ordered steps in [LAUNCH.md](LAUNCH.md).
 
+## M8: Post-launch hardening
+
+Plan, 2026-12-01. Work that needs no owner account, in order of value to users. Each slice ends with code, tests, docs and green CI.
+
+- [ ] A. Dedup quality. Close the M2.5 gap (`active_duplicate` precision 0.95, recall 0.80, local model). Fit on the training set only. Both held-out sets have been seen, so a third, fresh held-out set is written before any change and reported once at the end. ADR-0006 records the result, reached or not.
+- [ ] B. OS keychain for the CLI token (ADR-0003's preference). Keychain on macOS, Credential Manager on Windows, Secret Service on Linux, with the `0600` file as the fallback where no keychain exists. Existing file tokens migrate on first use. New ADR.
+- [ ] C. Shared claim rate limit in Postgres, so several coordinators count one limit.
+- [ ] D. Doc-text similarity for near-duplicate symbols, beside the name trigrams.
+- [ ] E. Helm chart in `deploy/helm`, tested on a local kind cluster.
+
 ## Known limitations and stubs
 
 Everything below is true of `main` and of `v0.1.0-rc.1` as planned. Each item links where it is tracked.
