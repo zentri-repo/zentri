@@ -57,7 +57,7 @@ Then pass `--set image.repository=registry.example.com/zentri-server --set image
 The evaluation Postgres is not for production. It has no backups, no replication, no TLS and no tuning. Deleting its volume deletes every session, intent, question and audit row. Use your own Postgres for anything people rely on.
 :::
 
-1. Make the two database passwords and the app Secret. The passwords go into database URLs, so they must use only letters, digits, and `.` `_` `~` `-`.
+1. Make a Secret with the two database passwords. They go into database URLs, so they must use only letters, digits, and `.` `_` `~` `-`.
 
    ```sh
    kubectl create namespace zentri

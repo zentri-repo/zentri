@@ -8,7 +8,7 @@ sidebar:
 This page covers what changes when a team shares one coordinator. It assumes you ran the [quickstart](/getting-started/quickstart/) once. It covers the network, TLS, the first admin token, invites, project rules, sandboxes, and backups.
 
 :::caution[Pre-alpha]
-Zentri is pre-alpha. No release, package, or Helm chart is published yet, so the install scripts have nothing to install. You build from source and run the Docker Compose stack in `deploy/`. Read [limitations](#limitations) before you rely on it.
+Zentri is pre-alpha. No release, package, or Helm chart is published yet, so the install scripts have nothing to install. You build from source and run the Docker Compose stack in `deploy/`, or the [Helm chart](/self-hosting/kubernetes/) from a checkout. Read [limitations](#limitations) before you rely on it.
 :::
 
 ## What a team deployment looks like
@@ -245,7 +245,7 @@ docker compose -f deploy/docker-compose.yml run --rm --no-deps server audit veri
 
 ## Limitations
 
-- No published release, package, or Helm chart. The install scripts are built and wait for the first release. The Helm chart is planned after M7.
+- No published release, package, or Helm chart. The install scripts are built and wait for the first release. The Helm chart in `deploy/helm/zentri` installs from a checkout and has run only on a local kind cluster. See [Kubernetes](/self-hosting/kubernetes/).
 - The coordinator serves no TLS and trusts no forwarded headers. See [step 2](#2-put-tls-in-front-of-the-coordinator).
 - The sandbox flow has run only with a stub agent, on macOS with Docker Desktop and on GitHub's `ubuntu-latest`. No real Claude Code, Codex, or OpenCode agent has run in a sandbox yet.
 - The sandbox flow has run only with the coordinator on the gateway host's loopback. ADR-0004 recommends bridge networking and a coordinator on a separate host. That layout has not run.

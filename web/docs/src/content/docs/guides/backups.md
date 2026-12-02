@@ -195,7 +195,7 @@ A restore changes the chain in ways that `audit verify` alone cannot show:
 
 - Zentri has no backup command, no schedule, no retention, and no point-in-time recovery. For point-in-time recovery, set up Postgres WAL archiving yourself. Zentri does not configure it.
 - The restore steps are not tested by Zentri.
-- The Compose file calls itself a local development stack. The Helm chart is planned and not built, so this guide covers only Compose. For a Postgres you run yourself, run `pg_dump` and `pg_restore` against it as the owner role, and create the two roles before the restore.
+- The Compose file calls itself a local development stack, and this guide covers only Compose. The Helm chart's evaluation Postgres has no backups. For a Postgres you run yourself, with Compose or the Helm chart, run `pg_dump` and `pg_restore` against it as the owner role, and create the roles before the restore.
 - The audit head is exported only when you run `audit verify` and keep its line. Zentri has no signed or remote anchor for the chain.
 - `zentri-server` has no command to make a new admin token while an admin exists. If the restored database has an admin and no one holds a working admin token, `zentri-server` offers no way to make one.
 
