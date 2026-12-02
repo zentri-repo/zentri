@@ -13,11 +13,13 @@ Zentri has four layers of tests. Go unit tests run with no database. Integration
 | Go integration | `make test-integration` | Docker, or a Postgres you name |
 | End-to-end | `make e2e` | `make build`, Docker, `git`, `curl`, `jq`, `openssl`, `python3`, Node |
 | OpenShell | `make e2e-openshell` | Docker with BuildKit, Go, `git`, `curl`, `jq`, `openssl` |
+| Helm chart | `make lint-helm`, `make test-helm` | Go, and network the first time |
+| Helm on kind | `make e2e-helm` | Docker, Go, `git`, `curl`, `jq`, `openssl` |
 | Slack bot | `make test-slack-bot` | Node, pnpm |
 | Web | `make test-web` | Node, pnpm, Google Chrome |
 | Lighthouse | `make lighthouse` | Node, pnpm, Google Chrome |
 
-`make test` runs the Go unit, Slack bot and web suites.
+`make test` runs the Go unit, Slack bot and web suites, the installer tests and `make test-helm`. `make lint` includes `make lint-helm`.
 
 ## Go unit tests
 
@@ -72,6 +74,10 @@ make e2e
 
 `make e2e-openshell` runs the stub agent in a real OpenShell sandbox. It is not part of `make e2e`. It downloads the OpenShell CLI and gateway and checks them against pinned hashes.
 
+`make e2e-helm` installs the Helm chart on a throwaway kind cluster, `zentri-e2e-helm`. It is not part of `make e2e`. It builds the coordinator image from the checkout and loads it into kind, so it pulls nothing from GHCR. It installs with the evaluation Postgres and NetworkPolicies on, logs in with `zt`, checks the role the coordinator serves as and the Postgres policy, upgrades the release, and deletes the cluster. It took 80 to 90 seconds on a laptop with the images cached.
+
+`make lint-helm` and `make test-helm` check the chart without a cluster. `make lint-helm` runs `helm lint --strict`, and kubeconform on each file in `deploy/helm/zentri/ci/` for Kubernetes 1.35, 1.36 and 1.37. `make test-helm` renders values the chart must refuse and checks the security settings on every pod. helm, kubeconform and kind are built with `go install` at the versions the `Makefile` pins, into `bin/tools`.
+
 `make demo` runs the M4 collision scenario on its own.
 
 ## Web tests
@@ -111,8 +117,8 @@ ADR-0012 renders the HTTP API reference from `server/internal/api/openapi.yaml` 
 
 | Workflow | When | Runs |
 | --- | --- | --- |
-| `ci.yml` | Every pull request and push to `main` | `make test-go build-go`, `make lint-go lint-workflows`, `make test-integration` on a Postgres service, `make test-install`, shellcheck, the license-header check, the sign-off check, the Slack bot's lint, test and build, and per web package: lint, test, build, `test:e2e` and Lighthouse |
-| `e2e.yml` | Every pull request and push to `main` | `make build e2e` |
+| `ci.yml` | Every pull request and push to `main` | `make test-go build-go`, `make lint-go lint-workflows`, `make test-integration` on a Postgres service, `make test-install`, `make lint-helm test-helm`, shellcheck, the license-header check, the sign-off check, the Slack bot's lint, test and build, and per web package: lint, test, build, `test:e2e` and Lighthouse |
+| `e2e.yml` | Every pull request and push to `main` | `make build e2e`, and `make e2e-helm` in its own job |
 | `openshell.yml` | Pull requests and pushes to `main` that touch the Go code, the sandbox or Compose | `make e2e-openshell` |
 | `codeql.yml` | Pushes to `main` and weekly | CodeQL, skipped while the repository is private |
 

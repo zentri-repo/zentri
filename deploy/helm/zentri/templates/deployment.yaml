@@ -1,0 +1,145 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */ -}}
+{{- include "zentri.validate" . }}
+{{- $secretFiles := include "zentri.secretFiles" . | fromYamlArray }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "zentri.fullname" . }}
+  labels:
+    {{- include "zentri.labels" . | nindent 4 }}
+    app.kubernetes.io/component: coordinator
+spec:
+  # One coordinator per database: its rate limits live in memory, and two
+  # coordinators on one database are untested.
+  replicas: 1
+  strategy:
+    {{- toYaml .Values.strategy | nindent 4 }}
+  selector:
+    matchLabels:
+      {{- include "zentri.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: coordinator
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- include "zentri.stringMap" . | trim | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "zentri.labels" . | nindent 8 }}
+        app.kubernetes.io/component: coordinator
+        {{- with .Values.podLabels }}
+        {{- include "zentri.stringMap" . | trim | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "zentri.serviceAccountName" . }}
+      # The coordinator never calls the Kubernetes API.
+      automountServiceAccountToken: false
+      # Service links would put POSTGRES_* and *_PORT variables in the
+      # coordinator's environment.
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- if .Values.migrations.enabled }}
+      initContainers:
+        # Migrations run as the schema owner before the coordinator starts,
+        # as in Compose. They hold a session lock and skip what is applied,
+        # so a restart or an upgrade runs them again safely.
+        - name: migrate
+          image: {{ include "zentri.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["migrate", "up"]
+          env:
+            {{- include "zentri.databaseEnv" (dict "root" . "role" "owner") | trim | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.migrations.resources | nindent 12 }}
+      {{- end }}
+      containers:
+        - name: coordinator
+          image: {{ include "zentri.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - serve
+            - --no-migrate
+            {{- range .Values.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "zentri.fullname" . }}
+          env:
+            {{- include "zentri.databaseEnv" (dict "root" . "role" "app") | trim | nindent 12 }}
+            {{- range $secretFiles }}
+            - name: {{ .env }}
+              value: /etc/zentri/secrets/{{ .file }}
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          # /readyz pings the database, so the Service sends no traffic to a
+          # coordinator that cannot reach it.
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 3
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          {{- if $secretFiles }}
+          volumeMounts:
+            - name: secrets
+              mountPath: /etc/zentri/secrets
+              readOnly: true
+          {{- end }}
+      {{- if $secretFiles }}
+      volumes:
+        - name: secrets
+          projected:
+            defaultMode: 0440
+            sources:
+              {{- range $secretFiles }}
+              - secret:
+                  name: {{ .secret }}
+                  items:
+                    - key: {{ .key }}
+                      path: {{ .file }}
+              {{- end }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

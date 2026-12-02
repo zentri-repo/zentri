@@ -1,0 +1,241 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Values for the Zentri chart. deploy/helm/README.md explains each section.
+#
+# The chart has no default for any secret. Give each one as the name of a
+# Secret you made (existingSecret, preferred), or as a value the chart puts in
+# a Secret it makes. Helm keeps values in its release record, so a value is
+# readable by anyone who can read Secrets in the namespace.
+
+image:
+  repository: ghcr.io/zentri-repo/zentri-server
+  # Empty means the chart's appVersion.
+  tag: ""
+  # A digest such as sha256:..., used in place of the tag when set.
+  digest: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# The coordinator's Postgres. Pick exactly one: your own database here, or
+# postgresql.enabled for the bundled evaluation database below.
+#
+# Your database needs Postgres 16 with the vector and pg_trgm extensions, and
+# the roles that docs/adr/0005 and server/migrations/README.md describe:
+# the owner runs migrations, and the coordinator connects as
+# zentri_coordinator, a member of zentri_app.
+database:
+  # Name of a Secret that holds both URLs. Preferred.
+  existingSecret: ""
+  # The URL the coordinator serves with, as zentri_coordinator.
+  urlKey: database-url
+  # The schema owner's URL, used only by the migration init container.
+  migrateUrlKey: migrate-database-url
+  # Or the URLs themselves. The chart stores them in a Secret it makes.
+  url: ""
+  migrateUrl: ""
+
+# Migrations run in an init container, as the schema owner, before the
+# coordinator starts with --no-migrate. That is the order Compose uses.
+# Set enabled to false only if you run `zentri-server migrate up` yourself
+# before each upgrade.
+migrations:
+  enabled: true
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+# The first admin token, zt_a_ and 43 letters or digits. Without one, the
+# coordinator makes a token on its first start and prints it once to its log.
+bootstrapAdminToken:
+  existingSecret: ""
+  key: bootstrap-admin-token
+  value: ""
+
+# The 32-byte key that encrypts raw prompts (ZENTRI_DATA_KEY_FILE). Without
+# it, raw prompts are not kept and the LLM judge is off.
+dataKey:
+  existingSecret: ""
+  key: data-key
+  value: ""
+
+# The intent pipeline's models (ADR-0006). The defaults run offline with the
+# hash embedder. The coordinator checks these at start, so a wrong
+# combination stops it with a message in its log.
+models:
+  # hash, ollama, or openai.
+  embedder: hash
+  # Empty with embedder ollama and ollama.enabled means the bundled Ollama.
+  embedBaseURL: ""
+  embedModel: ""
+  embedApiKey:
+    existingSecret: ""
+    key: embed-api-key
+    value: ""
+  # An OpenAI-compatible URL ending in /v1. Setting it turns on the LLM steps.
+  llmBaseURL: ""
+  llmModel: ""
+  llmResponseFormat: ""
+  llmSteps: ""
+  llmReasoningEffort: ""
+  llmApiKey:
+    existingSecret: ""
+    key: llm-api-key
+    value: ""
+  # Per-call model timeout, such as 5s. Empty means the coordinator's default.
+  timeout: ""
+
+# First retry delay of a Slack delivery (ZENTRI_SLACK_RETRY_BASE).
+slackRetryBase: ""
+# OTLP endpoint for traces (OTEL_EXPORTER_OTLP_ENDPOINT).
+otlpEndpoint: ""
+
+# More environment variables for the coordinator, as Kubernetes EnvVar items.
+extraEnv: []
+# More arguments after `serve --no-migrate`, such as --sweep-interval=30s.
+extraArgs: []
+
+service:
+  type: ClusterIP
+  port: 8080
+  # Only with type NodePort. Empty lets Kubernetes pick.
+  nodePort: ""
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: zentri.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+# One coordinator per database is the tested shape, so the chart runs one
+# replica and replaces it with Recreate: the old pod stops before the new
+# one migrates and starts.
+strategy:
+  type: Recreate
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+serviceAccount:
+  create: true
+  # Empty means the chart's full name.
+  name: ""
+  annotations: {}
+
+# The image's nonroot user is 65532. fsGroup lets it read the secret files,
+# which are mounted with mode 0440.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+# NetworkPolicies for every pod the chart runs. Your cluster's network plugin
+# must enforce them.
+networkPolicy:
+  enabled: false
+  # Peers allowed to reach the coordinator's port, as NetworkPolicyPeer
+  # items. Empty allows any source.
+  ingressFrom: []
+  # More egress rules for the coordinator, as NetworkPolicyEgressRule items:
+  # your own database, a hosted model API, or an OTLP collector. DNS and the
+  # bundled Postgres and Ollama are allowed already.
+  extraEgress: []
+
+# A single Postgres for evaluation and tests. NOT FOR PRODUCTION: no backups,
+# no replication, no TLS, and no tuning. Use a managed or operated Postgres
+# with the database section above for anything people rely on.
+postgresql:
+  enabled: false
+  image:
+    repository: pgvector/pgvector
+    tag: pg16
+    pullPolicy: IfNotPresent
+  auth:
+    # The owner role, which runs migrations, and the database name.
+    username: zentri
+    database: zentri
+    # Name of a Secret that holds both passwords. Preferred.
+    existingSecret: ""
+    passwordKey: postgres-password
+    appPasswordKey: app-password
+    # Or the passwords themselves. Each must be URL-safe (letters, digits,
+    # and . _ ~ -), since it goes into a database URL. openssl rand -hex 24
+    # makes one.
+    password: ""
+    appPassword: ""
+  persistence:
+    size: 8Gi
+    # Empty means the cluster's default StorageClass.
+    storageClass: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+  # The image's postgres user.
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 999
+    runAsGroup: 999
+    fsGroup: 999
+    seccompProfile:
+      type: RuntimeDefault
+
+# Ollama for local embedding and the LLM judge (ADR-0006). Off by default.
+# Pull models once it runs, as deploy/helm/README.md shows.
+ollama:
+  enabled: false
+  image:
+    repository: ollama/ollama
+    tag: "0.40.19"
+    pullPolicy: IfNotPresent
+  # Threads per model (LLAMA_ARG_THREADS). Set it to the performance cores
+  # the pod gets. More threads than that slow the judge past the timeout.
+  threads: 4
+  persistence:
+    size: 20Gi
+    storageClass: ""
+  resources:
+    requests:
+      cpu: "1"
+      memory: 4Gi
+    limits:
+      memory: 8Gi
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    fsGroup: 65532
+    seccompProfile:
+      type: RuntimeDefault

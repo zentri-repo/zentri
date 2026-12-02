@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+# Render test: the evaluation Postgres and Ollama, with passwords given as
+# values. Not real credentials.
+postgresql:
+  enabled: true
+  auth:
+    password: ci-owner-password
+    appPassword: ci-app-password
+ollama:
+  enabled: true
+models:
+  embedder: ollama
+networkPolicy:
+  enabled: true
+service:
+  type: NodePort
+  nodePort: 30080

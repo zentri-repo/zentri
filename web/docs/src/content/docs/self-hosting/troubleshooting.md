@@ -2,7 +2,7 @@
 title: Troubleshooting
 description: Run zt doctor, read what each check means, and fix the errors the coordinator and zt print most often.
 sidebar:
-  order: 6
+  order: 7
 ---
 
 Start with `zt doctor` on the machine that has the problem. It checks the local setup and the path to the coordinator in one run. If the coordinator itself fails, read its log first. See [Observability](/self-hosting/observability/#logs).

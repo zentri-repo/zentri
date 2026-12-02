@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+# Render test: your own Postgres given as URLs, a data key given as a value,
+# an image pinned by digest, and no chart ServiceAccount. Not real
+# credentials.
+image:
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+database:
+  url: postgres://zentri_coordinator:ci-app-password@db.example.internal:5432/zentri?sslmode=require
+  migrateUrl: postgres://zentri:ci-owner-password@db.example.internal:5432/zentri?sslmode=require
+dataKey:
+  value: ci-data-key-not-a-real-key
+serviceAccount:
+  create: false

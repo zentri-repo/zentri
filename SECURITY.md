@@ -34,7 +34,7 @@ In scope:
 - the CLI (`zentri`, `zt`) and the agent adapters
 - the sandbox launchers and their policies
 - authentication, authorization, tokens, and the audit log
-- the container images, the Compose deployment files (and the Helm chart once it ships), and the release artifacts we publish
+- the container images, the Compose deployment files, the Helm chart in `deploy/helm`, and the release artifacts we publish
 
 Out of scope:
 

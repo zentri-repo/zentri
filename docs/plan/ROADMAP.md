@@ -212,7 +212,7 @@ Slices (parallel, each on its own branch, merged by the lead):
 
 CI passed on `main` at `f40a866` on 2026-12-01. What is left is the owner's: the ordered steps in [LAUNCH.md](LAUNCH.md).
 
-## M8: Post-launch hardening
+## M8: Post-launch hardening (built, slice A target not reached)
 
 Plan, 2026-12-01. Work that needs no owner account, in order of value to users. Each slice ends with code, tests, docs and green CI.
 
@@ -231,7 +231,10 @@ Plan, 2026-12-01. Work that needs no owner account, in order of value to users. 
   - [x] Built on 2026-12-02 ([ADR-0017](../adr/0017-doc-text-near-duplicate-symbols.md)). Two symbols of one kind whose names do not reach 0.63 still raise `symbol_near_duplicate` when the cosine of their doc comments reaches the scorer's threshold. The scorer follows the embedder. With `hash`, the default, and with any model that has no measured threshold, OpenAI included, an offline lexical scorer compares stemmed content words inside the coordinator, at 0.47. `ollama/embeddinggemma:300m` (0.73) and `ollama/nomic-embed-text:v1.5` (0.89) read the docs when they are the configured embedder.
   - [x] Migration 00015 adds `symbol_doc_embeddings`, one vector per project, model, and SHA-256 of the doc text, with no text, and `session_symbols.doc_key`. The snapshot request embeds the docs: at most 200 a snapshot, at most 32 sent to a semantic model, and at most 2 s of the hook's 5. A doc is cut to 300 bytes and needs 3 content words. A failed embed loses no snapshot and logs a count and a reason, never the text. The notice line ends with `(similar doc comments)`, the API adds the optional `doc_similarity`, and the pre-commit hook prints the doc score.
   - [x] Calibrated on 140 labeled doc pairs and scored once on 120 held-out pairs committed before any tuning (`examples/symbols/docs/`, `scripts/calibrate-symbol-docs.sh`). On the held-out set, names alone reached precision 0.375 and recall 0.100. Names or docs reached precision 0.508 [0.386, 0.629] and recall 0.517 [0.393, 0.638] with the lexical scorer, 0.527 and 0.483 with embeddinggemma, and 0.492 and 0.483 with nomic-embed-text. Both sets are built from hard cases. No scorer caught any of the 13 held-out paraphrases, mirrored docs of versions and antonyms raise false notices, and the lexical scorer flagged 0.26% of unrelated held-out pairs, above the 0.1% it was tuned to.
-- [ ] E. Helm chart in `deploy/helm`, tested on a local kind cluster.
+- [x] E. Helm chart in `deploy/helm`, tested on a local kind cluster.
+  - [x] Built on 2026-12-02 ([ADR-0018](../adr/0018-helm-chart.md)). `deploy/helm/zentri` is an `apiVersion: v2` chart for Kubernetes 1.35 to 1.37. A `migrate` init container runs `migrate up` as the owner, and the coordinator serves with `--no-migrate` as `zentri_coordinator`, probed on `/healthz` and `/readyz`, one replica with `Recreate`. Secrets come only from a Secret the team made or a value it passes, never a default, and reach the coordinator as read-only files. Postgres is the team's own by default. `postgresql.enabled=true` runs one pgvector Postgres marked for evaluation only, and Ollama is optional and off. Every pod is non-root, with a read-only root file system, no capabilities, seccomp `RuntimeDefault` and no service-account token. NetworkPolicies are an option.
+  - [x] `make lint-helm` runs `helm lint --strict` and kubeconform on three sets of values for 1.35, 1.36 and 1.37. `make test-helm` checks the values the chart refuses and the security settings on every pod. `make e2e-helm` installs it on kind 1.37 with an image built from the checkout, checks the role the coordinator serves as, `zt login` and `zt status`, the Postgres NetworkPolicy with and without the policy, and an upgrade that migrates nothing, then deletes the cluster. It runs in CI as its own job. The tools are built with `go install` at pinned versions.
+  - [ ] Not done: publishing the chart (OCI to GHCR) waits for the owner ([NEEDS.md](NEEDS.md#decisions)). No managed Kubernetes, managed Postgres, Ingress controller or in-cluster Ollama has run it.
 
 ## Known limitations and stubs
 

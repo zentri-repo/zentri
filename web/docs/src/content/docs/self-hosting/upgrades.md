@@ -2,7 +2,7 @@
 title: Upgrades and migrations
 description: Upgrade the coordinator, apply database migrations, and know what a rollback can and cannot do.
 sidebar:
-  order: 3
+  order: 4
 ---
 
 An upgrade replaces the coordinator binary or image and applies any new database migrations. Migrations only go forward, so the backup you take before an upgrade is your only way back.
@@ -86,6 +86,30 @@ The migration numbers have a gap: there is no `00007`. `00010_slack.sql` was num
 
 The coordinator stops taking new connections on `SIGTERM` and gives requests in flight up to 10 seconds to finish. Compose runs one `server`, so expect a short outage while it is replaced.
 
+## Upgrade with Helm
+
+1. Back up the database. See [Backups](/guides/backups/).
+
+2. Upgrade the release to the new image:
+
+   ```sh
+   helm upgrade zentri deploy/helm/zentri --namespace zentri --reuse-values \
+     --set image.tag=<new version> --wait
+   ```
+
+   The chart replaces the one coordinator pod with the `Recreate` strategy. The new pod's `migrate` init container applies the new migrations as the owner, then the coordinator starts with `--no-migrate`. Expect a short outage.
+
+3. Check the result:
+
+   ```sh
+   kubectl -n zentri logs deploy/zentri -c migrate
+   zt doctor
+   ```
+
+   The `migrate` log ends with `migrations up to date`.
+
+If a migration fails, the init container fails and the old pod is already gone. Read the `migrate` log, fix the cause, and the pod retries on its own. See [Kubernetes](/self-hosting/kubernetes/#upgrade).
+
 ## Upgrade a binary install
 
 Apply the migrations as the owner, then start the new binary with `--no-migrate`. In production, keep the URLs in an environment file or your service manager, not in your shell history.
@@ -136,6 +160,7 @@ The coordinator does not check the schema version when it starts with `--no-migr
 ## Related
 
 - [Docker Compose](/self-hosting/docker-compose/)
+- [Kubernetes](/self-hosting/kubernetes/)
 - [Backups](/guides/backups/)
 - [Server CLI reference](/reference/server-cli/)
 - [Release process](/contributing/release/)

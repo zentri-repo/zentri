@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: v2
+name: zentri
+description: The Zentri coordinator, with an optional evaluation Postgres and an optional Ollama.
+type: application
+# The chart's own version. Bump it on every change to the chart.
+version: 0.1.0
+# The coordinator release this chart deploys. image.tag defaults to it.
+appVersion: "0.1.0"
+home: https://zentri.dev
+sources:
+  - https://github.com/zentri-repo/zentri
+keywords:
+  - zentri
+  - coding-agents
+  - coordinator

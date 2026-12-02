@@ -259,8 +259,8 @@ A volume made before milestone M1 has no `zentri_coordinator` role, because Post
 
 ## Kubernetes and other installs
 
-- `deploy/helm` holds only a README. The Helm chart is planned after M7.
-- `deploy/install` holds only a README in this tree. The shell and PowerShell installers are planned for M6.
+- `deploy/helm/zentri` is a Helm chart that runs the same steps on Kubernetes. See [Kubernetes](/self-hosting/kubernetes/).
+- `deploy/install` holds the shell and PowerShell installers for the `zentri` CLI. They work once a release is published. See [Release process](/contributing/release/).
 - No coordinator image is published yet. Compose builds it from source.
 
 ## Limitations
