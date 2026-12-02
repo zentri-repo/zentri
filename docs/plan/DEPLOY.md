@@ -182,6 +182,8 @@ Check: each project's **Deployments** tab in the dashboard shows a production de
 
 For each Pages project: Workers & Pages > the project > **Custom domains** > **Set up a custom domain**, and enter its host. Cloudflare creates the record and the certificate. A CNAME made by hand without this step gets error 522.
 
+The custom domain must exist first, but on 2026-12-02 adding it through the API (`POST /accounts/{id}/pages/projects/zentri-site/domains`) did not create the record: the domain stayed at "CNAME record not set". Adding the CNAME by hand in DNS > Records, proxied, made it Active within a minute. Wrangler's OAuth login has no DNS permission, so this step is done in the dashboard.
+
 These are the records for `zentri.dev` when you are done. Every one is proxied.
 
 | Name | Type | Content | Made by |
