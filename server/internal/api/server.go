@@ -38,6 +38,7 @@ import (
 	"zentri.dev/zentri/server/internal/projects"
 	"zentri.dev/zentri/server/internal/questions"
 	"zentri.dev/zentri/server/internal/ratelimit"
+	"zentri.dev/zentri/server/internal/report"
 	"zentri.dev/zentri/server/internal/router"
 	"zentri.dev/zentri/server/internal/sessions"
 	"zentri.dev/zentri/server/internal/slack"
@@ -77,6 +78,8 @@ type Deps struct {
 	Decisions *decisions.Service
 	PRD       *prd.Service
 	Stats     *stats.Service
+	// Report builds pull request reports (ADR-0020).
+	Report *report.Service
 	// Router serves ADR-0011.
 	Router  *router.Service
 	Metrics *telemetry.Metrics

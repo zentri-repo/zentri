@@ -175,6 +175,7 @@ func TestAuthorizationEveryRoute(t *testing.T) {
 		"submitPlan":             "0 0 0 0 0 0 1 0 0 0 0",
 		"createSnapshot":         "0 0 0 0 0 0 1 0 0 0 0",
 		"getSessionDiff":         "1 1 1 1 1 1 1 1 0 0 0",
+		"getSessionReport":       "1 1 1 1 1 1 1 0 0 0 0",
 		"checkIntent":            "1 1 1 1 1 0 0 0 0 0 0",
 		"registerIntent":         "1 1 1 1 1 0 0 0 0 0 0",
 		"listIntents":            "1 1 1 1 1 1 1 1 0 0 0",

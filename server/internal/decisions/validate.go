@@ -73,10 +73,20 @@ var riskAreas = []struct {
 
 // riskFloor lists the risky areas title or decision names.
 func riskFloor(title, decision string) []string {
+	return RiskAreas(title, decision)
+}
+
+// RiskAreas lists, in a fixed order, the risky areas any of texts names: the
+// keyword floor of ADR-0009, section 4.2. The pull request report applies it
+// to a session's plan and paths too.
+func RiskAreas(texts ...string) []string {
 	var out []string
 	for _, a := range riskAreas {
-		if a.re.MatchString(title) || a.re.MatchString(decision) {
-			out = append(out, a.name)
+		for _, t := range texts {
+			if a.re.MatchString(t) {
+				out = append(out, a.name)
+				break
+			}
 		}
 	}
 	return out

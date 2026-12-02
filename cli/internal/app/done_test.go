@@ -5,6 +5,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -417,6 +418,47 @@ func TestDoneOpensAPullRequest(t *testing.T) {
 	if !strings.HasSuffix(out, "zt pushed branch "+branch+" to origin.\n"+
 		"zt opened a pull request on acme/app on FakeHub: https://fakehub.example/acme/app/pull/9\n") {
 		t.Fatalf("stdout =\n%s", out)
+	}
+}
+
+// The coordinator's report becomes the pull request's body, read with the
+// user's token: the session's token is gone by then.
+func TestDonePullRequestCarriesTheReport(t *testing.T) {
+	h, _, _, _ := startPushable(t)
+	md := "<!-- zentri:report v1 session=" + sessionID + " risk=high -->\n## Summary\n"
+	h.api.handle("GET /v1/sessions/{id}/report", reply(200, map[string]any{"risk": "high", "markdown": md}))
+	_, errOut, err := h.run("done", "--pr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(h.forge.opened) != 1 || h.forge.opened[0].Body != md {
+		t.Fatalf("opened = %+v", h.forge.opened)
+	}
+	if strings.Contains(errOut, "could not read the report") {
+		t.Fatalf("stderr = %s", errOut)
+	}
+	reads := h.api.find("GET", "/v1/sessions/"+sessionID+"/report")
+	if len(reads) != 1 || reads[0].Auth != "Bearer "+fakeUserToken {
+		t.Fatalf("report reads = %+v", reads)
+	}
+}
+
+// When the coordinator gives no report, the pull request opens anyway and
+// zt says why.
+func TestDonePullRequestWithoutAReport(t *testing.T) {
+	h, _, _, _ := startPushable(t)
+	h.api.handle("GET /v1/sessions/{id}/report", func(w http.ResponseWriter, _ *http.Request) {
+		apiError(w, 500, "internal", "boom")
+	})
+	_, errOut, err := h.run("done", "--pr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(h.forge.opened) != 1 || h.forge.opened[0].Body != "Zentri session "+sessionID+" made this branch, for intent "+intentID+"." {
+		t.Fatalf("opened = %+v", h.forge.opened)
+	}
+	if !strings.Contains(errOut, "zt could not read the report of session 0000bb01, so the pull request names only the session") {
+		t.Fatalf("stderr = %s", errOut)
 	}
 }
 

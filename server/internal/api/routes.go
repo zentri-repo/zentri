@@ -65,6 +65,7 @@ var routes = []Route{
 	{Method: "POST", Pattern: "/v1/sessions/{session_id}/plans", OperationID: "submitPlan", Action: auth.PlansSubmit, h: submitPlan},
 	{Method: "POST", Pattern: "/v1/sessions/{session_id}/snapshots", OperationID: "createSnapshot", Action: auth.SnapshotsCreate, h: createSnapshot},
 	{Method: "GET", Pattern: "/v1/sessions/{session_id}/diff", OperationID: "getSessionDiff", Action: auth.SessionDiffRead, h: getSessionDiff},
+	{Method: "GET", Pattern: "/v1/sessions/{session_id}/report", OperationID: "getSessionReport", Action: auth.SessionReportRead, h: getSessionReport},
 
 	{Method: "POST", Pattern: "/v1/projects/{project_id}/intents/check", OperationID: "checkIntent", Action: auth.IntentsCheck, h: checkIntent},
 	{Method: "POST", Pattern: "/v1/projects/{project_id}/intents", OperationID: "registerIntent", Action: auth.IntentsCreate, h: registerIntent},

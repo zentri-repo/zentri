@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"zentri.dev/zentri/cli/internal/client"
 	"zentri.dev/zentri/cli/internal/forge"
 	"zentri.dev/zentri/cli/internal/local"
 	"zentri.dev/zentri/pkg/launcher"
@@ -114,7 +115,7 @@ func pushURL(ctx context.Context, worktree, remote string) (string, error) {
 // publish pushes the session's branch to the remote and, for --pr, opens
 // a pull request. The session is done by now, so each error says how to
 // retry.
-func (d Deps) publish(ctx context.Context, rec local.Record, o doneOptions, remoteURL string) error {
+func (d Deps) publish(ctx context.Context, c *client.Client, rec local.Record, o doneOptions, remoteURL string) error {
 	id, h := short(rec.SessionID), rec.Launcher
 	if err := pushBranch(ctx, d.Stderr, h.Worktree, o.remote, h.Branch); err != nil {
 		return fmt.Errorf("session %s is done, but pushing branch %s to %s failed; rerun %s: %w",
@@ -132,17 +133,32 @@ func (d Deps) publish(ctx context.Context, rec local.Record, o doneOptions, remo
 	if title == "" {
 		title = h.Branch
 	}
-	body := "Zentri session " + rec.SessionID + " made this branch"
-	if rec.IntentID != "" {
-		body += ", for intent " + rec.IntentID
-	}
-	addr, err := f.Open(ctx, forge.PR{Head: h.Branch, Base: h.Base, Title: title, Body: body + "."})
+	addr, err := f.Open(ctx, forge.PR{Head: h.Branch, Base: h.Base, Title: title, Body: d.prBody(ctx, c, rec)})
 	if err != nil {
 		return fmt.Errorf("session %s is done and branch %s is pushed, but opening a pull request on %s failed; rerun %s: %w",
 			id, h.Branch, f.Repo(), o.rerun(id), err)
 	}
 	fmt.Fprintf(d.Stdout, "zt opened a pull request on %s: %s\n", f.Repo(), addr)
 	return nil
+}
+
+// prBody is the session's report from the coordinator, which carries its
+// plan, decisions, questions, overlaps, and risk (ADR-0020). When the
+// coordinator cannot give one, the pull request still opens, with a body
+// that names only the session, and zt says why on stderr.
+func (d Deps) prBody(ctx context.Context, c *client.Client, rec local.Record) string {
+	r, err := c.SessionReport(ctx, rec.SessionID)
+	if err == nil && strings.TrimSpace(r.Markdown) != "" {
+		return r.Markdown
+	}
+	if err != nil {
+		fmt.Fprintf(d.Stderr, "zt could not read the report of session %s, so the pull request names only the session: %v\n", short(rec.SessionID), err)
+	}
+	body := "Zentri session " + rec.SessionID + " made this branch"
+	if rec.IntentID != "" {
+		body += ", for intent " + rec.IntentID
+	}
+	return body + "."
 }
 
 // pushBranch pushes branch from the worktree to the same branch on remote

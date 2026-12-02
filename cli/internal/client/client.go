@@ -380,6 +380,19 @@ func (c *Client) Session(ctx context.Context, id string) (Session, error) {
 	return out, c.do(ctx, http.MethodGet, "/v1/sessions/"+url.PathEscape(id), nil, nil, &out)
 }
 
+// SessionReport is the part of a session's report that zt reads: its risk
+// and the pull request body the coordinator wrote from what it holds.
+type SessionReport struct {
+	Risk     string `json:"risk"`
+	Markdown string `json:"markdown"`
+}
+
+// SessionReport reads the report of one session.
+func (c *Client) SessionReport(ctx context.Context, id string) (SessionReport, error) {
+	var out SessionReport
+	return out, c.do(ctx, http.MethodGet, "/v1/sessions/"+url.PathEscape(id)+"/report", nil, nil, &out)
+}
+
 // SetSessionStatus moves a session through its state machine.
 func (c *Client) SetSessionStatus(ctx context.Context, id, status string) (Session, error) {
 	var out Session

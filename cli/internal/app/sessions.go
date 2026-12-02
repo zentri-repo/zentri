@@ -343,6 +343,9 @@ push. With --pr, it also opens a pull request into the branch the session
 started from, or the default branch, through the forge that serves the
 remote. On GitHub that is your gh login, or else GH_TOKEN or GITHUB_TOKEN
 with the REST API; the token goes to GitHub and never to the coordinator.
+The pull request's body is the session's report from the coordinator: its
+plan, decisions, questions and answers, overlaps, and a risk label. When the
+coordinator cannot give the report, the body names only the session.
 --pr opens pull requests on github.com only. Support for GitHub Enterprise
 Server waits for a user to ask for it. When a push or the pull request
 fails after the session is done, rerun zt done with the same flags and the
@@ -433,7 +436,7 @@ func (d Deps) done(ctx context.Context, arg string, o doneOptions) error {
 		fmt.Fprintf(w, "zt pushed nothing. zt done --push %s pushes the branch to origin, and --pr also opens a pull request.\n", id)
 		return nil
 	}
-	return d.publish(ctx, rec, o, remoteURL)
+	return d.publish(ctx, c.api, rec, o, remoteURL)
 }
 
 // end marks the session done on the coordinator, stops its agent, deletes

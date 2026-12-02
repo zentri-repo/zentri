@@ -35,6 +35,7 @@ import (
 	"zentri.dev/zentri/server/internal/prd"
 	"zentri.dev/zentri/server/internal/projects"
 	"zentri.dev/zentri/server/internal/questions"
+	"zentri.dev/zentri/server/internal/report"
 	"zentri.dev/zentri/server/internal/router"
 	"zentri.dev/zentri/server/internal/sessions"
 	"zentri.dev/zentri/server/internal/slack"
@@ -244,12 +245,14 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 			Plans:    plans.NewService(pool, clk, intentSvc, log),
 			// The merge check reads and writes nothing (ADR-0008).
 			MergeCheck: mergecheck.NewService(pool, clk),
-			Questions:  questionSvc,
-			Decisions:  decisionSvc,
-			PRD:        prd.NewService(pool, clk),
-			Stats:      stats.NewService(pool, clk),
-			Router:     routerSvc,
-			Metrics:    metrics,
+			// The report reads and writes nothing either (ADR-0020).
+			Report:    report.NewService(pool),
+			Questions: questionSvc,
+			Decisions: decisionSvc,
+			PRD:       prd.NewService(pool, clk),
+			Stats:     stats.NewService(pool, clk),
+			Router:    routerSvc,
+			Metrics:   metrics,
 			// Beyond loopback, /metrics needs a token (ADR-0008).
 			MetricsPublic: api.LoopbackAddr(cfg.addr),
 			EmbedderModel: models.Embedder.Model(),

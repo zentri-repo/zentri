@@ -34,6 +34,7 @@ import (
 	"zentri.dev/zentri/server/internal/prd"
 	"zentri.dev/zentri/server/internal/projects"
 	"zentri.dev/zentri/server/internal/questions"
+	"zentri.dev/zentri/server/internal/report"
 	"zentri.dev/zentri/server/internal/router"
 	"zentri.dev/zentri/server/internal/sessions"
 	"zentri.dev/zentri/server/internal/slack"
@@ -123,7 +124,7 @@ func (w *World) UseModels(t testing.TB, cfg intents.Config) {
 		Notices: w.Notices, Intents: w.Intents, Plans: w.Plans, MergeCheck: w.MergeCheck,
 		Questions: w.Questions, Decisions: w.Decisions, PRD: w.PRD, Stats: w.Stats,
 		Router: w.Router, Metrics: w.Metrics, Log: w.log, Clock: w.Clock,
-		Slack: w.Slack,
+		Slack: w.Slack, Report: report.NewService(w.App),
 	})
 }
 

@@ -48,6 +48,7 @@ const (
 	PlansSubmit       Action = "plans.submit"
 	SnapshotsCreate   Action = "snapshots.create"
 	SessionDiffRead   Action = "session_diff.read"
+	SessionReportRead Action = "session_report.read"
 
 	IntentsCheck           Action = "intents.check"
 	IntentsCreate          Action = "intents.create"
@@ -170,6 +171,10 @@ var rules = map[Action][]rule{
 	PlansSubmit:       {ownSession(ScopePlanOwn)},
 	SnapshotsCreate:   {ownSession(ScopePlanOwn)},
 	SessionDiffRead:   {role(domain.RoleViewer), sessionInProject(ScopeDiffRead, Full)},
+	// The report holds the session's questions and answers, so a peer
+	// session does not read it. The session itself may, to preview its
+	// pull request body (ADR-0020).
+	SessionReportRead: {role(domain.RoleViewer), ownSession("")},
 
 	// A requester may check and register, but the intents service registers
 	// a requester's intent only as queued (ADR-0006).

@@ -965,6 +965,35 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/Unprocessable" }
         "429": { $ref: "#/components/responses/TooMany" }
+  /v1/sessions/{session_id}/report:
+    get:
+      operationId: getSessionReport
+      tags: [plans]
+      summary: Read a session's pull request report (viewer or above, or the session itself)
+      description: |
+        What the coordinator holds about the session: its intent, latest
+        plan, changed files and public symbols, claimed paths, decisions,
+        questions with their answers, overlap notices, and route. `risk` is
+        never lower than the session's highest decision risk, the keyword
+        floor on its plan, or the risky areas its paths name. `attention`
+        lists what is still open. `markdown` is the pull request body that
+        `zt done --pr` sends; it starts with a `<!-- zentri:report v1 ... -->`
+        marker and stays under 60,000 bytes. Every text field passes the
+        secret scan. A peer session cannot read it, because it carries the
+        session's questions and answers (ADR-0020).
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+      responses:
+        "200":
+          description: The report.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionReport" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
   /v1/projects/{project_id}/intents/check:
     post:
       operationId: checkIntent
@@ -2567,6 +2596,99 @@ components:
         next_offset: { type: [integer, "null"], description: "Null on the last slice." }
         patch_bytes: { type: integer, description: "Bytes in the whole patch, or in the path's section." }
         patch_truncated: { type: boolean }
+    SessionReport:
+      type: object
+      required: [session_id, user_handle, status, risk, risk_reasons, attention, intent, plan, files, symbols,
+                 claimed_paths, decisions, questions, overlaps, route, markdown, redacted, truncated]
+      properties:
+        session_id: { type: string, format: uuid }
+        user_handle: { type: string }
+        status: { type: string }
+        risk: { type: string, enum: [low, high] }
+        risk_reasons:
+          type: array
+          items: { type: string }
+          description: Why the risk is high. Empty when it is low.
+        attention:
+          type: array
+          items: { type: string }
+          description: What a reviewer should settle before merging.
+        intent:
+          type: [object, "null"]
+          required: [id, summary, ticket_ref]
+          properties:
+            id: { type: string, format: uuid }
+            summary: { type: string }
+            ticket_ref: { type: string }
+        plan:
+          type: [object, "null"]
+          required: [summary, steps, files]
+          properties:
+            summary: { type: string }
+            steps: { type: array, items: { type: string } }
+            files: { type: array, items: { type: string } }
+        files:
+          type: array
+          items: { $ref: "#/components/schemas/NumstatEntry" }
+        symbols:
+          type: array
+          items:
+            type: object
+            required: [kind, name, path, signature]
+            properties:
+              kind: { type: string }
+              name: { type: string }
+              path: { type: string }
+              signature: { type: string }
+        claimed_paths:
+          type: array
+          items: { type: string }
+          description: Every path the session ever claimed, released ones included.
+        decisions:
+          type: array
+          items:
+            type: object
+            required: [id, title, risk, status, replaced]
+            properties:
+              id: { type: string, format: uuid }
+              title: { type: string }
+              risk: { type: string, enum: [low, high] }
+              risk_reason: { type: string }
+              status: { type: string, enum: [proposed, accepted, rejected, superseded] }
+              replaced: { type: boolean, description: "A later decision of the session supersedes it." }
+        questions:
+          type: array
+          items:
+            type: object
+            required: [id, text, blocking, status]
+            properties:
+              id: { type: string, format: uuid }
+              text: { type: string }
+              blocking: { type: boolean }
+              status: { type: string, enum: [open, answered, expired] }
+              answer: { type: string }
+              reused: { type: boolean }
+        overlaps:
+          type: array
+          items:
+            type: object
+            required: [kind, text, count]
+            properties:
+              kind: { type: string }
+              text: { type: string }
+              count: { type: integer, minimum: 1 }
+        route:
+          type: [object, "null"]
+          required: [agent, auth]
+          properties:
+            agent: { type: string }
+            auth: { type: string, enum: [api_key, subscription] }
+            tier: { type: string }
+            model: { type: string }
+            skipped: { type: string }
+        markdown: { type: string, description: "The pull request body." }
+        redacted: { type: boolean, description: "The secret scan replaced something." }
+        truncated: { type: boolean, description: "A list or the markdown was cut to fit." }
     IntentThresholds:
       type: object
       required: [duplicate_cosine, partial_cosine, area_jaccard, dedup_window_ms, dedup_cosine, judge_cosine, ticket_patterns]

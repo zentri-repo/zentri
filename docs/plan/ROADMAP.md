@@ -246,12 +246,14 @@ Decided by the owner on 2026-12-02:
 - The auto-merge decision is split. Core publishes an eligibility check and GitHub performs the merge. Policy rules per path, by several approvers, or with separation of duties are `ee/` ([ADR-0002](../adr/0002-open-core-boundary.md)).
 - The knowledge base indexes only documents a person adds on purpose. It does not ingest Slack or meeting transcripts in bulk.
 
-- [ ] A. Structured pull request report. `zt done --pr` writes the pull request body from data the coordinator already holds:
+- [~] A. Structured pull request report. `zt done --pr` writes the pull request body from data the coordinator already holds:
   - the plan and its decisions with their risk,
   - claimed files, changed public symbols and overlaps,
   - questions with their answers, and the route and model used.
 
   Optional sections take benchmark or budget results, a security scan summary, and screenshots from `zt upload`. The report also carries a machine-readable `risk: low|high` label. The label never says less than the session's highest decision risk, the keyword floor of ADR-0009 §4.2, or the claimed paths. Secret scan on the whole body. The GitHub App adapter can render the same report.
+  - [x] Built on 2026-12-02 ([ADR-0020](../adr/0020-pull-request-report.md)). `GET /v1/sessions/{id}/report` reads the intent, the latest plan and snapshot, every claimed path, decisions, questions with answers, overlap notices and the route in one repeatable-read transaction. It is readable by the session itself and by project viewers and above, but not by a peer session. The label is `high` when a decision is high, or when the ADR-0009 keyword floor matches the plan or the words of a changed, claimed or planned path. Each reason is worded by the coordinator. An attention list names what to settle before merging. The markdown starts with `<!-- zentri:report v1 session=… risk=… -->`, escapes free text, stops `@` mentions, caps its lists, cuts at 60,000 bytes, and is secret-scanned field by field and again whole. `zt done --pr` uses it as the body and falls back to the one-line body, with a warning, when the read fails.
+  - [ ] Not done: the GitHub App rendering and the optional sections (benchmarks or budget, security scan, `zt upload` screenshots). The coordinator holds none of that data yet.
 - [ ] B. Triggers. A lead defines triggers per project, and each one registers an intent through the normal dedup pipeline:
   - cron schedules, for example nightly performance, security, cleanup and docs sweeps;
   - signed webhooks, for example an issue labelled or an alert fired;

@@ -25,3 +25,4 @@ To propose a decision, copy `template.md` to the next free number, set the statu
 | [0017](0017-doc-text-near-duplicate-symbols.md) | Doc text as a second signal for near-duplicate symbols | Accepted (doc thresholds measured for the lexical scorer and two Ollama models) |
 | [0018](0018-helm-chart.md) | The Helm chart: migrations in an init container, secrets by reference, and Postgres you bring | Accepted (not published) |
 | [0019](0019-factory-runner.md) | The factory runner: queued work runs on a team's runner, with credentials named and never held | Proposed (M9 slice D, not built) |
+| [0020](0020-pull-request-report.md) | The pull request report: written from what the coordinator holds, with a risk label that never says less than the facts | Accepted (M9 slice A; no GitHub App renders it yet) |
