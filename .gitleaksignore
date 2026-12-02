@@ -8,5 +8,6 @@
 # Fake tokens in tests, made of counting or alphabet characters.
 77b53d75c103b6adbae5ce81a4e5b5d85f4d1150:pkg/launcher/openshell_test.go:generic-api-key:19
 2ad8c065d45684d7569a800bbd5daa5f6d82afe0:integrations/github-check/app/coordinator_test.go:generic-api-key:21
+f5b74488ca37527c63a70174986ffc15509b363b:server/internal/api/report_integration_test.go:generic-api-key:53
 e3374c5d9a170eed8f222db39898fd49a5c292c4:pkg/launcher/localdev_test.go:generic-api-key:346
 e3374c5d9a170eed8f222db39898fd49a5c292c4:pkg/launcher/localdev_test.go:generic-api-key:347
