@@ -13,7 +13,7 @@
 #
 # Other arguments go to `zentri-server intents calibrate`. For example:
 #   --heldout examples/intents/heldout/pairs.jsonl  also score a frozen test
-#             set; repeat it for heldout-v2/pairs.jsonl
+#             set; repeat it for heldout-v2/ and heldout-v3/
 #   --judge   ask the chat model in ZENTRI_LLM_MODEL (on the same Ollama unless
 #             ZENTRI_LLM_BASE_URL is set) about the closest stored tasks of
 #             each check, as the coordinator does
