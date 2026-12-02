@@ -11,9 +11,10 @@ force.
 
 Third-party software in the zentri binary
 
-The zentri command line tool reads source files with the following
-software, which it includes. Each is distributed under the MIT License,
-whose text follows the list.
+The zentri command line tool includes the following software. It reads
+source files with the tree-sitter grammars, and keeps your user token in the
+OS keychain with go-keyring and wincred (Windows builds). Each is distributed
+under the MIT License, whose text follows the list.
 
   gotreesitter (https://github.com/odvcencio/gotreesitter)
     Copyright (c) 2026 Oscar Villavicencio
@@ -24,6 +25,13 @@ whose text follows the list.
     Copyright (c) 2017 Max Brunsfeld
   tree-sitter-python (https://github.com/tree-sitter/tree-sitter-python)
     Copyright (c) 2016 Max Brunsfeld
+  go-keyring (https://github.com/zalando/go-keyring)
+    Copyright (c) 2016 Zalando SE
+  shellescape, as copied into go-keyring
+  (https://github.com/alessio/shellescape)
+    Copyright (c) 2016 Alessio Treglia
+  wincred (https://github.com/danieljoos/wincred)
+    Copyright (c) 2014 Daniel Joos
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -42,6 +50,36 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+On Linux and the other Unix builds, the zentri command line tool reaches the
+Secret Service over D-Bus with godbus (https://github.com/godbus/dbus),
+distributed under the following license.
+
+Copyright (c) 2013, Georg Reinke (<guelfey at gmail dot com>), Google
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+1. Redistributions of source code must retain the above copyright notice,
+this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 Third-party fonts in the website
 

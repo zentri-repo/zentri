@@ -11,7 +11,7 @@ Zentri reads two settings files, both JSON. The coordinator reads none: `zentri-
 
 ## CLI config file
 
-`zt login` writes the file, and zt reads your server, token and defaults from it. Its path is the first of these that applies. `~` is your home directory.
+`zt login` writes the file, and zt reads your server and defaults from it. Its path is the first of these that applies. `~` is your home directory.
 
 1. `$ZENTRI_CONFIG`, when `ZENTRI_CONFIG` is set.
 2. `$XDG_CONFIG_HOME/zentri/config.json`, when `XDG_CONFIG_HOME` is absolute.
@@ -19,14 +19,17 @@ Zentri reads two settings files, both JSON. The coordinator reads none: `zentri-
 
 zt writes the file with mode `0600` in a `0700` directory, and refuses to read one the group or others can read.
 
+zt keeps your token in the OS keychain when one answers: the macOS Keychain, the Windows Credential Manager, or the Secret Service on Linux. The entry has service `zentri` and account `HANDLE@SERVER`. With no keychain, as in an SSH session, a container or CI, the token goes in this file. `ZENTRI_TOKEN_STORE` picks the store: `auto` (the default) tries the keychain first, `file` never touches it, and `keychain` fails rather than use the file. `zt status` and `zt doctor` say which store holds the token, and `zt logout` removes it from both.
+
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `agent` | string | no | Default agent command line for `zt start`. `--agent` and `ZENTRI_AGENT` win over it, and with none of them zt runs `claude`. |
-| `handle` | string | no | Your handle, as the coordinator reported it at login. |
+| `handle` | string | no | Your handle, as the coordinator reported it at login. With the token in the keychain, zt finds it by handle and server. |
 | `launcher` | string | no | Default launcher for `zt start`. `--launcher` and `ZENTRI_LAUNCHER` win over it. The launchers are `local-dev` (the default) and `openshell`. |
 | `project` | string | no | Default project, by name or ID. `zt login --project` sets it, and `--project` and `ZENTRI_PROJECT` win over it. |
 | `server` | string | yes | Coordinator URL. `zt login --server` sets it. |
-| `token` | string | yes | Your user token. A secret, which `zt login` writes and never prints. |
+| `token` | string | no | Your user token, when `token_store` is `file`. A secret, which `zt login` writes and never prints. |
+| `token_store` | string | no | Where your token is: `keychain` for the OS keychain, or `file` for this file. zt sets it. Unless `ZENTRI_TOKEN_STORE` is `file`, zt moves a token it finds in this file to the keychain the next time it loads it, and drops it from the file once the keychain gives it back. |
 
 ## Router settings file
 
