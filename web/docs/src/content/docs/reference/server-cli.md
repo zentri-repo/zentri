@@ -150,6 +150,36 @@ Flags:
 | `--heldout` | `stringArray` |  | labeled pairs scored at the picked threshold only (repeatable) |
 | `--json` | `bool` | `false` | print the report, with the whole sweep, as JSON |
 
+### zentri-server overlap calibrate-docs
+
+Pick the doc-text threshold for near-duplicate symbols from labeled pairs.
+
+Score labeled symbol pairs with doc comments as the coordinator matches a snapshot (ADR-0017). A pair is flagged when its names match, by Normalize or by pg_trgm similarity() at the shipped name threshold, or when the cosine of its two doc texts reaches a threshold. The doc threshold with the best F0.5 from 0.30 to 0.99 in steps of 0.01 on --dataset alone is picked, among those that flag at most 0.1% of the dataset's unlabeled pairs (two symbols of one kind from different labeled pairs); a tie goes to the higher threshold. Each --heldout set is then scored by names alone, at the picked threshold, and at the shipped one, with 95% Wilson intervals on precision and recall.
+
+The doc scorer follows the embedder, from ZENTRI_EMBEDDER and its variables or --embedder: the offline hash embedder gets the lexical scorer, and any other embedder reads the docs itself. Name similarity comes from the Postgres at ZENTRI_DATABASE_URL, which only runs SELECT similarity(). --cache keeps embedder answers on disk so a rerun is fast.
+
+```text
+zentri-server overlap calibrate-docs [flags]
+```
+
+Examples:
+
+```text
+  ZENTRI_EMBEDDER=ollama ZENTRI_EMBED_MODEL=embeddinggemma:300m \
+  zentri-server overlap calibrate-docs --dataset examples/symbols/docs/pairs.jsonl \
+    --heldout examples/symbols/docs/heldout/pairs.jsonl
+```
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--cache` | `string` |  | directory that keeps embedder answers between runs |
+| `--dataset` | `string` | `examples/symbols/docs/pairs.jsonl` | labeled doc pairs that pick the threshold |
+| `--embedder` | `string` |  | hash, ollama, or openai (default ZENTRI_EMBEDDER) |
+| `--heldout` | `stringArray` |  | labeled doc pairs scored at the picked threshold only (repeatable) |
+| `--json` | `bool` | `false` | print the report, with the whole sweep, as JSON |
+
 ## zentri-server serve
 
 Run the coordinator HTTP API.

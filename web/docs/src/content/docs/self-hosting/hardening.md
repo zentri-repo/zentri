@@ -133,7 +133,7 @@ By default nothing leaves the host: the heuristic extractor and the hash embedde
 
 | Setting | What the model receives |
 | --- | --- |
-| An embedder | The normalized task text, not the raw prompt. Also question texts, decision titles and texts, and decision search queries, after the secret scan. |
+| An embedder | The normalized task text, not the raw prompt. Also question texts, decision titles and texts, and decision search queries, after the secret scan. Symbol doc comments, cut to 300 bytes, only when the embedder is `embeddinggemma:300m` or `nomic-embed-text:v1.5` on Ollama. Any other embedder never gets them, and the coordinator compares them itself. |
 | An LLM with the `judge` or `extract` step | Every task prompt |
 | An LLM with the `phrase` step | An agent's question and the task line |
 | The model router's tiebreak | A task prompt, only in a project whose lead set `llm: true`, and only when the answer can change the model |

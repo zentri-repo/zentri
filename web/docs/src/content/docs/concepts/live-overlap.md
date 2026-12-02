@@ -73,13 +73,13 @@ The path roles run before the language table. Test files and fixtures give no sy
 
 ### Matching
 
-Two symbols match only when they have the same kind. The coordinator compares their normalized names with the Postgres `pg_trgm` function `similarity()`.
+Two symbols match only when they have the same kind. The coordinator compares their normalized names with the Postgres `pg_trgm` function `similarity()`, and their doc comments as [Doc comments](#doc-comments) explains.
 
-| Notice kind             | Match                                                                    | The agent reads                                                                                                   |
-| ----------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| `overlap_symbol`        | The normalized names are equal.                                          | `@ana also changes func ParseInvoice (api/invoice.go). Agree on one version before you both ship it.`             |
-| `symbol_near_duplicate` | The similarity is at least 0.63, the constant `NearDuplicateSimilarity`. | `@ana adds func InvoiceTotals (billing/total.go), close to your InvoiceTotal. Reuse one instead of keeping both.` |
-| `overlap_plan`          | A plan matches by one of the reasons above.                              | `@ana's plan overlaps yours: api/invoice.go. Agree who does what with a note.`                                    |
+| Notice kind             | Match                                                                                                        | The agent reads                                                                                                   |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `overlap_symbol`        | The normalized names are equal.                                                                              | `@ana also changes func ParseInvoice (api/invoice.go). Agree on one version before you both ship it.`             |
+| `symbol_near_duplicate` | The name similarity is at least 0.63, the constant `NearDuplicateSimilarity`, or the doc comments are close. | `@ana adds func InvoiceTotals (billing/total.go), close to your InvoiceTotal. Reuse one instead of keeping both.` |
+| `overlap_plan`          | A plan matches by one of the reasons above.                                                                  | `@ana's plan overlaps yours: api/invoice.go. Agree who does what with a note.`                                    |
 
 When the other symbol comes from a plan, the text says `also plans` or `plans`. One result reports at most 100 overlaps.
 
@@ -105,6 +105,34 @@ On the held-out set, about 3 in 10 pairs at or above 0.63 are not real near dupl
 | `ForecastModelV1` and `ForecastModelV2`     | 0.800      | False notice        |
 | `ParseID` and `ParseIP`                     | 0.636      | False notice        |
 | `loanFromLender` and `lenderFromLoan`       | 1.0        | False notice        |
+
+### Doc comments
+
+Names miss a near duplicate that is spelled differently, such as `parseCSV` and `readCommaSeparated`, but the two doc comments can still say the same thing. So two symbols of one kind whose names do not match still raise `symbol_near_duplicate` when the cosine of their doc comments reaches a threshold. The notice line then ends with `(similar doc comments)`, the overlap carries `doc_similarity` beside `similarity`, and the pre-commit hook prints both scores.
+
+The coordinator reads a doc after the secret scan. It drops a leading copy of the symbol's own name, as in Go's `// ParseInvoice reads ...`, and keeps at most 300 bytes. A doc with fewer than 3 content words, such as `Get returns the value.`, takes no part. The scorer follows the coordinator's embedder:
+
+| Embedder                            | Doc scorer       | Threshold | Where the doc text goes      |
+| ----------------------------------- | ---------------- | --------- | ---------------------------- |
+| `hash`, the default                 | `doc-lexical-v1` | 0.47      | Nowhere                      |
+| Ollama with `embeddinggemma:300m`   | The model        | 0.73      | The configured Ollama server |
+| Ollama with `nomic-embed-text:v1.5` | The model        | 0.89      | The configured Ollama server |
+| OpenAI, or any other Ollama model   | `doc-lexical-v1` | 0.47      | Nowhere                      |
+
+`doc-lexical-v1` runs inside the coordinator. It drops stop words, stems the rest, and hashes them into a vector, so the cosine of two docs is about the share of content words they have in common. It scores shared words, not meaning. Each scorer has its own threshold because each spreads cosines on its own scale: two unrelated docs score a median of 0.28 under `embeddinggemma` and 0.67 under `nomic-embed-text`.
+
+A snapshot scores the docs of at most 200 symbols. It sends at most 32 new texts to a model and waits for it at most 2 seconds. Each vector is stored once per project and model, keyed by a hash of its text, never with the text. When the model fails, the snapshot still lands, and its docs match by the vectors already stored. The coordinator logs the count and the reason, never a doc.
+
+`zentri-server overlap calibrate-docs` picked each threshold on 140 labeled pairs in `examples/symbols/docs`. It sweeps 0.30 to 0.99 in steps of 0.01, keeps the thresholds that flag at most 0.1% of the set's unlabeled pairs, and picks the best F0.5. 120 held-out pairs were committed before any tuning and scored once. On them, with a pair flagged when its names or its docs match:
+
+| Scorer                  | Threshold | Precision [95% CI]   | Recall [95% CI]      | F0.5  | Unlabeled pairs flagged |
+| ----------------------- | --------- | -------------------- | -------------------- | ----- | ----------------------- |
+| Names alone             |           | 0.375 [0.185, 0.614] | 0.100 [0.047, 0.201] | 0.242 |                         |
+| `doc-lexical-v1`        | 0.47      | 0.508 [0.386, 0.629] | 0.517 [0.393, 0.638] | 0.510 | 0.26%                   |
+| `embeddinggemma:300m`   | 0.73      | 0.527 [0.398, 0.653] | 0.483 [0.362, 0.607] | 0.518 | 0.01%                   |
+| `nomic-embed-text:v1.5` | 0.89      | 0.492 [0.368, 0.616] | 0.483 [0.362, 0.607] | 0.490 | 0.15%                   |
+
+The doc sets are built from hard cases: synonyms, paraphrases, ports to another language, and versions, antonyms, and siblings whose docs mirror each other. That is why names alone do worse on them than on the name sets. Docs caught every copied doc and most ports. No scorer caught any of the 13 held-out paraphrases, and docs that mirror each other, such as those of `encryptMedicalNote` and `decryptMedicalNote`, raise a false notice. ADR-0017 has the full tables.
 
 ### The notice digest
 
@@ -158,25 +186,34 @@ zentri-server overlap calibrate --dataset examples/symbols/pairs.jsonl \
   --heldout examples/symbols/heldout/pairs.jsonl
 ```
 
+To rerun the doc calibration, run `scripts/calibrate-symbol-docs.sh`. With `ZENTRI_EMBEDDER` unset or `hash`, it measures `doc-lexical-v1`. With any other embedder, it measures that model reading the docs, so you can measure a model before the coordinator uses it.
+
 The [MCP tools reference](/reference/mcp-tools/) lists every tool's arguments, and the [server CLI reference](/reference/server-cli/) lists the calibrate flags.
 
 ### Limits
 
-| Limit                                  | Value                                         |
-| -------------------------------------- | --------------------------------------------- |
-| Plans per session                      | 30 a minute, then 429 `plan_rate_limited`     |
-| Snapshots per session                  | 30 a minute, then 429 `snapshot_rate_limited` |
-| Notes per session                      | 10 a minute, then 429 `note_rate_limited`     |
-| Snapshot body                          | 1 MiB                                         |
-| Snapshot `numstat` entries and symbols | 5000 and 1000                                 |
-| Snapshot `patch`                       | 512 KiB                                       |
-| Symbol name, signature, and doc        | 200 bytes, 200 characters, and 300 characters |
-| Overlaps in one result                 | 100                                           |
-| Patch slice in one diff read           | 24 KiB                                        |
+| Limit                                  | Value                                          |
+| -------------------------------------- | ---------------------------------------------- |
+| Plans per session                      | 30 a minute, then 429 `plan_rate_limited`      |
+| Snapshots per session                  | 30 a minute, then 429 `snapshot_rate_limited`  |
+| Notes per session                      | 10 a minute, then 429 `note_rate_limited`      |
+| Snapshot body                          | 1 MiB                                          |
+| Snapshot `numstat` entries and symbols | 5000 and 1000                                  |
+| Snapshot `patch`                       | 512 KiB                                        |
+| Symbol name, signature, and doc        | 200 bytes, 200 characters, and 300 characters  |
+| Doc text a scorer reads                | 300 bytes, from at most 200 symbols a snapshot |
+| Doc texts sent to a model              | 32 a snapshot, within 2 seconds                |
+| Overlaps in one result                 | 100                                            |
+| Patch slice in one diff read           | 24 KiB                                         |
 
 ## Limitations
 
 - Trigram similarity misses synonyms and abbreviations, and it flags antonym prefixes, versions, and swapped word order. The calibration table above shows examples.
+- Doc comments miss paraphrases that share few words, and they flag versions, antonyms, and siblings whose docs mirror each other. Two symbols with the same boilerplate doc score 1.0.
+- On the held-out pairs, the offline lexical scorer flagged 0.26% of unrelated pairs, more than the 0.1% it was tuned to.
+- OpenAI and Ollama models other than the two measured ones use the lexical scorer. Adding a model means running the doc calibration and changing the coordinator's code.
+- After the embedder changes, symbols from earlier snapshots match by name alone until their session commits again.
+- A symbol with no doc comment, or one under 3 content words, matches by name alone.
 - A change to a function body alone gives no symbol. Only an added symbol or a changed signature counts.
 - A snapshot comes only from a commit. Work that the session has not committed is invisible to symbol matching.
 - Parsing depends on time. On a slow machine, symbols past the 3.5-second parse deadline are left out, so two commits of the same change can send different symbols.
@@ -184,10 +221,6 @@ The [MCP tools reference](/reference/mcp-tools/) lists every tool's arguments, a
 - A TypeScript overload keeps its first signature.
 - An abandoned parse keeps a CPU busy until the hook exits.
 - The `summary` reason reuses `partial_cosine` from intent dedup. That threshold was not calibrated for plans.
-
-### Not built yet
-
-ADR-0007 also planned a match on the embedding cosine of symbol doc comments. The coordinator does not have it. Symbols match by name only.
 
 ## Related pages
 

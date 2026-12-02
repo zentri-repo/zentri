@@ -32,6 +32,7 @@ erDiagram
     sessions ||--o{ plans : submits
     sessions ||--o{ session_snapshots : sends
     session_snapshots ||--o{ session_symbols : lists
+    projects ||--o{ symbol_doc_embeddings : "doc vectors of"
     sessions ||--o{ questions : asks
     users ||--o{ questions : "routed to"
     intents ||--o{ questions : "asked for"
@@ -208,6 +209,7 @@ erDiagram
         text lang
         text signature
         text doc
+        bytea doc_key "SHA-256 of the doc text a scorer read, nullable"
         timestamptz created_at
     }
     questions {
@@ -365,6 +367,13 @@ erDiagram
         bytea prev_hash
         bytea hash
     }
+    symbol_doc_embeddings {
+        uuid project_id PK, FK
+        text model PK "doc-lexical-v1 or the embedder"
+        bytea doc_key PK "SHA-256 of the doc text, 32 bytes"
+        vector embedding "768 dimensions"
+        timestamptz created_at
+    }
     claim_rate_buckets {
         uuid session_id PK, FK
         float8 tokens "at least 0"
@@ -420,7 +429,7 @@ erDiagram
 | A link code hash is 32 bytes and unique | `slack_link_codes_code_hash_length`, `slack_link_codes_code_hash_unique` |
 | `delivered_at` is set exactly when a delivery is `delivered`, and its payload is an object | `slack_deliveries_delivered_at`, `slack_deliveries_payload_object` |
 
-`plans`, `session_snapshots`, and `session_symbols` are insert-only. The newest row by `(created_at, id)` is a session's current plan or snapshot, and a symbol belongs to the snapshot that listed it.
+`plans`, `session_snapshots`, `session_symbols`, and `symbol_doc_embeddings` are insert-only. The newest row by `(created_at, id)` is a session's current plan or snapshot, and a symbol belongs to the snapshot that listed it.
 
 `answers`, `decision_reviews`, and `prd_revisions` are insert-only too. The newest revision of an intent is its PRD. `questions` and `decisions` change only in the columns their state changes write, and every such `UPDATE` names the state it leaves in its `WHERE`. An answer moves a question from `open` to `answered`, a review moves a decision from `proposed` to `accepted` or `rejected` with `proposed_by <> reviewer` in the same `WHERE`, and the sweep moves an open question to `expired`. A second answer or review finds no row in the state it leaves and is refused.
 
@@ -435,11 +444,17 @@ No column defaults to `now()`. Every timestamp comes from the coordinator's inje
 | Role | Login | Used by | Privileges |
 | --- | --- | --- | --- |
 | Database owner (`POSTGRES_USER` in Compose) | yes | `zentri-server migrate up` | Owns every table. Runs migrations. |
-| `zentri_app` | no | A group role, created by the migration | `SELECT, INSERT` on `orgs`, `projects`, `users`, `user_profiles`, `audit_log`, `plans`, `session_snapshots`, `session_symbols`, `questions`, `answers`, `decisions`, `decision_reviews`, `prd_revisions`, `session_routes`. `UPDATE` on `projects` only for `edits_fail_open`, on `users` only for `skill_level`, on `questions` only for `status`, `reminded_at`, `escalated_at`, `closed_at`, and on `decisions` only for `status`, `reminded_at`, `decided_at`. `SELECT, INSERT, UPDATE` on `invites`, `sessions`, `tokens`, `file_claims`, `notices`, `intents`, `intent_thresholds`, `project_routers`. `SELECT, INSERT, DELETE` on `slack_links`. `SELECT, INSERT` on `slack_link_codes` and `slack_deliveries`, with `UPDATE` on `slack_link_codes` only for `used_at`, and on `slack_deliveries` only for `status`, `attempts`, `next_attempt_at`, `leased_until`, `lease_id`, `last_error_type`, `delivered_at`. `SELECT, INSERT` on `claim_rate_buckets`, with `UPDATE` only for `tokens` and `updated_at`. `EXECUTE` on `prune_slack_deliveries()` and `prune_claim_rate_buckets()`, which no other role but their owner may run. No `DELETE` but on `slack_links`, and no `TRUNCATE` or DDL anywhere. |
+| `zentri_app` | no | A group role, created by the migration | `SELECT, INSERT` on `orgs`, `projects`, `users`, `user_profiles`, `audit_log`, `plans`, `session_snapshots`, `session_symbols`, `symbol_doc_embeddings`, `questions`, `answers`, `decisions`, `decision_reviews`, `prd_revisions`, `session_routes`. `UPDATE` on `projects` only for `edits_fail_open`, on `users` only for `skill_level`, on `questions` only for `status`, `reminded_at`, `escalated_at`, `closed_at`, and on `decisions` only for `status`, `reminded_at`, `decided_at`. `SELECT, INSERT, UPDATE` on `invites`, `sessions`, `tokens`, `file_claims`, `notices`, `intents`, `intent_thresholds`, `project_routers`. `SELECT, INSERT, DELETE` on `slack_links`. `SELECT, INSERT` on `slack_link_codes` and `slack_deliveries`, with `UPDATE` on `slack_link_codes` only for `used_at`, and on `slack_deliveries` only for `status`, `attempts`, `next_attempt_at`, `leased_until`, `lease_id`, `last_error_type`, `delivered_at`. `SELECT, INSERT` on `claim_rate_buckets`, with `UPDATE` only for `tokens` and `updated_at`. `EXECUTE` on `prune_slack_deliveries()` and `prune_claim_rate_buckets()`, which no other role but their owner may run. No `DELETE` but on `slack_links`, and no `TRUNCATE` or DDL anywhere. |
 | `zentri_retention` | no | Owner of `prune_slack_deliveries()` (migration 00012) and `prune_claim_rate_buckets()` (migration 00014), `SECURITY DEFINER` functions with `search_path` pinned to `pg_catalog, pg_temp`. Created by migration 00012 | `USAGE` on schema `public`, `SELECT (created_at)` and `DELETE` on `slack_deliveries`, `SELECT (updated_at)` and `DELETE` on `claim_rate_buckets`, nothing else. `zentri_app` is not a member, so the coordinator deletes these rows only through the functions. |
 | `zentri_coordinator` | yes | `zentri-server serve --no-migrate` in Compose | Member of `zentri_app`. Created by `deploy/postgres/init/002-coordinator-role.sh`. |
 
 The coordinator deletes Slack links, and an unlink is in the audit chain. It deletes Slack deliveries only through the 30-day prune, and the prune is not audited, since a delivery is a copy of a notice the coordinator keeps. It deletes claim rate buckets only through the one-hour prune, which is not audited either, since an idle bucket is full and holds nothing a missing row does not. Claims, sessions, and tokens end by setting `released_at`, `ended_at`, or `revoked_at`. A database superuser can still bypass the grants, which is why `zentri-server audit verify` exists.
+
+## Symbol doc embeddings
+
+[`00015_symbol_doc_embeddings.sql`](../../server/migrations/00015_symbol_doc_embeddings.sql) adds `symbol_doc_embeddings` and `session_symbols.doc_key`, the doc-text signal of [ADR-0017](../adr/0017-doc-text-near-duplicate-symbols.md). A row is the vector of one doc text under one doc scorer in one project. `model` is `doc-lexical-v1` for the offline scorer, or the embedder's name. `doc_key` is the SHA-256 of the capped text the scorer read (`symbol_doc_embeddings_doc_key_length`). The table holds no text, since `session_symbols.doc` already holds it after the secret scan. A snapshot inserts the vectors it computed with `ON CONFLICT DO NOTHING`, so a text is embedded once per project and model.
+
+`session_symbols.doc_key` names the vector of a symbol's doc (`session_symbols_doc_key_length`). It is null when the doc has fewer than 3 content words, and on every row written before 00015, so those symbols match by name alone. A key can name no vector, when the embedder failed for that snapshot. Matching joins both tables on project, model, and key, so it compares vectors of one model only. Nothing prunes `symbol_doc_embeddings`, as nothing prunes `session_symbols`. Migration 00015 gives `zentri_app` `SELECT, INSERT` on it.
 
 ## Claim rate buckets
 

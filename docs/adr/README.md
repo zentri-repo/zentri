@@ -12,7 +12,7 @@ To propose a decision, copy `template.md` to the next free number, set the statu
 | [0004](0004-sandbox-strategy-openshell.md) | Sandbox strategy and OpenShell version | Accepted |
 | [0005](0005-coordinator-persistence-claims-audit.md) | Coordinator persistence, file claims, and audit chain | Accepted |
 | [0006](0006-intent-pipeline.md) | Intent pipeline: extraction, embedding, matching, and registration | Accepted |
-| [0007](0007-mcp-and-agent-adapters.md) | MCP server and agent adapters | Accepted (doc-text cosine not built) |
+| [0007](0007-mcp-and-agent-adapters.md) | MCP server and agent adapters | Accepted (doc text built by ADR-0017) |
 | [0008](0008-sandbox-launcher-and-merge-check.md) | Sandbox launcher, merge check, and M4 enforcement | Accepted (Go SDK prototype not built; no vendor agent run in a sandbox) |
 | [0009](0009-questions-decisions-approvals.md) | Questions, decisions, approvals, and PRDs | Accepted |
 | [0010](0010-slack-bot.md) | The Slack bot: identity links, acting as a linked user, and a delivery outbox | Accepted (built against a fake Slack) |
@@ -22,3 +22,4 @@ To propose a decision, copy `template.md` to the next free number, set the statu
 | [0014](0014-distribution-and-deploy.md) | Distribution and deploy: signed installers, a checked release dry run, and gated Cloudflare deploys | Accepted (nothing published or deployed) |
 | [0015](0015-release-candidate-demo-and-notarization.md) | Release candidate versioning, the recorded demo, and Apple notarization | Accepted (nothing tagged; notarization off) |
 | [0016](0016-cli-token-storage.md) | CLI token storage: the OS keychain, with the 0600 file as the fallback | Accepted (keychain checked by hand on macOS only) |
+| [0017](0017-doc-text-near-duplicate-symbols.md) | Doc text as a second signal for near-duplicate symbols | Accepted (doc thresholds measured for the lexical scorer and two Ollama models) |

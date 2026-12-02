@@ -23,6 +23,7 @@ import (
 	"zentri.dev/zentri/server/internal/clock"
 	"zentri.dev/zentri/server/internal/domain"
 	"zentri.dev/zentri/server/internal/intents"
+	"zentri.dev/zentri/server/internal/overlap"
 	"zentri.dev/zentri/server/internal/ratelimit"
 	"zentri.dev/zentri/server/internal/store"
 )
@@ -33,7 +34,11 @@ type Service struct {
 	clock clock.Clock
 	// intents embeds plan summaries with the intent embedder, so a plan's
 	// summary and an intent share a model and its thresholds.
-	intents   *intents.Service
+	intents *intents.Service
+	// docs compares symbols' doc comments (ADR-0017): the configured
+	// embedder when it has a calibrated doc threshold, else the offline
+	// lexical scorer.
+	docs      overlap.DocScorer
 	log       *slog.Logger
 	plans     *ratelimit.Keyed
 	snapshots *ratelimit.Keyed
@@ -44,7 +49,7 @@ func NewService(db store.DB, c clock.Clock, in *intents.Service, log *slog.Logge
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Service{db: db, clock: c, intents: in, log: log,
+	return &Service{db: db, clock: c, intents: in, docs: overlap.NewDocScorer(in.Embedder()), log: log,
 		plans: ratelimit.New(ratelimit.Plans, c), snapshots: ratelimit.New(ratelimit.Snapshots, c)}
 }
 

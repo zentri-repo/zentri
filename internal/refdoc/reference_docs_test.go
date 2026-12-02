@@ -92,11 +92,12 @@ var envDocs = map[string]struct{ def, meaning string }{
 // function, with why the scan still sees each name they read. The test
 // fails on a dynamic read missing here, and on an entry with no such read.
 var dynamicReads = map[string]string{
-	"server/cmd/zentri-server/main.go envOr":                  "every caller names a constant, which the scan reads at the call",
-	"server/cmd/zentri-server/models.go modelsFromEnvCached":  "reads only the env constants of the package",
-	"server/cmd/zentri-server/intents_cmd.go newCalibrateCmd": "passes modelsFromEnvCached's reads through",
-	"integrations/github-check/app/config.go LoadConfig":      "reads the env of each entry in its settings table, which the scan reads",
-	"cli/internal/kit/git.go gitConfigEnv":                    "reads the numbered pairs GIT_CONFIG_COUNT counts, which its meaning covers",
+	"server/cmd/zentri-server/main.go envOr":                             "every caller names a constant, which the scan reads at the call",
+	"server/cmd/zentri-server/models.go modelsFromEnvCached":             "reads only the env constants of the package",
+	"server/cmd/zentri-server/intents_cmd.go newCalibrateCmd":            "passes modelsFromEnvCached's reads through",
+	"server/cmd/zentri-server/overlap_cmd.go newOverlapCalibrateDocsCmd": "passes modelsFromEnvCached's reads through",
+	"integrations/github-check/app/config.go LoadConfig":                 "reads the env of each entry in its settings table, which the scan reads",
+	"cli/internal/kit/git.go gitConfigEnv":                               "reads the numbered pairs GIT_CONFIG_COUNT counts, which its meaning covers",
 }
 
 // TestReferenceDocsEnvironment generates the environment variable reference

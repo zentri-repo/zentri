@@ -374,7 +374,11 @@ func overlapLines(overlaps []client.Overlap) string {
 			fmt.Fprintf(&b, "has %s", symbolText(o.Other))
 		}
 		if o.Kind == client.NoticeSymbolNearDuplicate {
-			fmt.Fprintf(&b, " (similarity %.2f)", o.Similarity)
+			if o.DocSimilarity != nil {
+				fmt.Fprintf(&b, " (similarity %.2f, doc %.2f)", o.Similarity, *o.DocSimilarity)
+			} else {
+				fmt.Fprintf(&b, " (similarity %.2f)", o.Similarity)
+			}
 		}
 		b.WriteString("\n")
 	}

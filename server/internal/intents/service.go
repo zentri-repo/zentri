@@ -136,6 +136,9 @@ func NewService(db store.DB, c clock.Clock, cfg Config, m *telemetry.Metrics, lo
 // EmbeddingModel names the configured embedder.
 func (s *Service) EmbeddingModel() string { return s.emb.Model() }
 
+// Embedder is the configured embedder.
+func (s *Service) Embedder() Embedder { return s.emb }
+
 // CheckResult is the answer to "has this been done or started already?".
 type CheckResult struct {
 	Classification domain.IntentClass  `json:"classification"`
@@ -322,6 +325,10 @@ func vectorLiteral(v []float32) (string, error) {
 	}
 	return b.String(), nil
 }
+
+// ErrorReason is a log-safe label for a model error: it never carries the
+// text that was sent.
+func ErrorReason(err error) string { return reason(err) }
 
 // reason is a log-safe label for a model error.
 func reason(err error) string {

@@ -130,7 +130,8 @@ type symbolNoticePayload struct {
 		Path   string `json:"path"`
 		Source string `json:"source"`
 	} `json:"other"`
-	Similarity float64 `json:"similarity"`
+	Similarity    float64  `json:"similarity"`
+	DocSimilarity *float64 `json:"doc_similarity"`
 }
 
 // section is one file's part of a unified diff, with lines of two-byte
@@ -625,6 +626,328 @@ func TestSnapshotSymbolOverlaps(t *testing.T) {
 	}
 }
 
+// Doc comments of the doc-text tests (ADR-0017).
+const (
+	parseCSVDoc  = "parseCSV splits comma-separated text into rows of fields."
+	readCommaDoc = "readCommaSeparated reads comma-separated values and splits them into rows of fields."
+)
+
+func docSymbol(kind symbols.Kind, name, path, doc string) symbols.Symbol {
+	return symbols.Symbol{Kind: kind, Name: name, Path: path, Lang: "go", Doc: doc}
+}
+
+func docSnapshot(path string, syms ...symbols.Symbol) plans.SnapshotInput {
+	return plans.SnapshotInput{BaseCommit: baseCommit, Numstat: []plans.NumstatEntry{{Path: path, Added: 9}}, Symbols: syms}
+}
+
+// docRows counts a project's doc vectors by model, and its snapshotted
+// symbols that name one.
+func docRows(t *testing.T, w *testdb.World, project uuid.UUID) (map[string]int, int) {
+	t.Helper()
+	ctx := testdb.Ctx(t)
+	byModel := map[string]int{}
+	rows, err := w.Owner.Query(ctx, `SELECT model, count(*) FROM symbol_doc_embeddings WHERE project_id = $1 GROUP BY model`, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var model string
+		var n int
+		if err := rows.Scan(&model, &n); err != nil {
+			t.Fatal(err)
+		}
+		byModel[model] = n
+	}
+	rows.Close()
+	var keyed int
+	if err := w.Owner.QueryRow(ctx, `SELECT count(*) FROM session_symbols WHERE project_id = $1 AND doc_key IS NOT NULL`, project).Scan(&keyed); err != nil {
+		t.Fatal(err)
+	}
+	return byModel, keyed
+}
+
+func nearLines(os []overlap.SymbolOverlap) []string {
+	var out []string
+	for _, o := range os {
+		doc := "-"
+		if o.DocSimilarity != nil {
+			doc = "doc"
+		}
+		out = append(out, fmt.Sprintf("%s %s %s~%s %s", o.Kind, o.UserHandle, o.Symbol.Name, o.Other.Name, doc))
+	}
+	slices.Sort(out)
+	return out
+}
+
+// With the default offline embedder, docs are compared lexically in the
+// process: parseCSV and readCommaSeparated meet on their docs although
+// their names share little.
+func TestSnapshotDocNearDuplicates(t *testing.T) {
+	w := testdb.NewWorld(t)
+	project := w.Project(t, "core").ID
+	alice := w.User(t, "alice", domain.RoleEngineer)
+	bob := w.User(t, "bob", domain.RoleEngineer)
+	a, aTok := w.Session(t, alice, project)
+	b, bTok := w.Session(t, bob, project)
+
+	snapshot(t, w, a, aTok, docSnapshot("a/csv.go",
+		docSymbol(symbols.Func, "parseCSV", "a/csv.go", parseCSVDoc),
+		docSymbol(symbols.Func, "formatDate", "a/csv.go", "formatDate formats a date as an ISO 8601 string."),
+		// Too few words to take part, though bob has the same doc.
+		docSymbol(symbols.Func, "Get", "a/csv.go", "Get returns the value."),
+	))
+	bSnap := docSnapshot("b/io.go",
+		docSymbol(symbols.Func, "readCommaSeparated", "b/io.go", readCommaDoc),
+		// parseCSV's doc on a type: kinds differ, so no match, and the
+		// same text shares parseCSV's vector.
+		docSymbol(symbols.Type, "CSVRows", "b/io.go", "CSVRows splits comma-separated text into rows of fields."),
+		docSymbol(symbols.Func, "printReport", "b/io.go", "printReport writes the monthly sales report to standard output."),
+		docSymbol(symbols.Func, "Set", "b/io.go", "Set returns the value."),
+	)
+	got := snapshot(t, w, b, bTok, bSnap)
+	if lines, want := nearLines(got.Overlaps), []string{"symbol_near_duplicate alice readCommaSeparated~parseCSV doc"}; !slices.Equal(lines, want) {
+		t.Fatalf("overlaps = %v, want %v", lines, want)
+	}
+	o := got.Overlaps[0]
+	if *o.DocSimilarity < overlap.DocCosineLexical || *o.DocSimilarity > 1 || o.Similarity >= overlap.NearDuplicateSimilarity {
+		t.Errorf("overlap = %+v, doc %v", o, *o.DocSimilarity)
+	}
+	if !strings.Contains(got.Digest, "@alice adds func parseCSV (a/csv.go), close to your readCommaSeparated (similar doc comments)") {
+		t.Errorf("bob's digest:\n%s", got.Digest)
+	}
+
+	near := noticesOf(t, w, a.ID, domain.NoticeSymbolNearDuplicate)
+	if len(near) != 1 {
+		t.Fatalf("alice has %d near-duplicate notices", len(near))
+	}
+	if p := payloadOf[symbolNoticePayload](t, near[0]); p.Symbol.Name != "parseCSV" || p.Other.Name != "readCommaSeparated" ||
+		p.DocSimilarity == nil || *p.DocSimilarity != *o.DocSimilarity {
+		t.Errorf("alice's near-duplicate = %+v", p)
+	}
+	// A notice carries the score, never the doc text.
+	if strings.Contains(string(near[0].Payload), "comma") {
+		t.Errorf("notice payload holds doc text: %s", near[0].Payload)
+	}
+
+	// One vector per distinct text in the project, so CSVRows reuses
+	// parseCSV's. Get and Set have no key.
+	byModel, keyed := docRows(t, w, project)
+	if len(byModel) != 1 || byModel[overlap.LexicalModel] != 4 || keyed != 5 {
+		t.Fatalf("doc vectors = %v, keyed symbols = %d, want 4 %s vectors and 5 keyed symbols", byModel, keyed, overlap.LexicalModel)
+	}
+
+	// The same snapshot again adds no vector and folds into the notice.
+	snapshot(t, w, b, bTok, bSnap)
+	if byModel, keyed := docRows(t, w, project); byModel[overlap.LexicalModel] != 4 || keyed != 8 {
+		t.Errorf("after a repeat: doc vectors = %v, keyed symbols = %d", byModel, keyed)
+	}
+	if ns := noticesOf(t, w, a.ID, domain.NoticeSymbolNearDuplicate); len(ns) != 1 || ns[0].Count != 2 {
+		t.Errorf("alice's near-duplicate notices after a repeat = %+v", ns)
+	}
+}
+
+// docEmbedder stands in for a measured semantic model. Every text that
+// mentions "comma" gets axis 0, and any other text an axis of its own. With
+// fail set, every call fails with an error that quotes the texts, as a
+// careless model server might. With hang set, a call answers only when its
+// context ends.
+type docEmbedder struct {
+	mu   sync.Mutex
+	fail bool
+	hang bool
+	sent []string
+	seen map[string]int
+}
+
+func (*docEmbedder) Model() string { return "ollama/embeddinggemma:300m" }
+
+func (e *docEmbedder) Embed(ctx context.Context, texts []string) ([][]float32, error) {
+	e.mu.Lock()
+	e.sent = append(e.sent, texts...)
+	hang := e.hang
+	e.mu.Unlock()
+	if hang {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.fail {
+		return nil, fmt.Errorf("model refused %q", texts)
+	}
+	out := make([][]float32, len(texts))
+	for i, text := range texts {
+		if strings.Contains(text, "comma") {
+			out[i] = axis(0, 1, 0)
+			continue
+		}
+		n, ok := e.seen[text]
+		if !ok {
+			n = 2 * (len(e.seen) + 1)
+			e.seen[text] = n
+		}
+		out[i] = axis(n, 1, 0)
+	}
+	return out, nil
+}
+
+func (e *docEmbedder) take() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	out := e.sent
+	e.sent = nil
+	return out
+}
+
+// A measured semantic embedder reads the docs, each text once per project.
+// When it fails, the snapshot still lands and matches on the vectors already
+// stored, and the warning holds no doc text. Vectors of one model never meet
+// another's.
+func TestSnapshotDocsWithASemanticEmbedder(t *testing.T) {
+	w := testdb.NewWorld(t)
+	project := w.Project(t, "core").ID
+	emb := &docEmbedder{seen: map[string]int{}}
+	w.UseModels(t, intents.Config{Embedder: emb})
+	var sess []sessions.Session
+	var toks []testdb.Caller
+	for _, h := range []string{"alice", "bob", "carol", "dave"} {
+		s, tok := w.Session(t, w.User(t, h, domain.RoleEngineer), project)
+		sess, toks = append(sess, s), append(toks, tok)
+	}
+
+	snapshot(t, w, sess[0], toks[0], docSnapshot("a/csv.go",
+		docSymbol(symbols.Func, "parseCSV", "a/csv.go", parseCSVDoc),
+		docSymbol(symbols.Func, "formatDate", "a/csv.go", "formatDate formats a date as an ISO 8601 string."),
+	))
+	// The model reads the doc as written, without the leading name.
+	if sent := emb.take(); !slices.Equal(sent, []string{"splits comma-separated text into rows of fields.", "formats a date as an ISO 8601 string."}) {
+		t.Errorf("sent %q", sent)
+	}
+	bSnap := docSnapshot("b/io.go",
+		docSymbol(symbols.Func, "readCommaSeparated", "b/io.go", readCommaDoc),
+		docSymbol(symbols.Func, "printReport", "b/io.go", "printReport writes the monthly sales report to standard output."),
+	)
+	got := snapshot(t, w, sess[1], toks[1], bSnap)
+	if lines, want := nearLines(got.Overlaps), []string{"symbol_near_duplicate alice readCommaSeparated~parseCSV doc"}; !slices.Equal(lines, want) {
+		t.Fatalf("bob's overlaps = %v, want %v", lines, want)
+	}
+	if d := *got.Overlaps[0].DocSimilarity; d != 1 {
+		t.Errorf("doc similarity = %v, want 1", d)
+	}
+	if sent := emb.take(); len(sent) != 2 {
+		t.Errorf("bob's snapshot sent %d texts, want 2", len(sent))
+	}
+	snapshot(t, w, sess[1], toks[1], bSnap)
+	if sent := emb.take(); len(sent) != 0 {
+		t.Errorf("a repeat snapshot sent %q, want nothing", sent)
+	}
+
+	// The model fails. csvRecords has parseCSV's doc, so its vector is
+	// stored and it still matches; splitCommaLine's doc is new and takes no
+	// part this time.
+	emb.mu.Lock()
+	emb.fail = true
+	emb.mu.Unlock()
+	got = snapshot(t, w, sess[2], toks[2], docSnapshot("c/rec.go",
+		docSymbol(symbols.Func, "csvRecords", "c/rec.go", "csvRecords splits comma-separated text into rows of fields."),
+		docSymbol(symbols.Func, "splitCommaLine", "c/rec.go", "splitCommaLine splits one comma-separated line into its fields."),
+	))
+	want := []string{
+		"symbol_near_duplicate alice csvRecords~parseCSV doc",
+		"symbol_near_duplicate bob csvRecords~readCommaSeparated doc",
+	}
+	if lines := nearLines(got.Overlaps); !slices.Equal(lines, want) {
+		t.Errorf("carol's overlaps = %v, want %v", lines, want)
+	}
+	if sent := emb.take(); len(sent) != 1 {
+		t.Errorf("carol's snapshot sent %d texts, want 1", len(sent))
+	}
+	logs := w.Logs.String()
+	if !strings.Contains(logs, "doc embedding failed") || !strings.Contains(logs, `"docs":1,"reason":"error"`) {
+		t.Errorf("no warning logged:\n%s", logs)
+	}
+	if strings.Contains(logs, "comma") {
+		t.Errorf("the logs hold doc text:\n%s", logs)
+	}
+
+	// Back on the offline default: dave's doc is parseCSV's, but every
+	// stored vector is the semantic model's, so nothing is compared.
+	w.UseModels(t, intents.Config{})
+	got = snapshot(t, w, sess[3], toks[3], docSnapshot("d/csv.go",
+		docSymbol(symbols.Func, "readCSVText", "d/csv.go", "readCSVText splits comma-separated text into rows of fields."),
+	))
+	if len(got.Overlaps) != 0 {
+		t.Errorf("dave's overlaps = %v, want none", nearLines(got.Overlaps))
+	}
+	if byModel, _ := docRows(t, w, project); byModel[emb.Model()] != 4 || byModel[overlap.LexicalModel] != 1 || len(byModel) != 2 {
+		t.Errorf("doc vectors = %v", byModel)
+	}
+}
+
+// stepSymbols are n funcs with distinct docs of enough words.
+func stepSymbols(path string, n int) []symbols.Symbol {
+	out := make([]symbols.Symbol, n)
+	for i := range out {
+		name := fmt.Sprintf("step%d", i)
+		out[i] = docSymbol(symbols.Func, name, path, fmt.Sprintf("%s runs stage %d of the nightly import job.", name, i))
+	}
+	return out
+}
+
+// The docs of at most 200 symbols of a snapshot take part. At most 32 new
+// texts go to a semantic model, and the rest go with a later snapshot. A
+// model that does not answer within 2 seconds costs the snapshot its new
+// doc vectors, not the snapshot.
+func TestSnapshotDocLimits(t *testing.T) {
+	w := testdb.NewWorld(t)
+	alice := w.User(t, "alice", domain.RoleEngineer)
+
+	core := w.Project(t, "core").ID
+	a, aTok := w.Session(t, alice, core)
+	snapshot(t, w, a, aTok, docSnapshot("a/steps.go", stepSymbols("a/steps.go", 210)...))
+	if byModel, keyed := docRows(t, w, core); byModel[overlap.LexicalModel] != 200 || keyed != 200 {
+		t.Errorf("offline: doc vectors = %v, keyed symbols = %d, want 200 and 200", byModel, keyed)
+	}
+
+	edge := w.Project(t, "edge").ID
+	emb := &docEmbedder{seen: map[string]int{}}
+	w.UseModels(t, intents.Config{Embedder: emb})
+	b, bTok := w.Session(t, alice, edge)
+	snap := docSnapshot("b/steps.go", stepSymbols("b/steps.go", 40)...)
+	snapshot(t, w, b, bTok, snap)
+	if sent := emb.take(); len(sent) != 32 {
+		t.Errorf("the first snapshot sent %d texts, want 32", len(sent))
+	}
+	snapshot(t, w, b, bTok, snap)
+	if sent := emb.take(); len(sent) != 8 {
+		t.Errorf("the second snapshot sent %d texts, want the other 8", len(sent))
+	}
+	if byModel, _ := docRows(t, w, edge); byModel[emb.Model()] != 40 {
+		t.Errorf("semantic: doc vectors = %v, want 40", byModel)
+	}
+
+	emb.mu.Lock()
+	emb.hang = true
+	emb.mu.Unlock()
+	start := time.Now()
+	snapshot(t, w, b, bTok, docSnapshot("b/ledger.go",
+		docSymbol(symbols.Func, "loadLedger", "b/ledger.go", "loadLedger reads the accounts journal into memory."),
+	))
+	if took := time.Since(start); took < 2*time.Second || took > 4*time.Second {
+		t.Errorf("a hanging model held the snapshot %v, want about 2s", took)
+	}
+	if sent := emb.take(); len(sent) != 1 {
+		t.Errorf("the hanging snapshot sent %d texts, want 1", len(sent))
+	}
+	if logs := w.Logs.String(); !strings.Contains(logs, `"docs":1,"reason":"timeout"`) || strings.Contains(logs, "journal") {
+		t.Errorf("want a timeout warning without doc text:\n%s", logs)
+	}
+	// The symbol keeps its doc key, so a later snapshot can embed it.
+	if byModel, keyed := docRows(t, w, edge); byModel[emb.Model()] != 40 || keyed != 81 {
+		t.Errorf("after a timeout: doc vectors = %v, keyed symbols = %d, want 40 and 81", byModel, keyed)
+	}
+}
+
 func TestPlansAndSnapshotsAreRedacted(t *testing.T) {
 	w := testdb.NewWorld(t)
 	ctx := testdb.Ctx(t)
@@ -831,6 +1154,7 @@ func TestPlanTablesAreInsertOnly(t *testing.T) {
 		`UPDATE plans SET redacted = true`, `DELETE FROM plans`,
 		`UPDATE session_snapshots SET redacted = true`, `DELETE FROM session_snapshots`,
 		`UPDATE session_symbols SET doc = ''`, `DELETE FROM session_symbols`,
+		`UPDATE symbol_doc_embeddings SET model = ''`, `DELETE FROM symbol_doc_embeddings`,
 	} {
 		_, err := w.App.Exec(ctx, sql)
 		var pgErr *pgconn.PgError

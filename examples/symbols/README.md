@@ -6,6 +6,8 @@ The data is synthetic and was labeled by judgment, without knowledge of how the 
 
 [`heldout/`](heldout/) holds a frozen test set written separately, from other fictional products. Tuning never reads it.
 
+[`docs/`](docs/README.md) holds pairs of symbols with their doc comments, which calibrate the doc-text signal of the same notice ([ADR-0017](../../docs/adr/0017-doc-text-near-duplicate-symbols.md)).
+
 ## Format
 
 One JSON object per line, with keys in this order:

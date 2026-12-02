@@ -63,7 +63,7 @@ func TestSnapshotOrdersExactFirstAndDropsNonMatches(t *testing.T) {
 		{Mine: 0, Party: ben, Source: SourceSnapshot, Symbol: sym(symbols.Func, "parse_invoice", "billing/parse.go"), Similarity: 1},
 		{Mine: 1, Party: ben, Source: SourceSnapshot, Symbol: sym(symbols.Type, "Invoicer", "x.go"), Similarity: 0.5},
 	}
-	got := Snapshot(mine, cands)
+	got := Snapshot(mine, cands, DocCosineLexical)
 	if len(got) != 2 {
 		t.Fatalf("got %d overlaps, want 2: %+v", len(got), got)
 	}
@@ -85,7 +85,7 @@ func TestSnapshotCapsResults(t *testing.T) {
 		cands = append(cands, Candidate{Party: Party{SessionID: uuid.New(), UserHandle: "x"}, Source: SourceSnapshot,
 			Symbol: sym(symbols.Func, "Run", "b.go"), Similarity: 1})
 	}
-	if got := Snapshot(mine, cands); len(got) != MaxResults {
+	if got := Snapshot(mine, cands, DocCosineLexical); len(got) != MaxResults {
 		t.Fatalf("got %d overlaps, want %d", len(got), MaxResults)
 	}
 }

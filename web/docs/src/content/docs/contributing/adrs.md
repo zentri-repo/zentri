@@ -73,13 +73,14 @@ The repository is private for now, so these links work only for people with acce
 | [0004](https://github.com/zentri-repo/zentri/blob/main/docs/adr/0004-sandbox-strategy-openshell.md) | Sandbox strategy and OpenShell version | Accepted |
 | [0005](https://github.com/zentri-repo/zentri/blob/main/docs/adr/0005-coordinator-persistence-claims-audit.md) | Coordinator persistence, file claims, and audit chain | Accepted |
 | [0006](https://github.com/zentri-repo/zentri/blob/main/docs/adr/0006-intent-pipeline.md) | Intent pipeline: extraction, embedding, matching, and registration | Accepted |
-| [0007](https://github.com/zentri-repo/zentri/blob/main/docs/adr/0007-mcp-and-agent-adapters.md) | MCP server and agent adapters | Accepted. The doc-text cosine is not built. |
+| [0007](https://github.com/zentri-repo/zentri/blob/main/docs/adr/0007-mcp-and-agent-adapters.md) | MCP server and agent adapters | Accepted. M8 built the doc-text signal differently, as ADR-0017 records. |
 | [0008](https://github.com/zentri-repo/zentri/blob/main/docs/adr/0008-sandbox-launcher-and-merge-check.md) | Sandbox launcher, merge check, and M4 enforcement | Accepted. The Go SDK prototype is not built, and no vendor agent has run in a sandbox. |
 | [0009](https://github.com/zentri-repo/zentri/blob/main/docs/adr/0009-questions-decisions-approvals.md) | Questions, decisions, approvals, and PRDs | Accepted |
 | [0010](https://github.com/zentri-repo/zentri/blob/main/docs/adr/0010-slack-bot.md) | The Slack bot: identity links, acting as a linked user, and a delivery outbox | Accepted. Built against a fake Slack. |
 | [0011](https://github.com/zentri-repo/zentri/blob/main/docs/adr/0011-model-router.md) | The model router: cheap or frontier, decided by rules, applied by the kit | Accepted. Off by default. |
 | [0012](https://github.com/zentri-repo/zentri/blob/main/docs/adr/0012-website-and-docs.md) | Website and docs: two static Astro sites, generated references, and quality gates in CI | Accepted. Not deployed. |
 | [0014](https://github.com/zentri-repo/zentri/blob/main/docs/adr/0014-distribution-and-deploy.md) | Distribution and deploy: signed installers, a checked release dry run, and gated Cloudflare deploys | Accepted. Nothing is published or deployed. |
+| [0017](https://github.com/zentri-repo/zentri/blob/main/docs/adr/0017-doc-text-near-duplicate-symbols.md) | Doc text as a second signal for near-duplicate symbols | Accepted. Doc thresholds are measured for the offline lexical scorer and two Ollama models only. |
 
 The table in `docs/adr/README.md` is the full list.
 

@@ -374,6 +374,8 @@ type Overlap struct {
 	Symbol     SymbolRef `json:"symbol"`
 	Other      SymbolRef `json:"other"`
 	Similarity float64   `json:"similarity"`
+	// DocSimilarity is set on a near duplicate whose doc comments matched.
+	DocSimilarity *float64 `json:"doc_similarity,omitempty"`
 }
 
 // SnapshotResult is the answer to a snapshot.

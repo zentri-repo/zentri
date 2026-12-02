@@ -1,6 +1,6 @@
 # 0007. MCP server and agent adapters
 
-- Status: Accepted. Slices 1 and 2 built it for M3, as amended in [Slice 1 as built](#slice-1-as-built) and [Slice 2 as built](#slice-2-as-built). The doc-text cosine in 10.7 is not built. [ADR-0008](0008-sandbox-launcher-and-merge-check.md) built the M4 parts (3.5, the sandbox column of 8.2, and the OpenShell upload in 13.1).
+- Status: Accepted. Slices 1 and 2 built it for M3, as amended in [Slice 1 as built](#slice-1-as-built) and [Slice 2 as built](#slice-2-as-built). M8 slice D built the doc-text signal of 10.7 differently, as [ADR-0017](0017-doc-text-near-duplicate-symbols.md) records. [ADR-0008](0008-sandbox-launcher-and-merge-check.md) built the M4 parts (3.5, the sandbox column of 8.2, and the OpenShell upload in 13.1).
 - Date: 2026-11-28
 - Deciders: owner
 
@@ -387,3 +387,13 @@ Slice 2 also closes these slice 1 deviations: `zentri_context` returns the plan 
 ## Amended 2026-11-30
 
 Checked against the code at `1892786` before launch. One planned path changed: in a sandbox, `zt upload` puts the file in `/sandbox/<repo>/.zentri/uploads/`, not `/workspace/.zentri/uploads/`, because the launcher clones the repository into `/sandbox/<repo>` ([ADR-0008](0008-sandbox-launcher-and-merge-check.md)). The MCP tools this ADR marked for M5 all exist now (`server/internal/mcp/tools.go`).
+
+## Amended 2026-12-02 (M8 slice D)
+
+The doc-text bullet of 10.7 is built, with three changes. [ADR-0017](0017-doc-text-near-duplicate-symbols.md) records the design and its calibration.
+
+- **It runs with every embedder.** With `hash`, the default, and with any model that has no measured doc threshold, a lexical scorer compares the docs' shared words inside the coordinator. Only a measured semantic model reads doc text.
+- **Each scorer has its own threshold, not `partial_cosine`.** The lexical scorer uses 0.47, `ollama/embeddinggemma:300m` 0.73, and `ollama/nomic-embed-text:v1.5` 0.89. Each was picked on 140 labeled doc pairs and scored on 120 frozen ones.
+- **The snapshot request embeds the docs, not the background job.** Migration 00015 stores one vector per project, model, and doc text, so a text is embedded once.
+
+The name threshold of 0.63 is unchanged. The 10.7 row under slice 2's Deviations describes slice 2 and stays as written.
