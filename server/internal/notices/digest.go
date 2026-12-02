@@ -85,6 +85,8 @@ type payload struct {
 	Symbol     *symbolRef `json:"symbol"`
 	Other      *symbolRef `json:"other"`
 	Similarity *float64   `json:"similarity"`
+	// DocSimilarity is set on a near duplicate whose doc comments matched.
+	DocSimilarity *float64 `json:"doc_similarity"`
 	// Symbols names the recipient's symbols that a new plan overlaps.
 	Symbols []string `json:"symbols"`
 	// IntentID, Summary, and WaitedOnStatus describe an unblocked intent.
@@ -211,7 +213,11 @@ func renderNearDuplicate(p payload) string {
 	if p.Symbol != nil {
 		mine = "your " + p.Symbol.Name
 	}
-	return fmt.Sprintf("%s %s %s, close to %s. Reuse one instead of keeping both.", p.With.handle(), verb, p.Other, mine)
+	why := ""
+	if p.DocSimilarity != nil {
+		why = " (similar doc comments)"
+	}
+	return fmt.Sprintf("%s %s %s, close to %s%s. Reuse one instead of keeping both.", p.With.handle(), verb, p.Other, mine, why)
 }
 
 func renderOverlapPlan(p payload) string {

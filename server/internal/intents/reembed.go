@@ -106,22 +106,38 @@ func (s *Service) Reembed(ctx context.Context, all bool) (ReembedStats, error) {
 }
 
 func (s *Service) embedMany(ctx context.Context, texts []string) ([]*string, error) {
+	lits, err := s.EmbedWith(ctx, s.emb, texts)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*string, len(lits))
+	for i := range lits {
+		out[i] = &lits[i]
+	}
+	return out, nil
+}
+
+// EmbedWith embeds texts with emb under the service's model timeout and
+// returns each vector in pgvector's text form, checked as every stored
+// embedding is. emb is the configured embedder or a scorer of the same
+// shape, such as the offline doc scorer.
+func (s *Service) EmbedWith(ctx context.Context, emb Embedder, texts []string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
-	vs, err := s.emb.Embed(ctx, texts)
+	vs, err := emb.Embed(ctx, texts)
 	if err != nil {
 		return nil, err
 	}
 	if len(vs) != len(texts) {
 		return nil, fmt.Errorf("intents: embedder returned %d vectors for %d texts", len(vs), len(texts))
 	}
-	out := make([]*string, len(vs))
+	out := make([]string, len(vs))
 	for i, v := range vs {
 		lit, err := vectorLiteral(v)
 		if err != nil {
 			return nil, err
 		}
-		out[i] = &lit
+		out[i] = lit
 	}
 	return out, nil
 }

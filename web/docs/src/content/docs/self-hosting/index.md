@@ -33,7 +33,7 @@ You configure it with environment variables and flags only. It holds no model ke
 
 It needs inbound access from engineer machines, sandboxes, the Slack bot and the GitHub check.
 
-Run one coordinator per database. Its rate limiters live in memory, so a second replica would keep its own budgets. Rate limiting across replicas is deferred in the threat model.
+Run one coordinator per database. Most of its rate limiters live in memory, so a second replica would keep its own budgets. The claim request limit is the exception, because it is counted in Postgres and shared. Rate limiting across replicas for the rest is deferred in the threat model.
 
 ## Postgres
 
@@ -116,7 +116,7 @@ The one measured figure is for the model host. ADR-0006 ran the intent check on 
 
 - No release has been published. You build the binaries and the image from source. See [Release process](/contributing/release/).
 - The Helm chart is planned after M7. Docker Compose is the only deploy file in the repository today.
-- Running more than one coordinator against one database is not tested.
+- Running more than one coordinator against one database is not tested. Only the shared claim rate limit is tested with two claim services on one database.
 
 ## Related
 

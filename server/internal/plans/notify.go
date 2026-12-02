@@ -36,11 +36,14 @@ type symbolPayload struct {
 
 // symbolNotice is the payload of overlap_symbol and symbol_near_duplicate.
 // Symbol is the recipient's and Other is the other session's.
+// DocSimilarity is set when their doc comments matched (ADR-0017). It
+// carries the score, never the doc text.
 type symbolNotice struct {
-	With       partyRef      `json:"with"`
-	Symbol     symbolPayload `json:"symbol"`
-	Other      symbolPayload `json:"other"`
-	Similarity float64       `json:"similarity"`
+	With          partyRef      `json:"with"`
+	Symbol        symbolPayload `json:"symbol"`
+	Other         symbolPayload `json:"other"`
+	Similarity    float64       `json:"similarity"`
+	DocSimilarity *float64      `json:"doc_similarity,omitempty"`
 }
 
 // planNotice is the payload of overlap_plan. Paths and Symbols are the
@@ -100,13 +103,15 @@ func notifySnapshot(ctx context.Context, tx pgx.Tx, now time.Time, snd sender, o
 		ours := symbolPayload{Kind: o.Symbol.Kind, Name: o.Symbol.Name, Path: o.Symbol.Path}
 		other := symbolPayload{Kind: o.Other.Kind, Name: o.Other.Name, Path: o.Other.Path, Source: o.Other.Source}
 		out.add(outNotice{to: snd.id, kind: o.Kind,
-			key:     notices.DedupKey(string(o.Kind), o.SessionID, subject(mine, theirs)),
-			payload: symbolNotice{With: partyRef{o.SessionID, o.UserHandle}, Symbol: ours, Other: other, Similarity: o.Similarity}})
+			key: notices.DedupKey(string(o.Kind), o.SessionID, subject(mine, theirs)),
+			payload: symbolNotice{With: partyRef{o.SessionID, o.UserHandle}, Symbol: ours, Other: other, Similarity: o.Similarity,
+				DocSimilarity: o.DocSimilarity}})
 
 		ours.Source, other.Source = overlap.SourceSnapshot, ""
 		out.add(outNotice{to: o.SessionID, kind: o.Kind,
-			key:     notices.DedupKey(string(o.Kind), snd.id, subject(theirs, mine)),
-			payload: symbolNotice{With: snd.party(), Symbol: other, Other: ours, Similarity: o.Similarity}})
+			key: notices.DedupKey(string(o.Kind), snd.id, subject(theirs, mine)),
+			payload: symbolNotice{With: snd.party(), Symbol: other, Other: ours, Similarity: o.Similarity,
+				DocSimilarity: o.DocSimilarity}})
 	}
 	return out.flush(ctx, tx, now)
 }

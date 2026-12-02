@@ -244,6 +244,20 @@ Trigrams see spelling, not meaning. Synonyms are missed: `Customer` and `Client`
 
 This threshold is not a project setting. It is the constant `NearDuplicateSimilarity` in `server/internal/overlap/overlap.go`. Changing it means building and deploying your own coordinator.
 
+### Doc comments
+
+Doc comments raise the same notice when names miss ([Live overlap](/concepts/live-overlap/#doc-comments)). Each doc scorer has its own threshold. Measure the one your embedder selects:
+
+```sh
+scripts/calibrate-symbol-docs.sh
+```
+
+With `ZENTRI_EMBEDDER` unset or `hash`, the script measures the offline lexical scorer. With an Ollama or OpenAI embedder and its variables set, it measures that model reading the docs, and `--cache DIR` keeps its answers on disk for a faster rerun. It starts the same throwaway Postgres for the name scores.
+
+It sweeps doc thresholds from 0.30 to 0.99 on the 140 tuning pairs in `examples/symbols/docs`, keeps those that flag at most 0.1% of the set's unlabeled pairs, and picks the best F0.5. A pair is flagged when its names reach 0.63 or its docs reach the threshold. Then it scores the 120 frozen held-out pairs by names alone, at the picked threshold, and at the shipped one. On the held-out set, ADR-0017 records precision 0.508 and recall 0.517 for the lexical scorer at 0.47, against 0.375 and 0.100 for names alone.
+
+The doc thresholds are constants too, `DocCosineLexical` and `SemanticDocCosine` in `server/internal/overlap/doc.go`. A model with no entry in `SemanticDocCosine` uses the lexical scorer, so its docs never leave the coordinator. Adding a model means measuring it with the script and adding its entry.
+
 ## What can go wrong
 
 | Symptom | Cause and fix |
@@ -254,7 +268,7 @@ This threshold is not a project setting. It is the constant `NearDuplicateSimila
 | The PUT returns 400 | The body breaks a rule in step 7, or names an unknown field. The `error.message` says which. |
 | The PUT returns 403 | Your role is below lead. |
 | Matching seems to ignore old tasks after an embedder change | Run `intents reembed --all`, as in step 8. |
-| `scripts/calibrate-symbols.sh` prints `FAIL: Postgres did not start` | Docker could not start the container. Check Docker, or set `ZENTRI_DATABASE_URL`. |
+| `scripts/calibrate-symbols.sh` or `scripts/calibrate-symbol-docs.sh` prints `FAIL: Postgres did not start` | Docker could not start the container. Check Docker, or set `ZENTRI_DATABASE_URL`. |
 
 ## Limitations
 
@@ -263,7 +277,7 @@ This threshold is not a project setting. It is the constant `NearDuplicateSimila
 - Concurrent checks were not measured. Ollama answered one call at a time, so checks from several users queue behind each other.
 - No measured setup reached both 0.95 duplicate precision and 0.80 recall on a held-out set.
 - No `zt` command reads or sets thresholds.
-- The symbol threshold is compiled in and is the same for every project.
+- The symbol thresholds, for names and for doc comments, are compiled in and are the same for every project.
 
 ## Related
 

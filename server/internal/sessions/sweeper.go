@@ -19,15 +19,17 @@ import (
 type SweepResult struct {
 	Abandoned int
 	Expired   int
+	// PrunedBuckets counts claim rate buckets idle for an hour, deleted.
+	PrunedBuckets int64
 }
 
 // sweepBatch bounds how many sessions one sweep abandons. The next sweep
 // picks up the rest.
 const sweepBatch = 500
 
-// SweepOnce abandons sessions that stayed silent for AbandonAfter and
-// releases claims whose TTL passed. Each session ends in its own
-// transaction, so one failure does not block the others.
+// SweepOnce abandons sessions that stayed silent for AbandonAfter, releases
+// claims whose TTL passed, and prunes idle claim rate buckets. Each session
+// ends in its own transaction, so one failure does not block the others.
 func (s *Service) SweepOnce(ctx context.Context) (SweepResult, error) {
 	var res SweepResult
 	stale, err := s.findStale(ctx, s.clock.Now())
@@ -50,6 +52,10 @@ func (s *Service) SweepOnce(ctx context.Context) (SweepResult, error) {
 		}
 	}
 	res.Expired, err = s.claims.ExpireDue(ctx)
+	if err != nil && firstErr == nil {
+		firstErr = err
+	}
+	res.PrunedBuckets, err = s.claims.PruneRateBuckets(ctx)
 	if err != nil && firstErr == nil {
 		firstErr = err
 	}
@@ -124,8 +130,9 @@ func (s *Service) Run(ctx context.Context, interval time.Duration) {
 			if err != nil && ctx.Err() == nil {
 				s.log.Error("sweep", "error", err)
 			}
-			if res.Abandoned > 0 || res.Expired > 0 {
-				s.log.Info("sweep", "abandoned_sessions", res.Abandoned, "expired_claims", res.Expired)
+			if res.Abandoned > 0 || res.Expired > 0 || res.PrunedBuckets > 0 {
+				s.log.Info("sweep", "abandoned_sessions", res.Abandoned, "expired_claims", res.Expired,
+					"pruned_claim_rate_buckets", res.PrunedBuckets)
 			}
 		}
 	}

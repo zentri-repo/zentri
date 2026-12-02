@@ -150,7 +150,7 @@ Keep the Compose ports on `127.0.0.1` unless people on other machines need the c
 
 - A database superuser can rewrite any row. `zentri-server audit verify` reports the change only when you run it.
 - Rows cut from the end of the log leave a valid chain. Only a head hash that you saved shows the loss. Nothing in Zentri exports the head hash for you.
-- Rate limits live in each process's memory. Rate limiting across several replicas is not built.
+- Most rate limits live in each process's memory, so several replicas would each keep their own budgets. Only the claim request limit is counted in Postgres and shared.
 - `/metrics` reports totals for the whole server. An admin of any org on a shared coordinator reads the totals of all orgs.
 - The coordinator holds code, because peer sessions read each other's diffs. The secret scanner knows a fixed set of credential shapes, so a secret of another shape is stored.
 - In `local-dev` no policy stands between the agent and the coordinator. The agent runs as your user, so it can read the session token file and reach the coordinator with any program.

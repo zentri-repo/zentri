@@ -56,13 +56,17 @@ type Symbol struct {
 func (s Symbol) ref() SymbolRef { return SymbolRef{Kind: s.Kind, Name: s.Name, Path: s.Path} }
 
 // Candidate is another session's symbol that the SQL edge found close to
-// Mine, one of ours: the same kind, at or above NearDuplicateSimilarity.
+// Mine, one of ours: the same kind, and a name at or above
+// NearDuplicateSimilarity or a doc at or above the doc scorer's threshold.
+// Similarity is always the names' pg_trgm similarity. DocSimilarity is the
+// cosine of the two doc texts, or nil when the edge did not compare them.
 type Candidate struct {
 	Mine int
 	Party
-	Source     Source
-	Symbol     Symbol
-	Similarity float64
+	Source        Source
+	Symbol        Symbol
+	Similarity    float64
+	DocSimilarity *float64
 }
 
 // Match is how two symbols overlap.
@@ -74,7 +78,8 @@ const (
 	// Exact is the same kind and normalized name.
 	Exact
 	// Near is the same kind, a different normalized name, and a similarity
-	// at or above NearDuplicateSimilarity.
+	// at or above NearDuplicateSimilarity, or doc texts whose cosine reaches
+	// the doc scorer's threshold (ADR-0017).
 	Near
 )
 
@@ -87,6 +92,20 @@ func Classify(mine, theirs Symbol, similarity float64) Match {
 	case mine.Normalized == theirs.Normalized:
 		return Exact
 	case similarity >= NearDuplicateSimilarity:
+		return Near
+	}
+	return NoMatch
+}
+
+// ClassifyDoc is Classify with the doc signal: two symbols of one kind whose
+// names Classify does not match are still Near when the cosine of their doc
+// texts is at or above docCosine. docSimilarity is nil when either symbol
+// has no doc text that takes part.
+func ClassifyDoc(mine, theirs Symbol, similarity float64, docSimilarity *float64, docCosine float64) Match {
+	if m := Classify(mine, theirs, similarity); m != NoMatch {
+		return m
+	}
+	if mine.Kind == theirs.Kind && docSimilarity != nil && *docSimilarity >= docCosine {
 		return Near
 	}
 	return NoMatch
@@ -122,46 +141,60 @@ type OtherRef struct {
 
 // SymbolOverlap is one of a snapshot's symbols and another session's. Kind
 // is NoticeOverlapSymbol for an exact match and NoticeSymbolNearDuplicate
-// for a near one.
+// for a near one. Similarity is the names' similarity, 1 for an exact
+// match. DocSimilarity is set on a near match whose doc texts reached the
+// doc threshold, whether or not the names did too.
 type SymbolOverlap struct {
-	Kind       domain.NoticeKind `json:"kind"`
-	SessionID  uuid.UUID         `json:"session_id"`
-	UserHandle string            `json:"user_handle"`
-	Symbol     SymbolRef         `json:"symbol"`
-	Other      OtherRef          `json:"other"`
-	Similarity float64           `json:"similarity"`
+	Kind          domain.NoticeKind `json:"kind"`
+	SessionID     uuid.UUID         `json:"session_id"`
+	UserHandle    string            `json:"user_handle"`
+	Symbol        SymbolRef         `json:"symbol"`
+	Other         OtherRef          `json:"other"`
+	Similarity    float64           `json:"similarity"`
+	DocSimilarity *float64          `json:"doc_similarity,omitempty"`
 }
 
 // Snapshot lists the overlaps of a snapshot's symbols with the candidates:
-// exact matches first, then near ones, each by session and name.
-func Snapshot(mine []Symbol, cands []Candidate) []SymbolOverlap {
+// exact matches first, then near ones, each by session and name. A doc
+// counts when its cosine reaches docCosine.
+func Snapshot(mine []Symbol, cands []Candidate, docCosine float64) []SymbolOverlap {
 	out := []SymbolOverlap{}
 	for _, c := range cands {
 		m := mine[c.Mine]
-		var kind domain.NoticeKind
-		switch Classify(m, c.Symbol, c.Similarity) {
+		o := SymbolOverlap{SessionID: c.SessionID, UserHandle: c.UserHandle,
+			Symbol: m.ref(), Other: OtherRef{SymbolRef: c.Symbol.ref(), Source: c.Source}}
+		switch ClassifyDoc(m, c.Symbol, c.Similarity, c.DocSimilarity, docCosine) {
 		case Exact:
-			kind = domain.NoticeOverlapSymbol
+			o.Kind, o.Similarity = domain.NoticeOverlapSymbol, 1
 		case Near:
-			kind = domain.NoticeSymbolNearDuplicate
+			o.Kind, o.Similarity = domain.NoticeSymbolNearDuplicate, similarity(false, c.Similarity)
+			if c.DocSimilarity != nil && *c.DocSimilarity >= docCosine {
+				d := similarity(false, *c.DocSimilarity)
+				o.DocSimilarity = &d
+			}
 		default:
 			continue
 		}
-		out = append(out, SymbolOverlap{Kind: kind, SessionID: c.SessionID, UserHandle: c.UserHandle,
-			Symbol: m.ref(), Other: OtherRef{SymbolRef: c.Symbol.ref(), Source: c.Source},
-			Similarity: similarity(kind == domain.NoticeOverlapSymbol, c.Similarity)})
+		out = append(out, o)
 	}
+	// A pair that both the name and the doc edge return is listed once, with
+	// its doc score.
 	slices.SortFunc(out, func(a, b SymbolOverlap) int {
-		return cmp.Or(
-			cmp.Compare(rank(a.Kind == domain.NoticeOverlapSymbol), rank(b.Kind == domain.NoticeOverlapSymbol)),
-			cmp.Compare(a.UserHandle, b.UserHandle),
-			cmp.Compare(a.SessionID.String(), b.SessionID.String()),
-			compareRef(a.Symbol, b.Symbol),
-			compareRef(a.Other.SymbolRef, b.Other.SymbolRef),
-			cmp.Compare(a.Other.Source, b.Other.Source))
+		return cmp.Or(compareSymbol(a, b), cmp.Compare(rank(a.DocSimilarity != nil), rank(b.DocSimilarity != nil)))
 	})
-	out = slices.Compact(out)
+	out = slices.CompactFunc(out, func(a, b SymbolOverlap) bool { return compareSymbol(a, b) == 0 })
 	return out[:min(len(out), MaxResults)]
+}
+
+// compareSymbol orders snapshot overlaps by the symbols alone.
+func compareSymbol(a, b SymbolOverlap) int {
+	return cmp.Or(
+		cmp.Compare(rank(a.Kind == domain.NoticeOverlapSymbol), rank(b.Kind == domain.NoticeOverlapSymbol)),
+		cmp.Compare(a.UserHandle, b.UserHandle),
+		cmp.Compare(a.SessionID.String(), b.SessionID.String()),
+		compareRef(a.Symbol, b.Symbol),
+		compareRef(a.Other.SymbolRef, b.Other.SymbolRef),
+		cmp.Compare(a.Other.Source, b.Other.Source))
 }
 
 // Reason is why a plan overlaps another session's work.

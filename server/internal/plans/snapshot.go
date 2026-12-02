@@ -27,8 +27,8 @@ type SnapshotResult struct {
 
 // CreateSnapshot stores a session's work so far, which becomes its diff, and
 // matches the public symbols it adds or changes against the other active
-// sessions' latest snapshots and current plans. Both sessions of each
-// overlap get a notice.
+// sessions' latest snapshots and current plans, by name and, for snapshots,
+// by doc text (ADR-0017). Both sessions of each overlap get a notice.
 func (s *Service) CreateSnapshot(ctx context.Context, sessionID uuid.UUID, in SnapshotInput) (SnapshotResult, error) {
 	snd, err := s.sender(ctx, sessionID)
 	if err != nil {
@@ -58,6 +58,11 @@ func (s *Service) CreateSnapshot(ctx context.Context, sessionID uuid.UUID, in Sn
 		cols.doc = append(cols.doc, sy.Doc)
 	}
 
+	docs, err := s.docVectors(ctx, sessionID, snd.projectID, snap.symbols)
+	if err != nil {
+		return SnapshotResult{}, err
+	}
+
 	res := SnapshotResult{Redacted: len(snap.redacted) > 0}
 	err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
 		now := s.clock.Now()
@@ -78,14 +83,18 @@ func (s *Service) CreateSnapshot(ctx context.Context, sessionID uuid.UUID, in Sn
 			for i := range ids {
 				ids[i] = store.NewID()
 			}
+			if err := docs.store(ctx, tx, snd.projectID, now); err != nil {
+				return err
+			}
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO session_symbols (id, snapshot_id, session_id, project_id, kind, name, normalized, path, lang,
-				                             signature, doc, created_at)
-				SELECT u.id, $2, $3, $4, u.kind, u.name, u.normalized, u.path, u.lang, u.signature, u.doc, $5
-				FROM unnest($1::uuid[], $6::text[], $7::text[], $8::text[], $9::text[], $10::text[], $11::text[], $12::text[])
-				     AS u (id, kind, name, normalized, path, lang, signature, doc)`,
+				                             signature, doc, doc_key, created_at)
+				SELECT u.id, $2, $3, $4, u.kind, u.name, u.normalized, u.path, u.lang, u.signature, u.doc, u.doc_key, $5
+				FROM unnest($1::uuid[], $6::text[], $7::text[], $8::text[], $9::text[], $10::text[], $11::text[], $12::text[],
+				            $13::bytea[])
+				     AS u (id, kind, name, normalized, path, lang, signature, doc, doc_key)`,
 				ids, id, sessionID, snd.projectID, now, cols.kind, cols.name, cols.normalized, cols.path, cols.lang,
-				cols.signature, cols.doc); err != nil {
+				cols.signature, cols.doc, docs.keys); err != nil {
 				return fmt.Errorf("plans: insert symbols: %w", err)
 			}
 		}
@@ -93,7 +102,11 @@ func (s *Service) CreateSnapshot(ctx context.Context, sessionID uuid.UUID, in Sn
 		if err != nil {
 			return err
 		}
-		overlaps := overlap.Snapshot(mine, cands)
+		byDoc, err := s.docCandidates(ctx, tx, snd.projectID, sessionID, mine, docs)
+		if err != nil {
+			return err
+		}
+		overlaps := overlap.Snapshot(mine, append(cands, byDoc...), s.docs.Threshold)
 		if err := notifySnapshot(ctx, tx, now, snd, overlaps); err != nil {
 			return err
 		}

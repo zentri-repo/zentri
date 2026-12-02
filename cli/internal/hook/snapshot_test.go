@@ -139,6 +139,7 @@ func TestPreCommitPrintsEachOverlapOnItsOwnLine(t *testing.T) {
 	writeFile(t, filepath.Join(f.wt, "src", "edit.go"), "package src // changed\n")
 	gitT(t, f.wt, "add", ".")
 	ben := "0199a1b2-0000-7000-8000-0000003f4a5b"
+	docSim := 0.861
 	f.coord.snapshot = func(context.Context, client.SnapshotInput) (client.SnapshotResult, error) {
 		return client.SnapshotResult{SnapshotID: "sn1", Overlaps: []client.Overlap{
 			{Kind: client.NoticeOverlapSymbol, SessionID: ben, UserHandle: "ben",
@@ -150,6 +151,10 @@ func TestPreCommitPrintsEachOverlapOnItsOwnLine(t *testing.T) {
 			{Kind: client.NoticeSymbolNearDuplicate, SessionID: ben, UserHandle: "ben\x1b[2J",
 				Symbol: client.SymbolRef{Kind: "func", Name: "parseInvoice", Path: "api/invoice.go"},
 				Other:  client.SymbolRef{Kind: "func", Name: "parseInvoices", Path: "billing/parse.go", Source: client.SourceSnapshot}, Similarity: 0.7234},
+			{Kind: client.NoticeSymbolNearDuplicate, SessionID: ben, UserHandle: "ben",
+				Symbol:     client.SymbolRef{Kind: "func", Name: "parseCSV", Path: "api/csv.go"},
+				Other:      client.SymbolRef{Kind: "func", Name: "readCommaSeparated", Path: "billing/io.go", Source: client.SourceSnapshot},
+				Similarity: 0.0816, DocSimilarity: &docSim},
 		}}, nil
 	}
 	_, errOut := f.run(Git, PreCommit, "")
@@ -157,6 +162,7 @@ func TestPreCommitPrintsEachOverlapOnItsOwnLine(t *testing.T) {
 		"zentri: overlap_symbol: your func ParseInvoice in api/invoice.go; @ben (session 003f4a5b) has func ParseInvoice in billing/parse.go",
 		"zentri: overlap_plan: your type Invoice in api/invoice.go; @ben (session 003f4a5b) plans type Invoice",
 		"zentri: symbol_near_duplicate: your func parseInvoice in api/invoice.go; @ben [2J (session 003f4a5b) has func parseInvoices in billing/parse.go (similarity 0.72)",
+		"zentri: symbol_near_duplicate: your func parseCSV in api/csv.go; @ben (session 003f4a5b) has func readCommaSeparated in billing/io.go (similarity 0.08, doc 0.86)",
 	}
 	if got := strings.TrimSpace(errOut); got != strings.Join(want, "\n") {
 		t.Fatalf("stderr =\n%s\nwant\n%s", got, strings.Join(want, "\n"))

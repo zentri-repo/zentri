@@ -907,7 +907,9 @@ paths:
         a hit sets `redacted`. The symbols are matched against the other
         active sessions' latest snapshots and current plans, and both
         sessions of each overlap get an `overlap_symbol` or
-        `symbol_near_duplicate` notice. A repeat folds into the unacked
+        `symbol_near_duplicate` notice. A symbol whose doc comment is close
+        to the doc of another session's snapshotted symbol of the same kind
+        is a near duplicate too, whatever the names (ADR-0017). A repeat folds into the unacked
         notice. A session sends at most 30 snapshots a minute.
       parameters:
         - $ref: "#/components/parameters/SessionID"
@@ -2526,6 +2528,13 @@ components:
               properties:
                 source: { type: string, enum: [plan, snapshot] }
         similarity: { type: number, maximum: 1 }
+        doc_similarity:
+          type: number
+          maximum: 1
+          description: |
+            Set on a `symbol_near_duplicate` whose doc comments matched: the
+            cosine of the two doc texts, rounded to three places. `similarity`
+            is still the names' similarity, which may be low (ADR-0017).
     SnapshotCreated:
       type: object
       required: [snapshot_id, created_at, redacted, overlaps]

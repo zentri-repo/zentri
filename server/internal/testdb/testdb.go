@@ -81,7 +81,19 @@ func New(t testing.TB) *DB {
 	}
 	t.Cleanup(owner.Close)
 
-	cfg, err := pgxpool.ParseConfig(dbURL)
+	db := &DB{Owner: owner, URL: dbURL, Name: name}
+	db.App = db.AppPool(t)
+	return db
+}
+
+// AppPool opens another pool on the database with only the zentri_app
+// grants, as a second coordinator on the same database would. It closes
+// when the test ends.
+func (db *DB) AppPool(t testing.TB) *pgxpool.Pool {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cfg, err := pgxpool.ParseConfig(db.URL)
 	if err != nil {
 		t.Fatalf("parse url: %v", err)
 	}
@@ -95,8 +107,7 @@ func New(t testing.TB) *DB {
 		t.Fatalf("open app pool: %v", err)
 	}
 	t.Cleanup(app.Close)
-
-	return &DB{Owner: owner, App: app, URL: dbURL, Name: name}
+	return app
 }
 
 func drop(t testing.TB, base, name string) {

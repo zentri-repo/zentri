@@ -140,7 +140,7 @@ Environment:
 	}
 	cmd.Flags().StringVar(&addr, "addr", envOr(envAddr, ":8080"), "listen address (env "+envAddr+")")
 	cmd.Flags().BoolVar(&noMigrate, "no-migrate", false, "skip applying migrations at start")
-	cmd.Flags().DurationVar(&sweepInterval, "sweep-interval", time.Minute, "how often to abandon stale sessions, expire claims, run the question and decision sweeps, and prune Slack deliveries older than 30 days")
+	cmd.Flags().DurationVar(&sweepInterval, "sweep-interval", time.Minute, "how often to abandon stale sessions, expire claims, prune idle claim rate buckets, run the question and decision sweeps, and prune Slack deliveries older than 30 days")
 	cmd.Flags().DurationVar(&reembedInterval, "reembed-interval", time.Minute, "how often to embed intents stored while the embedder was down")
 	return cmd
 }

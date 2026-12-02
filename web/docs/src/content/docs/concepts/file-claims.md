@@ -39,6 +39,8 @@ A claim expires 30 minutes after the coordinator grants or renews it. These rule
 - The sweeper in `zentri-server serve` runs every `--sweep-interval`, 1 minute by default. It releases each claim whose expiry passed.
 - A claim request for a path whose claim expired releases the old claim first, then grants the path.
 
+The claim rate limit is counted in Postgres, one token bucket per session in `claim_rate_buckets`. Every coordinator on the database draws from the same bucket, and a restart does not reset it. A request is charged in its own transaction, so a request that fails costs nothing.
+
 ### Release
 
 Each released row records a `release_reason`.
@@ -192,7 +194,6 @@ To list claims, call `GET /v1/sessions/{session_id}/claims` for one session or `
 
 ## Limitations
 
-- The claim rate limit lives in the coordinator process's memory. A restart resets it.
 - Codex lets an edit through when the hook binary is missing or crashes. Claude Code and OpenCode refuse the edit.
 - A generic MCP agent has no hooks, so claims are advisory there. Nothing stops a write the agent did not claim. The git pre-commit hook still warns.
 - With the `local-dev` launcher, the agent runs as your user. It can remove its hooks or edit its state file. The `openshell` launcher puts the kit in root-owned files that the agent cannot change. See [sandboxing](/concepts/sandboxing/).

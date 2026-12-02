@@ -4,11 +4,13 @@ package claims
 
 import (
 	"errors"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
 
 	"zentri.dev/zentri/server/internal/apperr"
+	"zentri.dev/zentri/server/internal/ratelimit"
 )
 
 func TestNormalizeSortsAndDedupes(t *testing.T) {
@@ -50,5 +52,22 @@ func TestNormalizeRejectsBadRequests(t *testing.T) {
 				t.Fatalf("normalize(%s) error = %v, want a 400", name, err)
 			}
 		})
+	}
+}
+
+// A session past its claim limit gets the 429 that clients branch on, with
+// the message the in-memory limiter gave before the count moved to
+// Postgres, and that message states the limit the bucket enforces.
+func TestRateLimitedErrorShape(t *testing.T) {
+	var ae *apperr.Error
+	if !errors.As(errRateLimited(), &ae) {
+		t.Fatalf("errRateLimited() = %v, want an *apperr.Error", errRateLimited())
+	}
+	if ae.Status != http.StatusTooManyRequests || ae.Code != "claim_rate_limited" ||
+		ae.Message != "at most 60 claim requests a minute per session" {
+		t.Fatalf("errRateLimited() = %d %q %q", ae.Status, ae.Code, ae.Message)
+	}
+	if l := ratelimit.ClaimRequests; l.Burst != 60 || l.PerSecond*60 != 60 {
+		t.Fatalf("ClaimRequests = %+v, but the message promises 60 a minute", l)
 	}
 }
