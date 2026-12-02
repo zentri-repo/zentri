@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import starlight from '@astrojs/starlight';
+import { writeFileSync } from 'node:fs';
+import { URL } from 'node:url';
 import { defineConfig } from 'astro/config';
 import starlightLinksValidator from 'starlight-links-validator';
 import starlightOpenAPI, { createOpenAPISidebarGroup } from 'starlight-openapi';
+import { securityHeadersFor } from '../csp.mjs';
 
 // The HTTP API reference renders the coordinator's OpenAPI document at build
 // time, so it cannot drift from server/internal/api/openapi.yaml.
@@ -21,6 +24,17 @@ const focusScrollingTables = `addEventListener('DOMContentLoaded', () => {
   });
   for (const table of document.querySelectorAll('.sl-markdown-content table')) observer.observe(table);
 });`;
+
+// Cloudflare Pages reads dist/_headers (../csp.mjs). Pagefind search compiles
+// WebAssembly, so the policy allows that.
+const headers = {
+  name: 'zentri-headers',
+  hooks: {
+    'astro:build:done': ({ dir }) => {
+      writeFileSync(new URL('_headers', dir), securityHeadersFor(dir, { wasm: true }));
+    },
+  },
+};
 
 export default defineConfig({
   site: 'https://docs.zentri.dev',
@@ -67,5 +81,6 @@ export default defineConfig({
         { label: 'Contributing', items: [{ autogenerate: { directory: 'contributing' } }] },
       ],
     }),
+    headers,
   ],
 });
