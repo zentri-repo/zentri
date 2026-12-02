@@ -33,7 +33,7 @@ Before you start: CI is green on `main`, M7 slices A and B are merged, and `make
 
 ## 5. DNS and Cloudflare
 
-- [ ] The Cloudflare account and the `zentri.dev` zone. Both exist; the zone's SSL and HSTS settings are not applied yet ([DEPLOY.md step 4](DEPLOY.md#4-cloudflare-account-and-the-zentridev-zone)).
+- [x] The Cloudflare account and the `zentri.dev` zone. Both exist, and the zone's SSL and HSTS settings are applied (2026-12-02) ([DEPLOY.md step 4](DEPLOY.md#4-cloudflare-account-and-the-zentridev-zone)).
 - [ ] The three Pages projects. `zentri-site` and `zentri-docs` exist (2026-12-02); `zentri-get` waits on the release key ([DEPLOY.md step 6](DEPLOY.md#6-pages-projects)).
 - [ ] The accounts Worker: its D1 database, Turnstile widget, Resend domain and key, optional GitHub OAuth app, and the other secrets ([DEPLOY.md step 7](DEPLOY.md#7-the-accounts-worker), [NEEDS.md, Accounts Worker](NEEDS.md#accounts-worker)). Its sign-up records the terms and privacy versions, so set `TERMS_VERSION` and `PRIVACY_VERSION` after step 7 of this list, or redeploy when they change.
 - [ ] Deploy `site`, `docs`, and `get`. `site` and `docs` are done (2026-12-02, from `cab6225`, with the CSP from `web/csp.mjs`); `get` waits on the release key ([DEPLOY.md step 8](DEPLOY.md#8-deploy-the-pages-sites)). The launch post stays a draft: it is served with `X-Robots-Tag: noindex` and is out of the sitemap and the RSS feed until `draft: true` is removed from its frontmatter.

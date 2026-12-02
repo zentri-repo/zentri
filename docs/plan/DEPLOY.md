@@ -90,7 +90,8 @@ To rotate the key, repeat this step and deploy `get` again (step 8). Installers 
 3. **SSL/TLS.**
    - Overview: encryption mode **Full (strict)**.
    - Edge Certificates: **Always Use HTTPS** on, **Minimum TLS Version** 1.2, **TLS 1.3** on, **Automatic HTTPS Rewrites** on.
-   - Edge Certificates > **HTTP Strict Transport Security**: enable, max-age 2 years, include subdomains, preload, no-sniff.
+   - Edge Certificates > **HTTP Strict Transport Security**: enable, max-age 6 months, include subdomains, no-sniff. Leave **Preload** off: the whole `.dev` TLD is already on the preload list, so the flag adds nothing and is slow to undo.
+   - Applied to `zentri.dev` on 2026-12-02.
 4. Do not add CAA records. Cloudflare picks the certificate authority for its edge certificates.
 5. Note the **Account ID** from the zone's overview page.
 
