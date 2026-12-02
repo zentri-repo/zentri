@@ -52,6 +52,9 @@ command -v python3 >/dev/null || {
   exit 1
 }
 unset TMUX ZENTRI_PROJECT ZENTRI_AGENT ZENTRI_INVITE ZENTRI_CONFIG ZENTRI_SESSION_TOKEN GIT_CONFIG_COUNT
+# The run's tokens go in its throwaway config files, never in this machine's
+# OS keychain (ADR-0016).
+export ZENTRI_TOKEN_STORE=file
 
 tmp=$(mktemp -d)
 gh_pid=''

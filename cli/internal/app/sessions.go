@@ -96,10 +96,15 @@ type sessionStatus struct {
 }
 
 type statusReport struct {
-	Server   string              `json:"server"`
-	Me       client.Me           `json:"me"`
-	Sessions []sessionStatus     `json:"sessions"`
-	Notices  []client.UserNotice `json:"notices"`
+	Server string    `json:"server"`
+	Me     client.Me `json:"me"`
+	// TokenStore is where this machine keeps the user token: keychain or
+	// file. KeychainError says why it is in the file when the policy
+	// prefers the keychain.
+	TokenStore    local.TokenStore    `json:"token_store"`
+	KeychainError string              `json:"keychain_error,omitempty"`
+	Sessions      []sessionStatus     `json:"sessions"`
+	Notices       []client.UserNotice `json:"notices"`
 }
 
 func (d Deps) status(ctx context.Context, arg string, asJSON bool) error {
@@ -126,7 +131,10 @@ func (d Deps) status(ctx context.Context, arg string, asJSON bool) error {
 		}
 		recs = []local.Record{rec}
 	}
-	rep := statusReport{Server: c.cfg.Server, Me: me, Sessions: []sessionStatus{}}
+	rep := statusReport{Server: c.cfg.Server, Me: me, TokenStore: c.cfg.TokenStore, Sessions: []sessionStatus{}}
+	if c.cfg.KeychainErr != nil {
+		rep.KeychainError = c.cfg.KeychainErr.Error()
+	}
 	for _, r := range recs {
 		if arg == "" && !live(r) {
 			continue
@@ -158,6 +166,10 @@ func (d Deps) status(ctx context.Context, arg string, asJSON bool) error {
 
 	w := d.Stdout
 	fmt.Fprintf(w, "Logged in to %s as @%s (%s).\n", c.cfg.Server, client.Clean(me.Handle), client.Clean(me.Role))
+	fmt.Fprintf(w, "Token in %s.\n", tokenPlace(c.cfg, c.path))
+	if rep.KeychainError != "" {
+		fmt.Fprintf(w, "  The OS keychain did not take it: %s\n", rep.KeychainError)
+	}
 	if len(rep.Sessions) == 0 {
 		fmt.Fprintln(w, "No live sessions on this machine.")
 	} else {

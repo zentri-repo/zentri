@@ -57,8 +57,14 @@ func TestLoginSavesPrivateConfigAndPrintsIdentityNotToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Token != fakeUserToken || cfg.Handle != "alice" || cfg.Project != "web" || cfg.Server != h.api.srv.URL {
+	if cfg.TokenStore != local.TokenInKeychain || cfg.Token != "" || cfg.Handle != "alice" || cfg.Project != "web" || cfg.Server != h.api.srv.URL {
 		t.Fatalf("config = %+v", cfg)
+	}
+	if tok, err := h.keyring.Get(local.KeychainService, "alice@"+h.api.srv.URL); err != nil || tok != fakeUserToken {
+		t.Fatalf("the keychain does not hold the token: %v", err)
+	}
+	if !strings.Contains(out, "Saved your token to the OS keychain (service zentri, account alice@"+h.api.srv.URL+").") {
+		t.Fatalf("login output does not say where the token went:\n%s", out)
 	}
 	redeem := h.api.find("POST", "/v1/auth/redeem")
 	if len(redeem) != 1 || redeem[0].Body["code"] != fakeInvite || redeem[0].Auth != "" {

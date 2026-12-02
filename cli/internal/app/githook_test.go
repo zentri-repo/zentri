@@ -28,6 +28,7 @@ const runAsZentri = "ZENTRI_TEST_RUN_AS_ZENTRI"
 func TestMain(m *testing.M) {
 	if os.Getenv(runAsZentri) == "1" {
 		d := SystemDeps()
+		d.Keyring = nil // tests never touch this machine's keychain
 		d.HookTimings = hook.DefaultTimings
 		if s := os.Getenv("ZENTRI_TEST_COMMIT_DEADLINE"); s != "" {
 			var err error

@@ -24,6 +24,7 @@ import (
 	"zentri.dev/zentri/cli/internal/client"
 	"zentri.dev/zentri/cli/internal/forge"
 	"zentri.dev/zentri/cli/internal/hook"
+	"zentri.dev/zentri/cli/internal/keyring"
 	"zentri.dev/zentri/cli/internal/local"
 	"zentri.dev/zentri/cli/internal/sandbox"
 	"zentri.dev/zentri/pkg/launcher"
@@ -65,6 +66,9 @@ type Deps struct {
 	// Forge returns the forge that serves a git remote URL, for zt done
 	// --pr.
 	Forge func(remoteURL string) (forge.Forge, error)
+	// Keyring is the OS keychain that holds the user token; nil means this
+	// machine has none, and the token stays in the config file.
+	Keyring keyring.Keyring
 }
 
 // SystemDeps returns the real outside world.
@@ -89,6 +93,7 @@ func SystemDeps() Deps {
 		Forge: func(remoteURL string) (forge.Forge, error) {
 			return forge.For(remoteURL, forge.Env{Getenv: os.Getenv, LookPath: exec.LookPath})
 		},
+		Keyring: keyring.System(os.Getenv),
 	}
 }
 
@@ -144,6 +149,7 @@ func NewRoot(name string, d Deps) *cobra.Command {
 			},
 		},
 		newLoginCmd(d),
+		newLogoutCmd(d),
 		newStartCmd(d),
 		newHeartbeatCmd(d),
 		newLsCmd(d),
@@ -193,8 +199,9 @@ func decisionNeeded(format string, args ...any) error {
 
 // connection is a loaded config and a client that carries its user token.
 type connection struct {
-	cfg local.Config
-	api *client.Client
+	cfg  local.Login
+	api  *client.Client
+	path string // the config file
 }
 
 func (d Deps) connect() (connection, error) {
@@ -202,7 +209,11 @@ func (d Deps) connect() (connection, error) {
 	if err != nil {
 		return connection{}, err
 	}
-	cfg, err := local.LoadConfig(path)
+	tokens, err := d.tokens()
+	if err != nil {
+		return connection{}, err
+	}
+	cfg, err := tokens.Load(path)
 	if err != nil {
 		return connection{}, err
 	}
@@ -210,7 +221,24 @@ func (d Deps) connect() (connection, error) {
 	if err != nil {
 		return connection{}, fmt.Errorf("config %s: %w", path, err)
 	}
-	return connection{cfg: cfg, api: api}, nil
+	return connection{cfg: cfg, api: api, path: path}, nil
+}
+
+// tokens keeps the user token where ZENTRI_TOKEN_STORE says.
+func (d Deps) tokens() (local.Tokens, error) {
+	policy, err := local.ParseTokenPolicy(d.Getenv("ZENTRI_TOKEN_STORE"))
+	if err != nil {
+		return local.Tokens{}, err
+	}
+	return local.Tokens{Policy: policy, Keyring: d.Keyring}, nil
+}
+
+// tokenPlace says where a login keeps its token, never the token itself.
+func tokenPlace(l local.Login, path string) string {
+	if l.TokenStore == local.TokenInKeychain {
+		return fmt.Sprintf("the OS keychain (service %s, account %s)", local.KeychainService, local.KeychainAccount(l.Server, l.Handle))
+	}
+	return fmt.Sprintf("%s (mode 0600)", path)
 }
 
 // project resolves --project, then ZENTRI_PROJECT, then the config default,

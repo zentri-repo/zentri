@@ -189,7 +189,9 @@ const threats = [
         </li>
         <li>The audit log is hash-chained, so a change to a past row is detectable.</li>
         <li>
-          The CLI keeps your token in a <code>0600</code> file and refuses a config that others can
+          The CLI keeps your token in the OS keychain: the macOS Keychain, the Windows Credential
+          Manager, or the Secret Service on Linux. Where none answers, as over SSH or in a
+          container, it keeps it in a <code>0600</code> file and refuses a config that others can
           read.
         </li>
       </ul>

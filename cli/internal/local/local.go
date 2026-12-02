@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package local keeps the CLI's files on this machine: the config with the
-// user token, and per-session records and session-token files. Every file is
-// written 0600 through a temp file and a rename, in a 0700 directory, and a
-// secret file that others can read is refused, not trusted.
+// Package local keeps the CLI's files on this machine: the config, with the
+// user token unless the OS keychain holds it, and per-session records and
+// session-token files. Every file is written 0600 through a temp file and a
+// rename, in a 0700 directory, and a secret file that others can read is
+// refused, not trusted.
 package local
 
 import (
@@ -26,11 +27,16 @@ var ErrNotLoggedIn = errors.New("not logged in; run zt login --server URL --invi
 
 // Config is the CLI's config file.
 type Config struct {
-	Server  string `json:"server"`
-	Token   string `json:"token"` // the user token; secret
-	Handle  string `json:"handle,omitempty"`
-	Project string `json:"project,omitempty"` // default project name or ID
-	Agent   string `json:"agent,omitempty"`   // default agent command line
+	Server string `json:"server"`
+	// Token is the user token, a secret. The file holds it only when
+	// TokenStore is TokenInFile; Tokens.Load fills it in from the keychain.
+	Token string `json:"token,omitempty"`
+	// TokenStore is where the token lives. A file from before it existed
+	// holds the token itself.
+	TokenStore TokenStore `json:"token_store,omitempty"`
+	Handle     string     `json:"handle,omitempty"`
+	Project    string     `json:"project,omitempty"` // default project name or ID
+	Agent      string     `json:"agent,omitempty"`   // default agent command line
 	// Launcher is the default launcher, "local-dev" or "openshell".
 	Launcher string `json:"launcher,omitempty"`
 }
@@ -52,9 +58,33 @@ func ConfigPath(getenv func(string) string) (string, error) {
 	return filepath.Join(dir, "zentri", "config.json"), nil
 }
 
-// LoadConfig reads the config. It returns ErrNotLoggedIn when the file is
-// missing and refuses one that others can read.
+// LoadConfig reads the config of a login. It returns ErrNotLoggedIn when the
+// file is missing or holds no login, and refuses one that others can read.
+// TokenStore is always set; Token is empty when the token is in the
+// keychain.
 func LoadConfig(path string) (Config, error) {
+	c, err := ReadConfig(path)
+	if err != nil {
+		return Config{}, err
+	}
+	switch {
+	case c.Server == "":
+		return Config{}, fmt.Errorf("config %s holds no server: %w", path, ErrNotLoggedIn)
+	case c.Token != "":
+		// zt drops the token from the file only after the keychain holds
+		// it, so a token in the file is never stale.
+		c.TokenStore = TokenInFile
+	case c.TokenStore != TokenInKeychain:
+		return Config{}, fmt.Errorf("config %s holds no token: %w", path, ErrNotLoggedIn)
+	case c.Handle == "":
+		return Config{}, fmt.Errorf("config %s keeps the token in the OS keychain but names no handle to find it by: %w", path, ErrNotLoggedIn)
+	}
+	return c, nil
+}
+
+// ReadConfig reads the config file as it is, logged in or not. A missing
+// file is ErrNotLoggedIn.
+func ReadConfig(path string) (Config, error) {
 	b, err := readPrivate(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return Config{}, ErrNotLoggedIn
@@ -66,14 +96,15 @@ func LoadConfig(path string) (Config, error) {
 	if err := json.Unmarshal(b, &c); err != nil {
 		return Config{}, fmt.Errorf("config %s: %w", path, err)
 	}
-	if c.Server == "" || c.Token == "" {
-		return Config{}, fmt.Errorf("config %s holds no server or token: %w", path, ErrNotLoggedIn)
-	}
 	return c, nil
 }
 
-// SaveConfig writes the config atomically, 0600 in a 0700 directory.
+// SaveConfig writes the config atomically, 0600 in a 0700 directory. It
+// leaves out the token of a config that keeps it in the keychain.
 func SaveConfig(path string, c Config) error {
+	if c.TokenStore == TokenInKeychain {
+		c.Token = ""
+	}
 	b, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
 		return err

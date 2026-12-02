@@ -4,7 +4,7 @@ This review checks the release bar: "no secrets in the repo; threat model mitiga
 
 ## Result
 
-- Threats: 68 rows. 53 implemented, 15 partial, 0 deferred outright. Every partial row works for what it claims today, and the missing part has an issue draft below.
+- Threats: 68 rows. 54 implemented, 14 partial, 0 deferred outright. Every partial row works for what it claims today, and the missing part has an issue draft below.
 - Section 9 controls: 9. 7 implemented, 1 partial (SECURITY.md waits on the owner's contact address), 1 deferred (signed launcher requests).
 - Secrets: no secret in any commit of any ref. gitleaks found 8 hits in 251 commits, all reviewed false positives (example UUIDs and fake test tokens).
 - Known vulnerabilities: none in Go on the release toolchain. Three advisories in the build-time dependencies of the static sites, one of them high, recorded and deferred.
@@ -66,7 +66,7 @@ Status: **implemented** means the mitigation the row claims is in the code and i
 | T5 | An agent bypasses the pre-commit hook with `--no-verify`, or edits the hook | implemented | `cli/internal/kit`, `cli/internal/app`, `server/internal/mergecheck` | `TestZentriCannotBlockACommit`, `TestACommitOfAHeldFileWarnsAfterTheRepositoryHookAndStillCommits`, `TestCheckFailsOnUnclaimedFile`, 1 more, `scripts/e2e-m4.sh` |
 | T6 | Prompt injection through repository content or a ticket makes the agent claim... | partial (`zt admin claims release` deferred; HTTP route works) | `server/internal/claims`, `server/internal/api` | `TestClaimQuotaPerSession`, `TestClaimTTLExpiry`, `TestAuthorizationEveryRoute`, 1 more |
 | T7 | Prompt injection through ticket text attacks the intent extractor (for example... | implemented | `server/internal/intents`, `server/internal/modelclient` | `TestPromptInjectionCannotSteerTheExtractor`, `TestMergeLLM`, `TestExtractorRejectsUnknownFields`, 3 more |
-| T8 | User or session token theft from logs, the process table, or shell history | partial (OS keychain store deferred) | `cli/internal/forge`, `server/internal/telemetry`, `server/internal/auth`, `cli/internal/app` and more | `TestOpenWithTheRESTAPINeverPrintsTheToken`, `TestOpenWithGh`, `TestOpenFallsBackToTheTokenWhenGhIsLoggedOut`, 16 more, `scripts/e2e-m2.sh`, `scripts/e2e-m3.sh` |
+| T8 | User or session token theft from logs, the process table, or shell history | implemented (M8 slice B added the OS keychain store, ADR-0016; checked by hand on macOS only) | `cli/internal/forge`, `server/internal/telemetry`, `server/internal/auth`, `cli/internal/app`, `cli/internal/keyring`, `cli/internal/local` and more | `TestOpenWithTheRESTAPINeverPrintsTheToken`, `TestOpenWithGh`, `TestOpenFallsBackToTheTokenWhenGhIsLoggedOut`, 29 more, `scripts/e2e-m2.sh`, `scripts/e2e-m3.sh` |
 | T9 | Replay of a launcher request or a Slack request | partial (Slack replay done; signed launcher requests deferred with the launcher daemon) | `integrations/slack-bot/src` | `integrations/slack-bot/test/verify.test.ts`, `scripts/e2e-m5b.sh` |
 | T10 | Slack user spoofing, where someone pretends to be a lead to approve a decision | implemented | `server/internal/api`, `server/internal/auth`, `server/internal/slack` | `TestUnlinkedSlackUserCannotApprove`, `TestSlackHeaderRefusedOnUserToken`, `TestDelegatedLeadApprovesDecision`, 7 more, `scripts/e2e-m5b.sh` |
 | T11 | A malicious PR edits Zentri config or the GitHub check workflow to pass the... | implemented | `integrations/github-check/check.sh`, `integrations/github-check/action.yml` | `scripts/e2e-m4.sh`, `check.sh` |

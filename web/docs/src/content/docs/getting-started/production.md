@@ -146,11 +146,19 @@ The `admin` user stays, with no working token. A restart does not make a new boo
 
 ## 4. Invite your team
 
-Only an admin creates users and invites, over the HTTP API. For later admin calls, use your own user token from your `zt` config. `zt doctor` shows the config file's path on its `config` line, and the token is in its `token` field:
+Only an admin creates users and invites, over the HTTP API. For later admin calls, use your own user token. `zt doctor` says where it is on its `config` line: the OS keychain, under service `zentri` and account `HANDLE@SERVER`, or the config file. Read it into `token` with the command for that store, with `acct` set to the account `zt doctor` names, such as `acct='you@https://zentri.example.com'`:
+
+- **macOS Keychain.** The entry holds the token base64-encoded after a `go-keyring-base64:` prefix. `token=$(security find-generic-password -s zentri -a "$acct" -w | sed 's/^go-keyring-base64://' | base64 --decode)`
+- **Linux Secret Service.** `secret-tool` comes with libsecret. `token=$(secret-tool lookup service zentri username "$acct")`
+- **Windows Credential Manager.** The token is the generic credential `zentri:HANDLE@SERVER`.
+- **The config file.** `token=$(jq -r .token /path/to/zentri/config.json)`
+
+Then copy it into a header file only you can read:
 
 ```sh
 umask 077
-printf 'Authorization: Bearer %s\n' "$(jq -r .token /path/to/zentri/config.json)" > admin.headers
+printf 'Authorization: Bearer %s\n' "$token" > admin.headers
+unset token
 
 id=$(curl -sS -H @admin.headers -d '{"handle":"ana","role":"engineer"}' $API/v1/users | jq -r .id)
 curl -sS -H @admin.headers -X POST $API/v1/users/$id/invites | jq -r .code

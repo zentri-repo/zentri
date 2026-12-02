@@ -36,6 +36,9 @@ zt="$root/bin/zt"
 # The launcher picks switch-client inside tmux. The fake does not care, but
 # keep the argv the same everywhere.
 unset TMUX ZENTRI_PROJECT ZENTRI_AGENT ZENTRI_INVITE ZENTRI_CONFIG
+# The run's tokens go in its throwaway config files, never in this machine's
+# OS keychain (ADR-0016).
+export ZENTRI_TOKEN_STORE=file
 
 tmp=$(mktemp -d)
 cleanup() {
@@ -219,6 +222,11 @@ for user in ana ben; do
   [[ $(mode "$(dirname "$cfg")") == 700 ]] || fail "$(dirname "$cfg") has mode $(mode "$(dirname "$cfg")"), want 700"
   zt_as "$user" "relogin-$user" ls --json
   want_code 0 "relogin-$user"
+  # ZENTRI_TOKEN_STORE=file: the token is in the config file, and status says so.
+  jq -e '.token_store == "file" and (.token | startswith("zt_u_"))' "$cfg" >/dev/null || fail "$cfg does not hold the token"
+  zt_as "$user" "status-$user" status
+  want_code 0 "status-$user"
+  grep -qF "Token in $cfg (mode 0600)." "$tmp/out/status-$user.out" || fail "zt status does not say where the token is: $(out "status-$user")"
 done
 # 192.0.2.1 is TEST-NET-1: nothing answers there, so only the refusal passes.
 if refused=$(cd "$tmp/ana/repo" && ZENTRI_CONFIG="$tmp/ana/plain-http.json" "$zt" login --server "http://192.0.2.1:8080" --invite - <<<"not-an-invite" 2>&1); then
@@ -226,7 +234,7 @@ if refused=$(cd "$tmp/ana/repo" && ZENTRI_CONFIG="$tmp/ana/plain-http.json" "$zt
 fi
 grep -qiE 'https|loopback' <<<"$refused" || fail "zt login to plain http failed for another reason: $refused"
 [[ ! -e $tmp/ana/plain-http.json ]] || fail "zt login wrote a config for a refused server"
-echo "both logged in; config 0600 in a 0700 directory; plain http off loopback refused"
+echo "both logged in; token in a 0600 config in a 0700 directory, as zt status says; plain http off loopback refused"
 
 task="ENG-101: add CSV export to the reports page"
 

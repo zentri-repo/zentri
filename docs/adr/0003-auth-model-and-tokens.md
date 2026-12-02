@@ -71,3 +71,7 @@ Checked against the code at `1892786` before launch. The decision above stands a
 - **Unlinked Slack users.** They get no rights. The coordinator answers `403 slack_user_not_linked`, and the user links their own account with a one-time code ([ADR-0010](0010-slack-bot.md)).
 - **GitHub Action.** There is no OIDC flow and no JWKS check. The Action calls the coordinator with a `ZENTRI_CHECK_TOKEN` integration token scoped to `checks:read`, and reads the pull request with the job's `GITHUB_TOKEN` under `pull-requests: read`. It needs no `id-token: write` (`integrations/github-check/README.md`).
 - **Standalone launcher daemon.** Not built. Nothing signs requests with an Ed25519 launcher key, and Slack never starts agents (ADR-0010). Ed25519 appears only in license files ([ADR-0013](0013-accounts-and-license-keys.md)).
+
+## Amended 2026-12-01
+
+- **User tokens.** M8 slice B built the keychain store this ADR prefers, and the 2026-11-30 amendment's "only in a `0600` file" no longer holds. The CLI keeps the user token in the OS keychain under service `zentri` and account `HANDLE@SERVER`, and in the `0600` config file only where no keychain answers or `ZENTRI_TOKEN_STORE=file` says so. [ADR-0016](0016-cli-token-storage.md) records the library, the fallback, and the migration.

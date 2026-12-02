@@ -156,12 +156,18 @@ func (r *doctorRun) config(context.Context) checkResult {
 	if err != nil {
 		return newCheck(name, statusFail, err.Error(), "set ZENTRI_CONFIG to the config file's path")
 	}
-	cfg, err := local.LoadConfig(path)
+	tokens, err := r.d.tokens()
+	if err != nil {
+		return newCheck(name, statusFail, err.Error(), "unset ZENTRI_TOKEN_STORE, or set it to auto, file or keychain")
+	}
+	cfg, err := tokens.Load(path)
 	switch {
+	case err == local.ErrNotLoggedIn: // the bare error: no config file
+		return newCheck(name, statusFail, path+" is missing", "run zt login --server URL --invite CODE")
 	case errors.Is(err, local.ErrNotLoggedIn):
-		return newCheck(name, statusFail, path+" is missing or holds no server or token", "run zt login --server URL --invite CODE")
+		return newCheck(name, statusFail, err.Error(), "run zt login --server URL --invite CODE")
 	case err != nil:
-		return newCheck(name, statusFail, err.Error(), "fix the file, or run zt login again to rewrite it")
+		return newCheck(name, statusFail, err.Error(), "fix the file or the keychain, or run zt login again")
 	}
 	server, err := client.CheckServer(cfg.Server)
 	if err == nil {
@@ -171,7 +177,12 @@ func (r *doctorRun) config(context.Context) checkResult {
 		return newCheck(name, statusFail, path+": "+err.Error(), "run zt login again with the coordinator's https URL")
 	}
 	r.server = server
-	return newCheck(name, statusOK, fmt.Sprintf("%s, server %s", path, server), "")
+	detail := fmt.Sprintf("%s, server %s, token in %s", path, server, tokenPlace(cfg, path))
+	if cfg.KeychainErr != nil {
+		return newCheck(name, statusWarn, fmt.Sprintf("%s; the OS keychain did not take it: %v", detail, cfg.KeychainErr),
+			"unlock the OS keychain, or set ZENTRI_TOKEN_STORE=file if this machine has none")
+	}
+	return newCheck(name, statusOK, detail, "")
 }
 
 // permissions checks the files that hold a token or session state, which zt

@@ -65,7 +65,7 @@ Goal: every task is compared with existing work before an agent runs, and two id
 - [x] `zt done` keeps the branch. M4 did not automate push or the pull request, because pushing needs a git credential per user ([ADR-0008](../adr/0008-sandbox-launcher-and-merge-check.md), deviation 24). M5 added the opt-in `zt done --push` and `--pr`, which use the user's own git and `gh`.
 - [x] A queued intent's owner is told when the work it waits for ends, and `zt start --queued` starts it (M3 slice 2). It never starts by itself, because the coordinator cannot reach the owner's machine ([ADR-0007](../adr/0007-mcp-and-agent-adapters.md), section 12).
 - [x] `zt doctor` landed in M4. The coordinator also warns at start-up that the hash embedder catches near-identical wording only.
-- [~] The CLI keeps the user token in a `0600` file. The OS keychain that ADR-0003 prefers is deferred.
+- [x] The CLI keeps the user token in a `0600` file. M8 slice B added the OS keychain that ADR-0003 prefers ([ADR-0016](../adr/0016-cli-token-storage.md)).
 - [~] The OpenAI embedder and the LLM extractor are tested only against fake servers. No hosted model was measured, and none is required.
 - [x] CI passed on `main` at `758e347` on 2026-11-30.
 
@@ -217,7 +217,9 @@ CI passed on `main` at `f40a866` on 2026-12-01. What is left is the owner's: the
 Plan, 2026-12-01. Work that needs no owner account, in order of value to users. Each slice ends with code, tests, docs and green CI.
 
 - [ ] A. Dedup quality. Close the M2.5 gap (`active_duplicate` precision 0.95, recall 0.80, local model). Fit on the training set only. Both held-out sets have been seen, so a third, fresh held-out set is written before any change and reported once at the end. ADR-0006 records the result, reached or not.
-- [ ] B. OS keychain for the CLI token (ADR-0003's preference). Keychain on macOS, Credential Manager on Windows, Secret Service on Linux, with the `0600` file as the fallback where no keychain exists. Existing file tokens migrate on first use. New ADR.
+- [x] B. OS keychain for the CLI token (ADR-0003's preference). Keychain on macOS, Credential Manager on Windows, Secret Service on Linux, with the `0600` file as the fallback where no keychain exists. Existing file tokens migrate on first use. New ADR.
+  - [x] Built on 2026-12-01 with go-keyring v0.2.8 and no cgo ([ADR-0016](../adr/0016-cli-token-storage.md)). `ZENTRI_TOKEN_STORE` is `auto`, `file` or `keychain`. A moved token leaves the file only after the keychain gives it back. `zt login`, `zt status` and `zt doctor` name the store, and `zt logout` removes the token from both. The e2e scripts pin the file store, so they never write to a laptop's keychain.
+  - [x] Checked by hand on macOS against a local coordinator: login, the entry under service `zentri`, no token in the config file, migration of a file token, and logout, with no Keychain prompt. Windows and Linux are cross-compiled and vetted, not run.
 - [ ] C. Shared claim rate limit in Postgres, so several coordinators count one limit.
 - [ ] D. Doc-text similarity for near-duplicate symbols, beside the name trigrams.
 - [ ] E. Helm chart in `deploy/helm`, tested on a local kind cluster.
@@ -234,12 +236,12 @@ Never run against the real service:
 - `zt done --push` ran against a local bare repository, and `--pr` against a fake `gh` and a fake GitHub API.
 - The OpenAI embedder, the LLM extractor, the `phrase` step, and the model router's tiebreak ran only against fake model servers. No hosted model was measured.
 - The accounts Worker has never sent real email or talked to GitHub, Turnstile, or Paddle outside tests. It is not deployed.
+- The CLI's token store has run against the macOS Keychain only. The Windows Credential Manager and Linux Secret Service backends are cross-compiled and vetted, and their behaviour is go-keyring's ([ADR-0016](../adr/0016-cli-token-storage.md)).
 
 Built as a stub or with a known gap:
 - Dedup quality is below its target. On the fresh held-out set the documented local setup reached `active_duplicate` precision 0.879 and recall 0.558 at the default 5 s judge timeout, against 0.95 and 0.80. Offline matching with the `hash` embedder catches the same ticket and near-identical wording only ([ADR-0006](../adr/0006-intent-pipeline.md)).
 - The Paddle webhook records events and takes no action. `pkg/license/keys.go` holds no key until the owner's ceremony, so no license verifies on a real coordinator ([ADR-0013](../adr/0013-accounts-and-license-keys.md) section 12). A revoked license keeps working on an offline coordinator until it lapses.
 - `ee/LICENSE` is a placeholder. It is not in force until the owner approves the wording. The CI step that builds the core with `ee/` removed waits for the first `ee/` code.
-- The CLI keeps the user token in a `0600` file. The OS keychain that ADR-0003 prefers is not built.
 - The claim rate limit is counted in memory per coordinator process, which fits the single-coordinator v0.1 deployment.
 - Doc-text cosine for near-duplicate symbols is not built. Symbol near matches use name trigrams only.
 - macOS binaries are not notarized. Notarization is wired in and off until the owner turns it on ([ADR-0015](../adr/0015-release-candidate-demo-and-notarization.md)). The cask clears the quarantine attribute, and a binary downloaded with a browser is blocked by Gatekeeper.

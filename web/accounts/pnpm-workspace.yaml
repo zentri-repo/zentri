@@ -6,3 +6,9 @@ engineStrict: true
 allowBuilds:
   esbuild: true
   workerd: true
+# Security overrides for transitive dependencies whose parents pin a
+# vulnerable range. Drop each line once the parent ships the fix.
+overrides:
+  # GHSA-37g9-w4hg-h9qr: miniflare 5.20261127.1-beta, under wrangler and
+  # @cloudflare/vitest-plugin, pins ws 8.21.0.
+  ws@>=8.0.0 <8.23.0: ^8.23.0

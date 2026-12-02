@@ -81,7 +81,7 @@ Each invite works once and expires after 15 minutes. Run the next steps within t
 zt login --server $API --project demo --invite - < ~/ana.invite
 ```
 
-`zt` reads the invite from stdin, so it stays out of your shell history. It saves the user token in a `0600` config file and prints who you are. No command prints a token. Plain `http://` works only for a loopback host.
+`zt` reads the invite from stdin, so it stays out of your shell history. It saves the user token in the OS keychain, or in a `0600` config file where there is none, and prints who you are. No command prints a token. Plain `http://` works only for a loopback host.
 
 Check your setup:
 
