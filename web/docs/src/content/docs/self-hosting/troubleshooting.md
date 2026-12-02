@@ -16,7 +16,7 @@ zt doctor
 ```
 
 ```text wrap
-ok    config       /home/ana/.config/zentri/config.json, server https://zentri.example.com
+ok    config       /home/ana/.config/zentri/config.json, server https://zentri.example.com, token in the OS keychain (service zentri, account ana@https://zentri.example.com)
 ok    permissions  each token and state file is owner-only, in an owner-only directory (3 checked)
 ok    coordinator  https://zentri.example.com is live and ready
 ok    token        the stored user token works for ana (engineer); coordinator version dev, embedder hash-v1
@@ -37,7 +37,7 @@ No line carries a token. Each HTTP check waits up to 3 seconds and each program 
 
 | Check | ok | warn | fail |
 | --- | --- | --- | --- |
-| `config` | The config file loads and its server URL is valid. | | The file is missing, holds no server or token, does not parse, or has a server URL `zt` refuses. |
+| `config` | The config file loads, its server URL is valid, and the token is in the OS keychain or the file, as the line says. | The token is in the file because the OS keychain did not take it, and the line says why. | The file is missing, holds no server or token, does not parse, or has a server URL `zt` refuses, or the keychain entry it names is gone or cannot be read. |
 | `permissions` | Every token and state file is `0600` or stricter, in a `0700` directory. | A directory others can list. | A file others can read, or a directory others can write. |
 | `coordinator` | `/healthz` and `/readyz` both answer 200. | | The coordinator does not answer, or answers with another status. Fails too when `config` failed. |
 | `token` | `GET /v1/me` accepts the stored user token. Also shows your handle, your role, and the coordinator's version and embedder. | | The coordinator refuses the token, or `config` or `coordinator` failed. |
@@ -151,6 +151,12 @@ The same symptom follows a password change in `deploy/.env` after the first star
 | `server URL must look like https://host[:port][/path], with no user, query or fragment` | Remove any user, query or fragment from the URL. |
 | `the coordinator redirected; zt does not follow redirects, so check the server URL` | Use the final URL, such as `https://` in place of `http://`. |
 | `<path> has mode 0644, so other users may read the token in it; run chmod 600 <path>, and revoke the token if others could read it` | Run the `chmod`. If others could read the file, ask an admin to revoke the token. |
+| `note: the OS keychain did not take the token (...)` | `zt login` kept the token in the config file. Unlock the keychain, or on Linux start a Secret Service such as GNOME Keyring, and the next `zt` command moves the token there. Set `ZENTRI_TOKEN_STORE=file` on a machine with no keychain to skip it. |
+| `the OS keychain holds no token for HANDLE@SERVER: not logged in` | Something outside `zt` deleted the entry. Log in again with a new invite. |
+| `read your token from the OS keychain: ...` | Unlock the keychain and try again. A keychain that does not answer in 3 seconds counts as none. |
+| `your token is in the OS keychain, and ZENTRI_TOKEN_STORE=file keeps zt out of it` | Unset `ZENTRI_TOKEN_STORE`, or log in again to keep the token in the file. |
+| `ZENTRI_TOKEN_STORE=keychain, but no OS keychain answers` | This machine has no keychain `zt` can reach. Unset `ZENTRI_TOKEN_STORE` to fall back to the file. `zt login` stops before it spends the invite. |
+| `ZENTRI_TOKEN_STORE must be auto, file or keychain` | Fix the variable's value. |
 
 ## Limitations
 

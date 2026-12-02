@@ -31,10 +31,10 @@ The output has this shape:
 ```text
 Logged in to https://zentri.example.com as @ana (engineer).
 Default project: demo
-Saved your token to /home/ana/.config/zentri/config.json (mode 0600).
+Saved your token to the OS keychain (service zentri, account ana@https://zentri.example.com).
 ```
 
-The token goes to the config file and is never printed. The file is `$ZENTRI_CONFIG`, else `$XDG_CONFIG_HOME/zentri/config.json`, else `config.json` in the `zentri` folder of your OS config directory.
+The token is never printed. It goes to the OS keychain: the macOS Keychain, the Windows Credential Manager, or the Secret Service on Linux. Where no keychain answers, as over SSH or in a container, it goes to the config file with mode `0600`, and `zt login` says why. The config file holds your server and defaults. It is `$ZENTRI_CONFIG`, else `$XDG_CONFIG_HOME/zentri/config.json`, else `config.json` in the `zentri` folder of your OS config directory.
 
 ## 2. Check your setup
 
@@ -45,7 +45,7 @@ zt doctor
 Each line reads `ok`, `warn`, or `fail`, then the check's name and what it found, with a hint after a warning or a failure. The checks cover the config file, the modes of the files that hold tokens, the coordinator's `/healthz` and `/readyz`, your stored user token, git, tmux, the agent CLIs, docker, and openshell. A healthy run starts like this:
 
 ```text
-ok    config       /home/ana/.config/zentri/config.json, server https://zentri.example.com
+ok    config       /home/ana/.config/zentri/config.json, server https://zentri.example.com, token in the OS keychain (service zentri, account ana@https://zentri.example.com)
 ok    coordinator  https://zentri.example.com is live and ready
 ```
 
@@ -58,10 +58,11 @@ zt status
 zt ls
 ```
 
-`zt status` shows who you are, your live sessions on this machine, and your new notices:
+`zt status` shows who you are, where your token is, your live sessions on this machine, and your new notices:
 
 ```text
 Logged in to https://zentri.example.com as @ana (engineer).
+Token in the OS keychain (service zentri, account ana@https://zentri.example.com).
 No live sessions on this machine.
 No new notices.
 ```

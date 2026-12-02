@@ -61,7 +61,7 @@ Every token is a prefix followed by 43 base62 characters. The coordinator stores
 
 An invite code starts with `ztinv_`, works once, and expires after 15 minutes. A user token's rights follow the user's current role, not the role it was issued under. An admin token always acts as admin.
 
-`zt` keeps the user token and each session token in `0600` files inside a `0700` directory. The heartbeat refreshes a session token when less than 2 hours are left. Ending a session revokes its tokens.
+`zt` keeps the user token in the OS keychain, or in a `0600` config file inside a `0700` directory where no keychain answers. It keeps each session token in a `0600` file inside a `0700` directory. The heartbeat refreshes a session token when less than 2 hours are left. Ending a session revokes its tokens.
 
 These tokens are Zentri's own. They are not model credentials. Every person brings their own agent credentials, and Zentri never collects, proxies, stores, or resells model access or consumer subscription tokens.
 
@@ -153,7 +153,7 @@ On its first start, the coordinator creates the org `default`, the user `admin`,
 
 - No `zt` command creates users or invites. Use the HTTP API.
 - No route changes a user's role or removes a user after creation.
-- `zt` keeps tokens in files. It does not use the operating system's keychain.
+- Without an OS keychain, as over SSH or in a container, `zt` keeps the user token in a `0600` file. Session tokens are always files, because the agent reads them.
 - In an org whose only lead or admin runs the agent, nobody can approve that agent's high-risk decisions.
 - A Slack user who has not linked an account gets no rights at all.
 - The `phrase` step has run against a fake model only.

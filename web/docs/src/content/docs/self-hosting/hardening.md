@@ -72,7 +72,7 @@ A user token has the scope of its user's role. A session token has only the scop
 
 An admin creates an integration token with `POST /v1/integration-tokens`. The response shows the token once. Admins list tokens with `GET /v1/tokens` and revoke one with `POST /v1/tokens/{token_id}/revoke`. The [HTTP API reference](/reference/http-api/) lists each route.
 
-`zt` never takes a token as a flag and never prints one. It refuses a config file that other users can read.
+`zt` never takes a token as a flag and never prints one. It keeps the user token in the OS keychain when one answers: the macOS Keychain, the Windows Credential Manager, or the Secret Service on Linux. Where none answers, as over SSH or in a container, it keeps the token in a `0600` config file, and refuses that file when other users can read it. On a laptop, `ZENTRI_TOKEN_STORE=keychain` makes `zt` fail rather than fall back to the file. See the [configuration reference](/reference/configuration/#cli-config-file).
 
 ### The bootstrap token
 
@@ -226,7 +226,6 @@ The threat model defers these:
 - Integration tokens limited to one project. Today a `checks:read` token can run the merge check on any project in the org.
 - Export of the audit chain head to an external store, planned for the enterprise edition.
 - Passing the session token through an OpenShell provider, so the agent never holds it.
-- Storing the user token in the OS keychain.
 
 ## Report a vulnerability
 
