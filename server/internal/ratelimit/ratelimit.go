@@ -2,8 +2,10 @@
 
 // Package ratelimit keeps one in-memory token bucket per key (threat T16).
 // A self-hosted install runs one coordinator, so in-memory limits are enough
-// for v0.1 (ADR-0003). Buckets read time from the injected clock, so tests
-// drive them without sleeping.
+// for v0.1 (ADR-0003). The claim request limit is the exception: package
+// claims counts it in Postgres (migration 00014), so every coordinator on
+// one database shares it. Buckets read time from the injected clock, so
+// tests drive them without sleeping.
 package ratelimit
 
 import (
@@ -35,7 +37,9 @@ var (
 	SlackUser = Limit{PerSecond: 1, Burst: 10}
 	// Anonymous limits unauthenticated calls and failed logins per client IP.
 	Anonymous = Limit{PerSecond: 5, Burst: 20}
-	// ClaimRequests limits claim requests per session: 60 a minute.
+	// ClaimRequests limits claim requests per session: 60 a minute. Package
+	// claims enforces it with a bucket in Postgres, not a Limiter, so the
+	// count is shared across coordinators and survives a restart.
 	ClaimRequests = Limit{PerSecond: 1, Burst: 60}
 	// Notes limits the notes one session posts: 10 a minute (ADR-0007).
 	Notes = Limit{PerSecond: 10.0 / 60, Burst: 10}

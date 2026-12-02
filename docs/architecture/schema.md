@@ -20,6 +20,7 @@ erDiagram
     projects ||--o{ file_claims : "paths of"
     projects ||--o{ tokens : "session tokens for"
     sessions ||--o{ file_claims : holds
+    sessions ||--o| claim_rate_buckets : "charged in"
     sessions ||--o{ notices : receives
     sessions ||--o| tokens : "bound to"
     projects ||--o{ intents : "work in"
@@ -364,6 +365,11 @@ erDiagram
         bytea prev_hash
         bytea hash
     }
+    claim_rate_buckets {
+        uuid session_id PK, FK
+        float8 tokens "at least 0"
+        timestamptz updated_at "pruned an hour on"
+    }
     license {
         boolean id PK "always true, so one row"
         bytea file "the signed license file"
@@ -429,11 +435,17 @@ No column defaults to `now()`. Every timestamp comes from the coordinator's inje
 | Role | Login | Used by | Privileges |
 | --- | --- | --- | --- |
 | Database owner (`POSTGRES_USER` in Compose) | yes | `zentri-server migrate up` | Owns every table. Runs migrations. |
-| `zentri_app` | no | A group role, created by the migration | `SELECT, INSERT` on `orgs`, `projects`, `users`, `user_profiles`, `audit_log`, `plans`, `session_snapshots`, `session_symbols`, `questions`, `answers`, `decisions`, `decision_reviews`, `prd_revisions`, `session_routes`. `UPDATE` on `projects` only for `edits_fail_open`, on `users` only for `skill_level`, on `questions` only for `status`, `reminded_at`, `escalated_at`, `closed_at`, and on `decisions` only for `status`, `reminded_at`, `decided_at`. `SELECT, INSERT, UPDATE` on `invites`, `sessions`, `tokens`, `file_claims`, `notices`, `intents`, `intent_thresholds`, `project_routers`. `SELECT, INSERT, DELETE` on `slack_links`. `SELECT, INSERT` on `slack_link_codes` and `slack_deliveries`, with `UPDATE` on `slack_link_codes` only for `used_at`, and on `slack_deliveries` only for `status`, `attempts`, `next_attempt_at`, `leased_until`, `lease_id`, `last_error_type`, `delivered_at`. `EXECUTE` on `prune_slack_deliveries()`, which no other role but its owner may run. No `DELETE` but on `slack_links`, and no `TRUNCATE` or DDL anywhere. |
-| `zentri_retention` | no | Owner of `prune_slack_deliveries()`, a `SECURITY DEFINER` function with `search_path` pinned to `pg_catalog, pg_temp`. Created by migration 00012 | `USAGE` on schema `public`, `SELECT (created_at)` and `DELETE` on `slack_deliveries`, nothing else. `zentri_app` is not a member, so the coordinator deletes deliveries only through the function. |
+| `zentri_app` | no | A group role, created by the migration | `SELECT, INSERT` on `orgs`, `projects`, `users`, `user_profiles`, `audit_log`, `plans`, `session_snapshots`, `session_symbols`, `questions`, `answers`, `decisions`, `decision_reviews`, `prd_revisions`, `session_routes`. `UPDATE` on `projects` only for `edits_fail_open`, on `users` only for `skill_level`, on `questions` only for `status`, `reminded_at`, `escalated_at`, `closed_at`, and on `decisions` only for `status`, `reminded_at`, `decided_at`. `SELECT, INSERT, UPDATE` on `invites`, `sessions`, `tokens`, `file_claims`, `notices`, `intents`, `intent_thresholds`, `project_routers`. `SELECT, INSERT, DELETE` on `slack_links`. `SELECT, INSERT` on `slack_link_codes` and `slack_deliveries`, with `UPDATE` on `slack_link_codes` only for `used_at`, and on `slack_deliveries` only for `status`, `attempts`, `next_attempt_at`, `leased_until`, `lease_id`, `last_error_type`, `delivered_at`. `SELECT, INSERT` on `claim_rate_buckets`, with `UPDATE` only for `tokens` and `updated_at`. `EXECUTE` on `prune_slack_deliveries()` and `prune_claim_rate_buckets()`, which no other role but their owner may run. No `DELETE` but on `slack_links`, and no `TRUNCATE` or DDL anywhere. |
+| `zentri_retention` | no | Owner of `prune_slack_deliveries()` (migration 00012) and `prune_claim_rate_buckets()` (migration 00014), `SECURITY DEFINER` functions with `search_path` pinned to `pg_catalog, pg_temp`. Created by migration 00012 | `USAGE` on schema `public`, `SELECT (created_at)` and `DELETE` on `slack_deliveries`, `SELECT (updated_at)` and `DELETE` on `claim_rate_buckets`, nothing else. `zentri_app` is not a member, so the coordinator deletes these rows only through the functions. |
 | `zentri_coordinator` | yes | `zentri-server serve --no-migrate` in Compose | Member of `zentri_app`. Created by `deploy/postgres/init/002-coordinator-role.sh`. |
 
-The coordinator deletes Slack links, and an unlink is in the audit chain. It deletes Slack deliveries only through the 30-day prune, and the prune is not audited, since a delivery is a copy of a notice the coordinator keeps. Claims, sessions, and tokens end by setting `released_at`, `ended_at`, or `revoked_at`. A database superuser can still bypass the grants, which is why `zentri-server audit verify` exists.
+The coordinator deletes Slack links, and an unlink is in the audit chain. It deletes Slack deliveries only through the 30-day prune, and the prune is not audited, since a delivery is a copy of a notice the coordinator keeps. It deletes claim rate buckets only through the one-hour prune, which is not audited either, since an idle bucket is full and holds nothing a missing row does not. Claims, sessions, and tokens end by setting `released_at`, `ended_at`, or `revoked_at`. A database superuser can still bypass the grants, which is why `zentri-server audit verify` exists.
+
+## Claim rate buckets
+
+[`00014_claim_rate_buckets.sql`](../../server/migrations/00014_claim_rate_buckets.sql) adds `claim_rate_buckets`, the claim request limit of [ADR-0005](../adr/0005-coordinator-persistence-claims-audit.md) (amended 2026-12-01). A row is one session's token bucket: the tokens it held at `updated_at`, never below 0 (`claim_rate_buckets_tokens_nonnegative`). A claim request that names a path the session does not hold charges it with one `INSERT ... ON CONFLICT DO UPDATE ... WHERE`, in the claim's transaction. The update refills the bucket at 1 a second up to 60, takes one token, and never moves `updated_at` back. When less than one token is left, the `WHERE` fails, no row comes back, and the request gets 429 `claim_rate_limited`. Every coordinator on the database charges the same row.
+
+`prune_claim_rate_buckets()` deletes every bucket whose `updated_at` is more than an hour before the database's `now()`, and returns the count. A bucket idle for a minute is full, and a full bucket acts like a missing row, so the prune changes no limit. The coordinator calls it on each sweep.
 
 ## License
 
@@ -447,10 +459,11 @@ Writers take locks in one order, so no two transactions wait on each other in a 
 
 1. The intent registration advisory lock, keyed by project (`pg_advisory_xact_lock(0x7a656e74, hash of the project ID)`). Only registration takes it, before any row lock, so registrations in one project run one at a time. The M5 writers take their own advisory lock first in the same place: an ask keyed by session (`0x7a717374`), a proposal keyed by session (`0x7a646563`), and a PRD write keyed by intent (`0x7a707264`). Each holds a per-session or per-intent limit across concurrent requests, and none takes another's lock.
 2. The session row. A claim request takes `FOR SHARE`. A status change takes `FOR NO KEY UPDATE`, so it waits for in-flight claim requests and they wait for it.
-3. Claim rows, in byte order of path.
-4. The audit advisory lock (`pg_advisory_xact_lock`), always last, so it is held only for the final statements of a transaction.
+3. The session's claim rate bucket, when a claim request is charged. The upsert locks the row, so charges for one session queue on it.
+4. Claim rows, in byte order of path.
+5. The audit advisory lock (`pg_advisory_xact_lock`), always last, so it is held only for the final statements of a transaction.
 
-The Slack writers take no advisory lock and hold no session or claim row. Redeeming a code locks the code row through the `UPDATE` that spends it, then deletes and inserts the user's link. A link holds no row lock, since the app role cannot update it, so two redemptions for one Slack user meet at its unique key. Ending a link updates the user's pending deliveries. A lease takes due deliveries `FOR UPDATE SKIP LOCKED`, and an ack takes its one delivery `FOR UPDATE`. Writing a user notice, in a notice batch or alone, only inserts its delivery. The prune deletes deliveries more than 30 days old in one statement, so it waits only on a lease or an ack of such a delivery.
+The Slack writers take no advisory lock and hold no session or claim row. Redeeming a code locks the code row through the `UPDATE` that spends it, then deletes and inserts the user's link. A link holds no row lock, since the app role cannot update it, so two redemptions for one Slack user meet at its unique key. Ending a link updates the user's pending deliveries. A lease takes due deliveries `FOR UPDATE SKIP LOCKED`, and an ack takes its one delivery `FOR UPDATE`. Writing a user notice, in a notice batch or alone, only inserts its delivery. The prune deletes deliveries more than 30 days old in one statement, so it waits only on a lease or an ack of such a delivery. The bucket prune deletes idle buckets in one statement and takes no other lock, so it waits only on a charge of such a bucket.
 
 ## Value metrics
 

@@ -75,3 +75,4 @@ Checked against the code at `1892786` before launch. The decision above stands a
 ## Amended 2026-12-01
 
 - **User tokens.** M8 slice B built the keychain store this ADR prefers, and the 2026-11-30 amendment's "only in a `0600` file" no longer holds. The CLI keeps the user token in the OS keychain under service `zentri` and account `HANDLE@SERVER`, and in the `0600` config file only where no keychain answers or `ZENTRI_TOKEN_STORE=file` says so. [ADR-0016](0016-cli-token-storage.md) records the library, the fallback, and the migration.
+- **Rate limits.** The per-token and per-IP buckets above still live in each coordinator's memory. M8 slice C moved the per-session claim request limit to Postgres ([ADR-0005](0005-coordinator-persistence-claims-audit.md), amended 2026-12-01), the first limit that holds across replicas. The rest wait on the threat model's Deferred list.

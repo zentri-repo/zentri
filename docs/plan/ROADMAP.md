@@ -41,7 +41,7 @@ Goal: the coordinator stores users, projects, sessions, and file claims, authent
 - [x] End-to-end test `scripts/e2e-m1.sh`: compose up, bootstrap admin, create project and user, redeem invite, two sessions collide on a claim, audit verify passes and then catches a tampered row
 - [x] Least-privilege database roles: Compose migrates as the owner and serves as `zentri_coordinator`, which cannot `DELETE` or change `audit_log`
 - [x] Pinned dependencies: goose, client_golang, OpenTelemetry, `x/text`, and `x/time` were held one release behind on Go 1.25. M2 raised the floor to Go 1.26 and lifted every pin ([ADR-0005](../adr/0005-coordinator-persistence-claims-audit.md#pinned-dependencies)).
-- [~] The claim rate limit (60 a minute per session) is counted in memory per coordinator process. That is enough for the single-coordinator v0.1 deployment. Owner deferred a shared limiter on 2026-11-24.
+- [x] The claim rate limit (60 a minute per session) was counted in memory per coordinator process. M8 slice C moved it to Postgres, so every coordinator on one database counts one limit.
 - [x] CI passed on `main` at `758e347` on 2026-11-30.
 
 Demo: `make build test test-integration lint e2e`, or follow the quickstart in the README with `make dev` and `curl`.
@@ -223,7 +223,10 @@ Plan, 2026-12-01. Work that needs no owner account, in order of value to users. 
 - [x] B. OS keychain for the CLI token (ADR-0003's preference). Keychain on macOS, Credential Manager on Windows, Secret Service on Linux, with the `0600` file as the fallback where no keychain exists. Existing file tokens migrate on first use. New ADR.
   - [x] Built on 2026-12-01 with go-keyring v0.2.8 and no cgo ([ADR-0016](../adr/0016-cli-token-storage.md)). `ZENTRI_TOKEN_STORE` is `auto`, `file` or `keychain`. A moved token leaves the file only after the keychain gives it back. `zt login`, `zt status` and `zt doctor` name the store, and `zt logout` removes the token from both. The e2e scripts pin the file store, so they never write to a laptop's keychain.
   - [x] Checked by hand on macOS against a local coordinator: login, the entry under service `zentri`, no token in the config file, migration of a file token, and logout, with no Keychain prompt. Windows and Linux are cross-compiled and vetted, not run.
-- [ ] C. Shared claim rate limit in Postgres, so several coordinators count one limit.
+- [x] C. Shared claim rate limit in Postgres, so several coordinators count one limit.
+  - [x] Built on 2026-12-01 ([ADR-0005](../adr/0005-coordinator-persistence-claims-audit.md), decision 2 under Implementation notes, as amended). Migration 00014 adds `claim_rate_buckets`, one token bucket per session. A claim request charges it with one upsert in its own transaction, so concurrent requests on any coordinator queue on the row, and a request that rolls back costs nothing. The 429 `claim_rate_limited` and its message are unchanged, and a restart no longer resets the count.
+  - [x] The sweep deletes buckets idle for an hour through `prune_claim_rate_buckets()`, a `SECURITY DEFINER` function owned by `zentri_retention`, so `zentri_app` still holds no `DELETE`. A bucket idle for a minute is full, so the prune never changes a limit.
+  - [x] Tested against Postgres under `-race` with two claim services, each with its own pool and clock: one shared budget of 60, a restart that keeps the count, a lagging clock that refills nothing, and 100 concurrent requests that grant exactly 60. A read-then-write version of the charge granted all 100 and failed the test.
 - [ ] D. Doc-text similarity for near-duplicate symbols, beside the name trigrams.
 - [ ] E. Helm chart in `deploy/helm`, tested on a local kind cluster.
 
@@ -245,7 +248,6 @@ Built as a stub or with a known gap:
 - Dedup quality is below its target. On the third held-out set, scored once on 2026-12-01, the documented local setup reached `active_duplicate` precision 0.905 and recall 0.633 at the default 5 s judge timeout, against 0.95 and 0.80. Offline matching with the `hash` embedder catches the same ticket and near-identical wording only ([ADR-0006](../adr/0006-intent-pipeline.md)).
 - The Paddle webhook records events and takes no action. `pkg/license/keys.go` holds no key until the owner's ceremony, so no license verifies on a real coordinator ([ADR-0013](../adr/0013-accounts-and-license-keys.md) section 12). A revoked license keeps working on an offline coordinator until it lapses.
 - `ee/LICENSE` is a placeholder. It is not in force until the owner approves the wording. The CI step that builds the core with `ee/` removed waits for the first `ee/` code.
-- The claim rate limit is counted in memory per coordinator process, which fits the single-coordinator v0.1 deployment.
 - Doc-text cosine for near-duplicate symbols is not built. Symbol near matches use name trigrams only.
 - macOS binaries are not notarized. Notarization is wired in and off until the owner turns it on ([ADR-0015](../adr/0015-release-candidate-demo-and-notarization.md)). The cask clears the quarantine attribute, and a binary downloaded with a browser is blocked by Gatekeeper.
 - CodeQL's `analyze` job skips itself while the repository is private, so no code scanning has run.

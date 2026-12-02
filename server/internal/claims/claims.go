@@ -9,8 +9,9 @@
 //
 // Lock order, which every function here keeps to avoid deadlocks:
 //  1. the session row (FOR SHARE to claim, FOR UPDATE to end the session),
-//  2. claim rows in byte order of path (Go sort order, COLLATE "C" in SQL),
-//  3. the audit chain lock, last.
+//  2. the session's claim rate bucket, when a request charges it,
+//  3. claim rows in byte order of path (Go sort order, COLLATE "C" in SQL),
+//  4. the audit chain lock, last.
 package claims
 
 import (
@@ -100,13 +101,12 @@ type Service struct {
 	db      store.DB
 	clock   clock.Clock
 	metrics *telemetry.Metrics
-	limiter *ratelimit.Keyed
 	ttl     time.Duration
 }
 
 // NewService returns a claim service with the default TTL and limits.
 func NewService(db store.DB, c clock.Clock, m *telemetry.Metrics) *Service {
-	return &Service{db: db, clock: c, metrics: m, limiter: ratelimit.New(ratelimit.ClaimRequests, c), ttl: DefaultTTL}
+	return &Service{db: db, clock: c, metrics: m, ttl: DefaultTTL}
 }
 
 // TTL is how long a claim lives without a heartbeat.
@@ -169,9 +169,6 @@ type expiredClaim struct {
 func (s *Service) Request(ctx context.Context, actor audit.Actor, sessionID uuid.UUID, raw []string, opts Options) (Result, error) {
 	var res Result
 	var renewed, expired int
-	// charged survives a retried transaction, so a retry never costs the
-	// session a second token.
-	charged := false
 	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
 		res = Result{Granted: []Claim{}, Denied: []Denial{}}
 		renewed, expired = 0, 0
@@ -197,13 +194,17 @@ func (s *Service) Request(ctx context.Context, actor audit.Actor, sessionID uuid
 			return err
 		}
 		// Renewing claims the session already holds is free, so an edit hook
-		// can renew on every edit. A request with any new path costs a token.
-		if held < len(want) && !charged {
-			if ok, _ := s.limiter.Allow(sessionID.String()); !ok {
-				s.metrics.RateLimited("claims")
-				return apperr.TooMany("claim_rate_limited", "at most 60 claim requests a minute per session")
+		// can renew on every edit. A request with any new path costs a token,
+		// counted in Postgres so every coordinator shares the limit.
+		if held < len(want) {
+			ok, err := charge(ctx, tx, sessionID, now, ratelimit.ClaimRequests)
+			if err != nil {
+				return err
 			}
-			charged = true
+			if !ok {
+				s.metrics.RateLimited("claims")
+				return errRateLimited()
+			}
 		}
 
 		var expiredList []expiredClaim

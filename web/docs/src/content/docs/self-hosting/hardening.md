@@ -46,6 +46,7 @@ The coordinator does not connect as the table owner. It connects as `zentri_coor
 - It can read and insert rows in `audit_log`, and nothing else. A test checks that it cannot rewrite the log.
 - Most tables allow it no `DELETE`. The one exception is `slack_links`, so a person can unlink Slack.
 - Slack deliveries older than 30 days are deleted by `prune_slack_deliveries()`, a `SECURITY DEFINER` function owned by the `NOLOGIN` role `zentri_retention`. The coordinator may only call it. It takes no argument and reads the database's clock, so no caller can make it delete a younger row.
+- Claim rate buckets idle for an hour are deleted by `prune_claim_rate_buckets()`, built the same way. A bucket idle that long is full, so the prune never changes a limit.
 - The owner role runs migrations only. Keep its password where migrations run, not in the server's environment.
 
 See [Requirements and sizing](/self-hosting/#postgres).
@@ -164,7 +165,7 @@ The chain alone cannot show that rows were removed from the end. Store each head
 
 ## Limits
 
-Rate limits are token buckets held in memory, per process. A refused call gets `429`. The error code and the `limiter` label of `zentri_rate_limited_total` depend on the limiter:
+Rate limits are token buckets. The claim request bucket lives in Postgres, so every coordinator on one database shares it and a restart keeps it. The others are held in memory, per process. A refused call gets `429`. The error code and the `limiter` label of `zentri_rate_limited_total` depend on the limiter:
 
 | Limiter | Keyed by | Rate and burst | Error code | Metric label |
 | --- | --- | --- | --- | --- |
@@ -222,7 +223,7 @@ The threat model defers these:
 
 - mTLS between the launcher and the coordinator, and the launcher daemon with Ed25519-signed requests.
 - Encryption of raw prompts with an external KMS.
-- Rate limiting across coordinator replicas.
+- Rate limiting across coordinator replicas for every limit but claim requests.
 - Integration tokens limited to one project. Today a `checks:read` token can run the merge check on any project in the org.
 - Export of the audit chain head to an external store, planned for the enterprise edition.
 - Passing the session token through an OpenShell provider, so the agent never holds it.
