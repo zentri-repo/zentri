@@ -39,7 +39,7 @@ Zentri is a coordinator that every session checks in with. It runs on your own m
 
 Matching runs offline by default. It catches the same ticket and near-identical wording, but not a paraphrase. On 349 labeled training pairs, it matched 0 of the 73 paraphrases.
 
-An optional LLM judge reads the closest stored tasks and answers whether they are the same work. On a held-out set, on a laptop without a GPU, it found 29 of 52 duplicates and wrongly flagged 4 other pairs. That is short of our target. The [README](https://github.com/zentri-repo/zentri#quickstart-development) has the full numbers.
+An optional LLM judge reads the closest stored tasks and answers whether they are the same work. On a fresh held-out set, on a laptop without a GPU, it found 38 of 60 duplicates and wrongly flagged 4 other pairs. That is short of our target. The [README](https://github.com/zentri-repo/zentri#quickstart-development) has the full numbers.
 
 Zentri is pre-alpha. The sandbox launcher has run only a stub agent so far, and no real Claude Code, Codex, or OpenCode has run in a sandbox yet. The Slack bot has been tested against a fake Slack only.
 
