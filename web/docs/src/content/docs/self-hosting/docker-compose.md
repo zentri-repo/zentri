@@ -20,7 +20,7 @@ The Compose project is named `zentri`. It has four services:
 | `postgres` | `pgvector/pgvector:pg16` | The database. It creates the `vector` and `pg_trgm` extensions and the coordinator role the first time its volume is made. |
 | `migrate` | `zentri-server:dev`, built from `server/Dockerfile` | Runs `zentri-server migrate up` as the database owner once, then exits. |
 | `server` | The same image | Runs `zentri-server serve --no-migrate` as `zentri_coordinator`. |
-| `ollama` | `ollama/ollama:0.40.17` | Optional local models. Starts only with `--profile ollama`. |
+| `ollama` | `ollama/ollama:0.40.19` | Optional local models. Starts only with `--profile ollama`. |
 
 They start in this order:
 
@@ -234,6 +234,8 @@ The `ollama` profile runs Ollama next to the coordinator. ADR-0006 measured this
    ```
 
    If you use a second Compose file, name it here too, so the command gets the same settings as the server.
+
+The service keeps both models loaded (`OLLAMA_KEEP_ALIVE=-1`), because a cold judge load takes longer than the 5 s model timeout. It also runs each model on 4 threads. A model runner otherwise starts one thread per CPU it sees, and on a laptop with efficiency cores those slow cores hold up every step. Set `OLLAMA_THREADS` in `deploy/.env` to your number of performance cores. ADR-0006 has the measurements.
 
 See [Calibrating dedup](/guides/calibrating-dedup/) and [Intents and dedup](/concepts/intents-and-dedup/).
 

@@ -113,6 +113,16 @@ services:
   ollama:
     image: ollama/ollama:0.40.19
     profiles: ["ollama"]
+    environment:
+      # llama-server otherwise starts one thread per CPU it sees. On a laptop
+      # with performance and efficiency cores the slow cores hold up each
+      # step, and judge calls pass the 5 s model timeout (ADR-0006). Set
+      # OLLAMA_THREADS in deploy/.env to the number of performance cores.
+      LLAMA_ARG_THREADS: ${OLLAMA_THREADS:-4}
+      # Keep both models loaded. A cold judge load takes longer than the
+      # model timeout, so the first check after an idle spell would fall
+      # back to the thresholds.
+      OLLAMA_KEEP_ALIVE: "-1"
     volumes:
       - ollama-data:/root/.ollama
     ports:
