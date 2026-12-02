@@ -236,6 +236,58 @@ Plan, 2026-12-01. Work that needs no owner account, in order of value to users. 
   - [x] `make lint-helm` runs `helm lint --strict` and kubeconform on three sets of values for 1.35, 1.36 and 1.37. `make test-helm` checks the values the chart refuses and the security settings on every pod. `make e2e-helm` installs it on kind 1.37 with an image built from the checkout, checks the role the coordinator serves as, `zt login` and `zt status`, the Postgres NetworkPolicy with and without the policy, and an upgrade that migrates nothing, then deletes the cluster. It runs in CI as its own job. The tools are built with `go install` at pinned versions.
   - [ ] Not done: publishing the chart (OCI to GHCR) waits for the owner ([NEEDS.md](NEEDS.md#decisions)). No managed Kubernetes, managed Postgres, Ingress controller or in-cluster Ollama has run it.
 
+## M9: The software factory
+
+Plan, 2026-12-02. Goal: anyone on the team asks for work, a sandbox runs it without anyone watching, and the result is a pull request that people review. Zentri keeps its rules while it does this: it never holds a credential, every edit is claimed, and the merge check decides. M9 starts after `v0.1.0-rc.1` is tagged and M8 is closed. The slices are ordered by how much trust they add. A to C add no new credential and no new trust boundary. D is the first slice that runs agents unattended. Each slice ends with code, tests, docs, threat model rows and green CI.
+
+Decided by the owner on 2026-12-02:
+- Unattended runs use provider names only. A project may enable a service provider, but only after a lead opts in, and it has a cap and an expiry. Subscriptions never run unattended ([ADR-0019](../adr/0019-factory-runner.md)).
+- By default a person starts each run. Only triggers a lead lists can start work by themselves, and that list expires.
+- The auto-merge decision is split. Core publishes an eligibility check and GitHub performs the merge. Policy rules per path, by several approvers, or with separation of duties are `ee/` ([ADR-0002](../adr/0002-open-core-boundary.md)).
+- The knowledge base indexes only documents a person adds on purpose. It does not ingest Slack or meeting transcripts in bulk.
+
+- [ ] A. Structured pull request report. `zt done --pr` writes the pull request body from data the coordinator already holds:
+  - the plan and its decisions with their risk,
+  - claimed files, changed public symbols and overlaps,
+  - questions with their answers, and the route and model used.
+
+  Optional sections take benchmark or budget results, a security scan summary, and screenshots from `zt upload`. The report also carries a machine-readable `risk: low|high` label. The label never says less than the session's highest decision risk, the keyword floor of ADR-0009 §4.2, or the claimed paths. Secret scan on the whole body. The GitHub App adapter can render the same report.
+- [ ] B. Triggers. A lead defines triggers per project, and each one registers an intent through the normal dedup pipeline:
+  - cron schedules, for example nightly performance, security, cleanup and docs sweeps;
+  - signed webhooks, for example an issue labelled or an alert fired;
+  - a Slack channel.
+
+  A trigger intent is stored `queued` and starts only as ADR-0019 allows. A duplicate of open work joins it and starts nothing. Webhooks need a per-trigger HMAC secret. A run's own pull request never matches a trigger that would start it again. New ADR.
+- [ ] C. Auto-merge eligibility and budgets. A second check, `zentri/automerge-eligible`, is off by default. It passes only when every one of these holds:
+  - the merge check is green and every edited file was claimed;
+  - there are no unresolved overlaps and no high-risk decision;
+  - slice A's label is `risk: low`;
+  - every budget in `zentri.budgets.yml` passes. CI reports each metric to the coordinator, for example bundle size, p95 latency or frame time.
+
+  The team makes the check required and turns on GitHub's native auto-merge. Zentri never holds merge rights. A signal that says high risk always wins over one that says low. Every eligibility verdict is audited. In `ee/`: per-path rules, budgets per path, several agent reviewers, and separation of duties. New ADR.
+- [ ] D. Factory runner ([ADR-0019](../adr/0019-factory-runner.md), proposed). The parts:
+  - `zentri runner` pulls dispatched intents and runs them in OpenShell with `--no-keep` and a headless agent.
+  - A new `zt_r_` runner token, and dispatch through `zt dispatch` or a Slack button.
+  - Auto-dispatch for triggers a lead lists, with an expiry.
+  - Providers resolved in this order: the user's own, then the project's service provider, then refuse.
+  - Wall-clock, concurrency and daily caps.
+  - Push through a git provider. The GitHub App opens the pull request with slice A's report.
+
+  Threats T69 to T74 are added when built. Needs a runner host, a test API key provider and the test GitHub App ([NEEDS.md](NEEDS.md)).
+- [ ] E. Workflow skills and the retro loop. `zentri-plan`, `zentri-implement` and `zentri-review` skills go into every kit, beside `zentri-prd` and `zentri-adr`. They are wired to `zentri_submit_plan`, and review runs in subagents before the pull request. After a run, an opt-in retro step reads the session's snapshots, questions, refused claims and failed checks, and opens a pull request that changes the skills. Nothing changes a skill without review. `zt stats` tracks repeat questions and refused claims per skill version.
+- [ ] F. Curated knowledge base. `zentri_search_context` over:
+  - accepted decisions, answered questions and PRDs;
+  - documents a member adds with `zt context add` or from Slack with an explicit action.
+
+  Every document passes the secret scan and redaction before indexing, is scoped to one project, and keeps its author and its audit row. A per-session context budget limits how much is injected, and `zt status` shows what went in. Bulk ingestion from Slack, Teams, Google Docs or meeting transcripts is not built. New ADR.
+- [ ] G. Factory metrics. `zt stats` gains:
+  - lead time from request to pull request to merge;
+  - auto-merged against human-merged pull requests;
+  - human review minutes, runs per request, outcomes;
+  - runs by provider kind.
+
+  Spend reports across projects stay `ee/`.
+
 ## Known limitations and stubs
 
 Everything below is true of `main` and of `v0.1.0-rc.1` as planned. Each item links where it is tracked.

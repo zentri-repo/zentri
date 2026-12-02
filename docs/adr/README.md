@@ -24,3 +24,4 @@ To propose a decision, copy `template.md` to the next free number, set the statu
 | [0016](0016-cli-token-storage.md) | CLI token storage: the OS keychain, with the 0600 file as the fallback | Accepted (keychain checked by hand on macOS only) |
 | [0017](0017-doc-text-near-duplicate-symbols.md) | Doc text as a second signal for near-duplicate symbols | Accepted (doc thresholds measured for the lexical scorer and two Ollama models) |
 | [0018](0018-helm-chart.md) | The Helm chart: migrations in an init container, secrets by reference, and Postgres you bring | Accepted (not published) |
+| [0019](0019-factory-runner.md) | The factory runner: queued work runs on a team's runner, with credentials named and never held | Proposed (M9 slice D, not built) |

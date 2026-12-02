@@ -1,0 +1,117 @@
+# 0019. The factory runner: queued work runs on a team's runner, with credentials named and never held
+
+- Status: Proposed. Nothing is built. M9 slice D builds it ([ROADMAP](../plan/ROADMAP.md#m9-the-software-factory)).
+- Date: 2026-12-02
+- Deciders: owner (chose the direction on 2026-12-02: service providers allowed with a lead's opt-in, a human start gate by default, auto-start only for triggers a lead defines)
+
+## Context
+
+Today an agent runs only when a person types `zt start` on a machine they control. The Slack bot takes requests from people who never open a terminal, but a delegated registration "never starts an agent" ([ADR-0010](0010-slack-bot.md), section 3.5). It waits as `queued` until a lead runs `zt start --queued` on their own machine. The coordinator cannot start the work itself, because it cannot reach anyone's machine ([ADR-0007](0007-mcp-and-agent-adapters.md)). So a product manager can ask for work in Slack, but an engineer still has to run it.
+
+Teams that call this setup a "software factory" want more than that. Anyone can ask for work, a sandbox runs the task unattended, and the result is a pull request that people review. M9 adds triggers (slice B) that register work on a schedule or from a webhook, and those need something to run them too.
+
+The forces are these.
+
+1. **Zentri never reads, stores, or proxies a credential value** ([ADR-0004](0004-sandbox-strategy-openshell.md), section 5). An unattended run still needs a model credential and a git credential.
+2. **OpenShell already separates naming a credential from holding it.** A provider is created on the gateway host. Zentri passes only its name to `--provider`, and the OpenShell proxy puts in the real value only for endpoints the policy allows. ADR-0004, section 6, already plans for non-interactive sessions with `--no-keep`.
+3. **Subscriptions are not API keys** ([ADR-0011](0011-model-router.md), force 4). A personal Claude.ai or ChatGPT login is made for one person at a keyboard. Running it from a shared host would blur who is accountable and may break the vendor's terms.
+4. **The coordinator is not sandboxed** (ADR-0004, section 10). It holds shared state for every session, so it must not also run agents.
+5. **The coordinator cannot open connections into a team's network.** Whatever runs the work has to call out to the coordinator, not the other way round.
+6. **Nobody watches an unattended agent.** A hostile ticket, Slack message, or webhook body can steer it (T7). The sandbox policy, the file claims, and the merge check stay the defences. Cost and runtime need hard limits as well.
+7. **Two runners must never take the same work.** The rest of the coordinator uses guarded `UPDATE`s for this, as with claims and question sweeps.
+8. **The open-core boundary** ([ADR-0002](0002-open-core-boundary.md)) puts the sandbox launchers in core.
+
+## Decision
+
+### 1. The runner
+
+1. A **runner** is a long-running process, `zentri runner`, on a host the team operates. It drives an OpenShell gateway through the existing `openshell` launcher (`pkg/launcher`). The coordinator never runs agents.
+2. The runner **pulls work**. It calls `POST /v1/runners/{runner_id}/lease` as a long poll of at most 25 s, under the 30 s write timeout (ADR-0008). The coordinator never connects to a runner.
+3. An admin registers a runner with `POST /v1/runners`. The call names the projects the runner serves, the agent kinds it can run, and the names of the providers on its gateway. It mints a token of a new kind, `zt_r_...` (ADR-0003 gains the kind `r`). A runner token can do four things: lease work, heartbeat, report results, and update its own provider list. It cannot read intents, answers, or decisions beyond what a lease returns.
+4. A runner always uses the `openshell` launcher. The `local-dev` launcher is refused, because unattended work never runs without a sandbox.
+
+### 2. What may run, and who starts it
+
+1. An intent can run on a runner only after it is **dispatched**. A new column, `intents.dispatch`, moves from `none` to `approved`, then `leased`, then `started`. Every step is a guarded `UPDATE`.
+2. **The default is a human gate.** The new action `intents.dispatch` approves a queued intent for a runner. It uses the same rule as `intents.start` (ADR-0010, deviation 9): a lead may dispatch any queued intent, and an engineer only one they own. A requester cannot dispatch. The CLI has `zt dispatch <intent>`, and the Slack bot shows a Dispatch button to people allowed to press it.
+3. **Auto-dispatch is opt-in, applies to named triggers only, and expires.** A lead may list triggers (M9 slice B) in the project setting `auto_dispatch`. The setting carries an `expires_at`, at most 90 days ahead. After that date a lead must renew it. An intent from a listed trigger is dispatched without a person only when all four of these hold:
+   - Its dedup resolution is `new`.
+   - The project is under its daily run cap (section 4).
+   - A provider resolves for it (section 3).
+   - The trigger passed its own signature or secret check.
+
+   An intent from Slack, the API, or any trigger not on the list never auto-dispatches.
+4. An approval lasts 24 hours. If no runner leases the intent in that time, it goes back to `queued`, and its owner gets the notice `dispatch_expired`.
+
+### 3. Credentials: provider names only
+
+1. **Zentri stores provider names, never values.** The runner reports the provider names on its gateway. A user maps their own provider with `zt runner provider set <runner> <agent> <provider-name>`. The coordinator stores the name and checks that the runner reported it.
+2. **Resolution order, fixed at dispatch time and recorded with the session.**
+   1. The provider of the intent's owner, for that agent kind, on a runner that serves the project.
+   2. Otherwise, the project's **service provider**, if a lead enabled one with `PUT /v1/projects/{project_id}/service-provider`. It takes a provider name per agent kind, a daily run cap, and an `expires_at` of at most 90 days. It is off by default.
+   3. Otherwise, dispatch is refused with `no_provider`, and the intent stays `queued`.
+3. **Subscriptions never run on a runner.** A dispatched session is always `credential: api_key` (ADR-0011). A runner refuses a lease whose route says `subscription`, and the router still applies to runner sessions.
+4. **Git uses a provider too.** A project names one git provider for its runners. Through it, the sandbox policy (ADR-0004, section 4) lets the `git` binary push to the configured remote host, and only to branches under `zentri/`. Protected branches stay GitHub's job.
+5. Each session row records `provider_name` and `provider_kind` (`user` or `service`). The audit log records the dispatch, the lease, and the provider the session used.
+
+### 4. The run
+
+1. A lease creates the session in the same transaction that moves the intent to `leased`, and mints its session token. The token goes to the runner once, in the lease response. The runner writes it to `/var/lib/zentri/session.token` inside the sandbox, as ADR-0008 does, never through `--env`.
+2. The runner starts the sandbox with `--no-keep` and runs the agent headless: `claude -p`, `codex exec`, or `opencode run`. The kit is the same managed kit as for interactive sessions, so claims, the pre-commit hook, plans, and questions all work unchanged. These flags must be checked against each CLI's current docs before the build, as M3 did for the kits.
+3. **Hard limits, per project.**
+
+   | Limit | Default | Where it is enforced |
+   | --- | --- | --- |
+   | Wall-clock time per run | 2 hours | Runner (stops the sandbox), and the coordinator (expires the lease) |
+   | Concurrent runs per project | 3 | Coordinator, at lease time |
+   | Runs per day per project | 20 | Coordinator, at dispatch and at lease time |
+   | Service-provider runs per day | The cap the lead set | Coordinator, at dispatch time |
+
+4. **Questions.** A runner session asks questions as any session does (ADR-0009). A blocking question keeps the sandbox alive until it is answered or the wall-clock limit is reached. On the limit, the run ends as `needs_human`. Its work is pushed and the pull request is opened as a draft (section 5).
+5. The runner heartbeats every 60 s, which also renews the lease and the session's claims. If no heartbeat arrives for 3 minutes, the abandoned-session sweeper (M1) ends the session and releases its claims. The intent becomes `queued` again, with the notice `run_lost`.
+
+### 5. The result
+
+1. The agent commits inside the sandbox, and the runner pushes the branch through the git provider.
+2. The coordinator writes the notice `run_finished`. The GitHub App adapter (`integrations/github-check/app`) opens the pull request, with the structured report from M9 slice A as its body. That gives the App one more permission, `pull_requests: write`.
+3. The pull request is a draft when the run ended `needs_human`, when any question expired, or when the session has a high-risk decision.
+4. The merge check (ADR-0008, ADR-0009) is unchanged. A runner session is checked exactly like an interactive one. This ADR merges nothing. Whether a pull request may merge without a person is decided by M9 slice C, in its own ADR.
+5. The requester gets the link in Slack or the CLI. `zt stats` counts runs by origin, outcome, provider kind, and wall-clock time.
+
+### 6. Licensing
+
+The runner, dispatch, auto-dispatch, and service providers are in core, as the sandbox launchers are (ADR-0002). Cost reports across projects and runner pools shared by several organizations are `ee/`, as ADR-0002 already lists for analytics and multi-org.
+
+### 7. Threat model
+
+These rows go into [THREAT_MODEL.md](../plan/THREAT_MODEL.md) when slice D is built. They are not added now, because `scripts/check-threat-model.py` fails a row whose named test does not exist.
+
+| Proposed ID | Threat | Mitigation |
+| --- | --- | --- |
+| T69 | The runner host is compromised | Provider values stay in OpenShell, not in Zentri. A runner token is scoped to lease, heartbeat, and report only. An admin revokes the token, and the audit log names each session the runner ran. |
+| T70 | A stolen runner token is used to lease work and read prompts | Leases return only dispatched intents of the runner's projects. Each lease is audited. Heartbeats come from one runner ID, and a second concurrent lease stream from the same token is refused. |
+| T71 | A requester spends the organization's money through the service provider | The service provider is off by default, enabled per project by a lead, expires, and has a daily cap. Every run records `provider_kind`. A requester cannot dispatch. |
+| T72 | A hostile trigger payload or Slack message steers an unattended agent | Auto-dispatch only for triggers a lead lists, with signed webhooks. Deny-by-default egress, file claims, and the merge check still apply, and nothing merges without slice C's rules. |
+| T73 | A runaway agent or a trigger loop burns cost | Wall-clock, concurrency, and daily caps. A run's own pull request never matches a trigger that would start it again (slice B). |
+| T74 | Two runners take one intent, or a run pushes outside its branch | A guarded `UPDATE` on `dispatch`. The sandbox policy allows pushes to the configured remote and only to `zentri/` branches. |
+
+## Consequences
+
+- A product manager or designer can ask for work in Slack and get a pull request back, with no engineer at a terminal. A lead's one click, or a listed trigger, replaces a local `zt start`.
+- The promise holds as written. Zentri knows provider names, and OpenShell holds the values.
+- A team must run a runner host with an OpenShell gateway, and must create providers on it. That is more operating work than the CLI alone. The docs need a runner guide and a Helm values option for it ([ADR-0018](0018-helm-chart.md)).
+- Service providers move model cost from each person to the organization. The caps, the expiry, and `zt stats` make that cost visible, but a lead still has to watch it.
+- The GitHub App gains `pull_requests: write`. Teams that would rather not grant it can still push the branch and open the pull request by hand.
+- The GitHub App does not exist yet (ROADMAP, known limitations). Slice D needs one on a test repository before it can run end to end.
+- New owner needs, for [NEEDS.md](../plan/NEEDS.md): a runner host with OpenShell, a test API key provider (never the owner's own), and the test GitHub App with `pull_requests: write`.
+
+## Alternatives considered
+
+- **The coordinator starts sandboxes itself.** Rejected. The coordinator holds shared state and is not sandboxed (ADR-0004, section 10). Putting agents on the same host widens the damage a compromise can do.
+- **The coordinator pushes work to runners.** Rejected. It would need connections into each team's network, and a reachable runner endpoint. Pulling needs neither.
+- **Zentri stores API keys in a vault and injects them.** Rejected. It breaks the promise that Zentri never holds credentials, and makes the coordinator a target worth attacking.
+- **Running subscription logins on the runner.** Rejected for the reasons in force 3.
+- **Auto-dispatch for every request.** Rejected. A Slack message or an API call from any requester would spend money and run an agent with no human look. Listed triggers, the expiry, and the caps keep auto-start narrow and owned by a lead.
+- **GitHub Actions as the runner.** Not chosen for now. Actions has no OpenShell egress policy, and the keys would live in repository secrets. It may come later as a separate launcher with its own ADR.
+- **Putting the runner in `ee/`.** Rejected. The sandbox launchers are core under ADR-0002, and the Slack request flow is only half a feature without it.
+- **A hosted runner run by Zentri.** Out of scope. Zentri is self-hosted, and a hosted runner would put Zentri between teams and their models.
