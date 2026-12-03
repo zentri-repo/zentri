@@ -2,12 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import Prose from '../../layouts/Prose.astro';
 import { pages } from '../../lib/pages';
-import { labels, owner as p, site } from '../../site.config';
+import { owner as p, site } from '../../site.config';
 ---
 
 <Prose
   page={pages.acceptableUse}
-  notice={labels.legalDraft}
   lead={`This policy covers the services ${p.legalEntity} provides. It does not restrict the open-source license.`}
 >
   <h2>What it covers</h2>

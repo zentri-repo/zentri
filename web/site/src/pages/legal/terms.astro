@@ -2,12 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import Prose from '../../layouts/Prose.astro';
 import { pages } from '../../lib/pages';
-import { labels, owner as p, site } from '../../site.config';
+import { owner as p, site } from '../../site.config';
 ---
 
 <Prose
   page={pages.terms}
-  notice={labels.legalDraft}
   lead="These terms cover your use of this website. The Zentri software has its own licenses."
 >
   <h2>Who runs this site</h2>

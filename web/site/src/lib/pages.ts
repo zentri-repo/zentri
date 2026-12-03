@@ -49,17 +49,17 @@ export const pages = {
   terms: {
     path: '/legal/terms/',
     title: 'Terms of service',
-    description: 'Draft terms of service for the Zentri website. They require legal review.',
+    description: 'Terms of service for the Zentri website.',
   },
   privacy: {
     path: '/legal/privacy/',
     title: 'Privacy policy',
-    description: 'Draft privacy policy for the Zentri website. It requires legal review.',
+    description: 'Privacy policy for the Zentri website and accounts.zentri.dev.',
   },
   acceptableUse: {
     path: '/legal/acceptable-use/',
     title: 'Acceptable use policy',
-    description: 'Draft acceptable use policy for Zentri. It requires legal review.',
+    description: 'Acceptable use policy for Zentri.',
   },
   goImport: {
     path: '/zentri/',

@@ -45,7 +45,6 @@ export const site = {
 // The spec writes these labels with a dash. The site uses a colon, because
 // its copy has no em dashes (ADR-0012).
 export const labels = {
-  legalDraft: 'DRAFT: requires legal review',
   earlyAccess: 'Early access: talk to us',
 } as const;
 

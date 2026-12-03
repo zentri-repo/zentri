@@ -49,7 +49,7 @@ Optional for the release candidate. The bot is tested against a fake Slack only.
 ## 7. Legal review
 
 - [x] Fill the placeholders in `web/site/src/site.config.ts`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `NOTICE`, and `ee/LICENSE` (2026-12-02, [NEEDS.md, Placeholders](NEEDS.md#placeholders)).
-- [ ] Legal review of the Terms, Privacy, and Acceptable Use drafts, including the privacy page's new `accounts.zentri.dev` section, then remove the draft notices ([NEEDS.md, Decisions](NEEDS.md#decisions)).
+- [x] Legal review of the Terms, Privacy, and Acceptable Use drafts, including the privacy page's new `accounts.zentri.dev` section, then remove the draft notices ([NEEDS.md, Decisions](NEEDS.md#decisions)). Approved 2026-12-03.
 - [ ] Legal review of `ee/LICENSE` before a release that ships `ee/` code. `v0.1.0-rc.1` ships none.
 
 ## 8. Approve publishing

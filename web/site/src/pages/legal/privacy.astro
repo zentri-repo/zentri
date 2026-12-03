@@ -2,12 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import Prose from '../../layouts/Prose.astro';
 import { pages } from '../../lib/pages';
-import { labels, owner as p } from '../../site.config';
+import { owner as p } from '../../site.config';
 ---
 
 <Prose
   page={pages.privacy}
-  notice={labels.legalDraft}
   lead="This website collects as little as it can. The Zentri software runs on your machines and sends nothing to us."
 >
   <h2>Who is responsible</h2>
@@ -37,10 +36,6 @@ import { labels, owner as p } from '../../site.config';
   </ul>
 
   <h2>accounts.zentri.dev</h2>
-  <p>
-    <strong>Draft, pending legal review.</strong> This section describes the code of the accounts
-    service as built. The service is not running yet.
-  </p>
   <p>
     You need an account only to get a license key for the <code>ee/</code> features. The Zentri
     software never needs one.
