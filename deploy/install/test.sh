@@ -130,6 +130,11 @@ ps_key=$(sed -n "s/^\$ReleaseKey = '\(.*\)'$/\1/p" "$here/install.ps1")
 }
 sed "s|^release_key=.*|release_key='$key'|" "$here/install.sh" >"$root/install.sh"
 sed "s|^\$ReleaseKey = .*|\$ReleaseKey = '$key'|" "$here/install.ps1" >"$root/install.ps1"
+# Copies that still trust the placeholder, for the guard against a release
+# made before the key ceremony.
+placeholder='ssh-ed25519 REPLACE_WITH_THE_RELEASE_PUBLIC_KEY release@zentri.dev'
+sed "s|^release_key=.*|release_key='$placeholder'|" "$here/install.sh" >"$root/install-placeholder.sh"
+sed "s|^\$ReleaseKey = .*|\$ReleaseKey = '$placeholder'|" "$here/install.ps1" >"$root/install-placeholder.ps1"
 
 stubs=$root/stubs
 mkdir -p "$stubs"
@@ -260,7 +265,7 @@ status=0
 out=$(env -i HOME="$home" PATH="$nokeygen" TMPDIR="$root" ZENTRI_DOWNLOAD_URL="$good" /bin/sh "$root/install.sh" 2>&1) || status=$?
 expect_fail "needs ssh-keygen"
 
-INSTALLER=$here/install.sh run placeholder-key ZENTRI_DOWNLOAD_URL="$good"
+INSTALLER=$root/install-placeholder.sh run placeholder-key ZENTRI_DOWNLOAD_URL="$good"
 expect_fail "no release signing key yet"
 
 run freebsd ZENTRI_DOWNLOAD_URL="$good" STUB_UNAME_S=FreeBSD
@@ -313,7 +318,7 @@ if command -v pwsh >/dev/null 2>&1; then
 	expect_fail "not signed by the Zentri release key"
 	pwsh_run ps-no-sig ZENTRI_DOWNLOAD_URL="$url/no-sig/releases"
 	expect_fail "download failed"
-	PS_INSTALLER=$here/install.ps1 pwsh_run ps-placeholder-key ZENTRI_DOWNLOAD_URL="$good"
+	PS_INSTALLER=$root/install-placeholder.ps1 pwsh_run ps-placeholder-key ZENTRI_DOWNLOAD_URL="$good"
 	expect_fail "no release signing key yet"
 	pwsh_run ps-version ZENTRI_DOWNLOAD_URL="$good" ZENTRI_VERSION='v1/../evil'
 	expect_fail "ZENTRI_VERSION must look like v0.1.0"

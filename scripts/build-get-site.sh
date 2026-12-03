@@ -15,7 +15,8 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:-$root/deploy/cloudflare/get/dist}
 
-if grep -q REPLACE_WITH_THE_RELEASE_PUBLIC_KEY "$root/deploy/install/install.sh" "$root/deploy/install/install.ps1"; then
+if grep -q "^release_key=.*REPLACE_WITH_THE_RELEASE_PUBLIC_KEY" "$root/deploy/install/install.sh" ||
+	grep -q "^\\\$ReleaseKey = .*REPLACE_WITH_THE_RELEASE_PUBLIC_KEY" "$root/deploy/install/install.ps1"; then
 	if [ "${ZENTRI_ALLOW_PLACEHOLDER_KEY:-}" != 1 ]; then
 		echo "build-get-site: the installers still trust the placeholder release key; see docs/plan/DEPLOY.md, step 3" >&2
 		exit 1

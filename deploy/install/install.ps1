@@ -22,7 +22,7 @@
 # The public half of the release signing key. The owner replaces this line
 # after the key ceremony in docs/plan/DEPLOY.md; until then every install
 # stops at the signature check. install.sh holds the same line.
-$ReleaseKey = 'ssh-ed25519 REPLACE_WITH_THE_RELEASE_PUBLIC_KEY release@zentri.dev'
+$ReleaseKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPqjvo4q3YUSqupbJgV8P/fLsppak6Nab7ToUE6L+6D7 release@zentri.dev'
 
 # Everything runs inside this function: `irm | iex` runs a script in the
 # caller's session, so settings stay local and failures throw rather than exit.

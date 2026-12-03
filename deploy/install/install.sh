@@ -21,7 +21,7 @@
 # The public half of the release signing key. The owner replaces this line
 # after the key ceremony in docs/plan/DEPLOY.md; until then every install
 # stops at the signature check. install.ps1 holds the same line.
-release_key='ssh-ed25519 REPLACE_WITH_THE_RELEASE_PUBLIC_KEY release@zentri.dev'
+release_key='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPqjvo4q3YUSqupbJgV8P/fLsppak6Nab7ToUE6L+6D7 release@zentri.dev'
 
 set -eu
 

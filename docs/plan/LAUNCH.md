@@ -28,7 +28,7 @@ Before you start: CI is green on `main`, M7 slices A and B are merged, and `make
 
 ## 4. Key ceremonies
 
-- [ ] The release signing key: make it, put its public key in `install.sh` and `install.ps1` in a pull request, and store the private key as `ZENTRI_RELEASE_SIGNING_KEY` ([DEPLOY.md step 3](DEPLOY.md#3-release-key-ceremony)). Until then every install stops at the signature check.
+- [ ] The release signing key: make it, put its public key in `install.sh` and `install.ps1` in a pull request, and store the private key as `ZENTRI_RELEASE_SIGNING_KEY` ([DEPLOY.md step 3](DEPLOY.md#3-release-key-ceremony)). Made 2026-12-03 (`SHA256:P6hCpaIWg17NMhsbXb7UCoGSk2yeJuL3RrmMWYYFxB4`), and both installers trust it. The secret waits until the repository is public ([DEPLOY.md step 0](DEPLOY.md#0-decide-first)).
 - [x] The license signing key (made 2026-12-03, `kid` `97cae0f56b5d160e`; the Worker secret is set at the first deploy): make it with `pnpm license:keygen`, put its public line in `pkg/license/keys.go` in a pull request, and keep the private key for the Worker's `LICENSE_SIGNING_KEY` secret ([NEEDS.md, Accounts Worker](NEEDS.md#accounts-worker), [ADR-0013 section 12](../adr/0013-accounts-and-license-keys.md#12-key-ceremony-and-rotation)). Until then no license verifies.
 
 ## 5. DNS and Cloudflare
