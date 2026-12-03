@@ -107,7 +107,7 @@ The `LICENSE_SIGNING_KEY` secret holds the private key as an Ed25519 JWK. The Wo
 ### 11. Verifying in the coordinator
 
 1. `pkg/license` is pure Go under Apache-2.0, so `ee/` can import it. It parses and verifies a file against a set of trusted keys, and it computes a status for a given time.
-2. The trusted public keys sit in `pkg/license/keys.go` as a table from `kid` to key. A test checks that each `kid` matches its key. The table is empty until the owner's key ceremony, so no license verifies before then.
+2. The trusted public keys sit in `pkg/license/keys.go` as a table from `kid` to key. A test checks that each `kid` matches its key. The table was empty until the owner's key ceremony on 2026-12-03, which added `kid` `97cae0f56b5d160e`.
 3. A status has one phase.
 
    | Phase | When | `ee/` features | Coordinator logs |

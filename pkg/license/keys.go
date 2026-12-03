@@ -11,11 +11,12 @@ import (
 )
 
 // trustedKeys maps each license signing key's ID to its raw Ed25519 public
-// key in base64url without padding. It stays empty until the owner's key
-// ceremony (ADR-0013 section 12), so no license verifies before then. The
-// owner removes a key only once every license it signed is past grace.
+// key in base64url without padding. Each key comes from the owner's key
+// ceremony (ADR-0013 section 12). The owner removes a key only once every
+// license it signed is past grace.
 var trustedKeys = map[string]string{
 	// One line per key, as web/accounts/scripts/license-keygen.ts prints it.
+	"97cae0f56b5d160e": "KlSoOe7u80pMmBdnkQKuTRVr5HySitdgs5Rleay9UEU", // 2026-12-03
 }
 
 // Keys maps a key ID to the public key it names.

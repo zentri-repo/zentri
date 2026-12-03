@@ -306,7 +306,7 @@ Never run against the real service:
 
 Built as a stub or with a known gap:
 - Dedup quality is below its target. On the third held-out set, scored once on 2026-12-01, the documented local setup reached `active_duplicate` precision 0.905 and recall 0.633 at the default 5 s judge timeout, against 0.95 and 0.80. Offline matching with the `hash` embedder catches the same ticket and near-identical wording only ([ADR-0006](../adr/0006-intent-pipeline.md)).
-- The Paddle webhook records events and takes no action. `pkg/license/keys.go` holds no key until the owner's ceremony, so no license verifies on a real coordinator ([ADR-0013](../adr/0013-accounts-and-license-keys.md) section 12). A revoked license keeps working on an offline coordinator until it lapses.
+- The Paddle webhook records events and takes no action. `pkg/license/keys.go` holds the owner's key from the 2026-12-03 ceremony; no license is issued until the accounts Worker is deployed ([ADR-0013](../adr/0013-accounts-and-license-keys.md) section 12). A revoked license keeps working on an offline coordinator until it lapses.
 - `ee/LICENSE` is a placeholder. It is not in force until the owner approves the wording. The CI step that builds the core with `ee/` removed waits for the first `ee/` code.
 - macOS binaries are not notarized. Notarization is wired in and off until the owner turns it on ([ADR-0015](../adr/0015-release-candidate-demo-and-notarization.md)). The cask clears the quarantine attribute, and a binary downloaded with a browser is blocked by Gatekeeper.
 - CodeQL's `analyze` job skips itself while the repository is private, so no code scanning has run.
