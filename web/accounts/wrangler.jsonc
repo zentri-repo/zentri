@@ -11,7 +11,7 @@
       "binding": "DB",
       "database_name": "zentri-accounts",
       // Placeholder until the owner creates the database.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "8746eb1c-011b-4969-8ac1-d31f440f4ecc",
       "migrations_dir": "migrations",
     },
   ],
