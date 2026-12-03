@@ -91,13 +91,13 @@ The accounts Worker ([ADR-0013](../adr/0013-accounts-and-license-keys.md)) needs
 | Item | Where it goes |
 | --- | --- |
 | The Cloudflare account and the Worker's API token | The `cloudflare-accounts` environment, as [DEPLOY.md](DEPLOY.md) step 5 says. |
-| A D1 database named `zentri-accounts`, made with `wrangler d1 create zentri-accounts` | Its ID replaces the all-zero `database_id` in `wrangler.jsonc`. `wrangler d1 migrations apply DB --remote` applies `web/accounts/migrations`. |
-| A Turnstile widget for the accounts hostname | The site key is the secret `TURNSTILE_SITE_KEY`, and the secret key is the secret `TURNSTILE_SECRET_KEY`. Production refuses Cloudflare's test secrets. |
-| A Resend account, a verified sending domain, and an API key that can only send, limited to that domain | The key is the secret `RESEND_API_KEY`. The sender on that domain goes in `EMAIL_FROM`, now `Zentri <accounts@zentri.dev>`. |
+| A D1 database named `zentri-accounts`, made with `wrangler d1 create zentri-accounts` | Its ID replaces the all-zero `database_id` in `wrangler.jsonc`. `wrangler d1 migrations apply DB --remote` applies `web/accounts/migrations`. Made 2026-12-03 (`8746eb1c-011b-4969-8ac1-d31f440f4ecc`), and `wrangler.jsonc` points at it. The migrations are not applied yet. |
+| A Turnstile widget for the accounts hostname | The site key is the secret `TURNSTILE_SITE_KEY`, and the secret key is the secret `TURNSTILE_SECRET_KEY`. Production refuses Cloudflare's test secrets. Made 2026-12-03 for `accounts.zentri.dev`. |
+| A Resend account, a verified sending domain, and an API key that can only send, limited to that domain | The key is the secret `RESEND_API_KEY`. The sender on that domain goes in `EMAIL_FROM`, now `Zentri <accounts@zentri.dev>`. Done 2026-12-03. zentri.dev is verified in `us-east-1`, with the return path on `send` and open and click tracking off. The key `accounts-worker-prod` has sending access only, limited to zentri.dev. |
 | Optional. A GitHub OAuth app whose callback URL is `<PUBLIC_URL>/auth/github/callback` | The client ID is the secret `GITHUB_CLIENT_ID`, and the client secret is the secret `GITHUB_CLIENT_SECRET`. Without both, the GitHub buttons do not show. |
 | The license signing key, made in the key ceremony of [ADR-0013 section 12](../adr/0013-accounts-and-license-keys.md#12-key-ceremony-and-rotation) with `pnpm license:keygen --out <path>` | The private key file is the secret `LICENSE_SIGNING_KEY`. Its public line is in `pkg/license/keys.go` (`kid` `97cae0f56b5d160e`, made 2026-12-03). The secret is set at the first deploy. |
 | A random value of at least 16 characters, for example from `openssl rand -base64 32` | The secret `RATE_LIMIT_SECRET`. It keys the HMAC of each IP and email in the rate-limit table. |
-| The admin's email address | The secret `ADMIN_EMAIL`. That person signs up and verifies like anyone else. |
+| The admin's email address | The secret `ADMIN_EMAIL`. That person signs up and verifies like anyone else. Set to `rcfrias@zentri.dev` on 2026-12-03. |
 | The terms of service and privacy policy, with legal review, and the date of each version | `TERMS_URL`, `TERMS_VERSION`, `PRIVACY_URL`, and `PRIVACY_VERSION`. Each sign-up stores the versions it accepted. |
 | How many days a license runs | `LICENSE_VALIDITY_DAYS`, now 365. |
 | Later. A Paddle Billing account and its webhook secret | The secret `PADDLE_WEBHOOK_SECRET`. Without it `/webhooks/paddle` answers 404. |
