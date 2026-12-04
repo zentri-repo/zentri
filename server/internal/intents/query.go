@@ -217,6 +217,9 @@ type Intent struct {
 	// RawPrompt is set only for a full read when the coordinator holds the
 	// data key and the ciphertext opens under this intent and project.
 	RawPrompt *string `json:"raw_prompt,omitempty"`
+	// TriggerID is the trigger that registered the intent, if one did
+	// (ADR-0021).
+	TriggerID *uuid.UUID `json:"trigger_id,omitempty"`
 
 	orgID  uuid.UUID
 	sealed []byte
@@ -229,7 +232,7 @@ func (i Intent) Resource() auth.Resource {
 
 const intentColumns = `i.id, i.project_id, i.user_id, u.handle, i.status, i.class, i.resolution,
 	i.matched_intent_id, i.fork_of, i.ticket_ref, i.touched_areas, i.normalized_text, i.summary,
-	i.embedding_model, i.extractor, i.degraded_steps, i.created_at, i.ended_at, i.raw_prompt, p.org_id,
+	i.embedding_model, i.extractor, i.degraded_steps, i.created_at, i.ended_at, i.raw_prompt, p.org_id, i.trigger_id,
 	(SELECT s.id FROM sessions s WHERE s.intent_id = i.id AND s.ended_at IS NULL ORDER BY s.created_at DESC LIMIT 1)`
 
 const intentFrom = ` FROM intents i JOIN users u ON u.id = i.user_id JOIN projects p ON p.id = i.project_id `
@@ -241,7 +244,7 @@ func scanIntent(row pgx.Row) (Intent, error) {
 	err := row.Scan(&i.ID, &i.ProjectID, &i.UserID, &i.UserHandle, &status, &class, &res,
 		&i.MatchedIntentID, &i.ForkOf, &i.TicketRef, &i.TouchedAreas, &i.NormalizedText, &i.Summary,
 		&i.EmbeddingModel, &i.Extractor, &i.DegradedSteps, &i.CreatedAt, &i.EndedAt, &i.sealed, &i.orgID,
-		&i.SessionID)
+		&i.TriggerID, &i.SessionID)
 	i.Status, i.Class = domain.IntentStatus(status), domain.IntentClass(class)
 	if res != nil {
 		r := domain.Resolution(*res)

@@ -58,6 +58,10 @@ func TestEnumsMatchMigrations(t *testing.T) {
 		// 00010, the Slack outbox.
 		"slack_deliveries_status_check":          strs(domain.DeliveryStatuses),
 		"slack_deliveries_last_error_type_check": strs(domain.DeliveryErrorTypes),
+
+		// 00016, triggers.
+		"triggers_kind_check":          strs(domain.TriggerKinds),
+		"trigger_events_outcome_check": strs(domain.TriggerOutcomes),
 	}
 
 	// Later migrations may redefine a constraint, so the last definition wins.

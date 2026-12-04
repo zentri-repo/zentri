@@ -82,12 +82,18 @@ const (
 	// ViaSlack is a linked Slack user, named by the bot's integration token
 	// and the Zentri-Slack-User header (ADR-0010 section 3).
 	ViaSlack
+	// ViaTrigger is a trigger registering an intent as its owner (ADR-0021).
+	// It never passes Authorize, and its intents are always queued.
+	ViaTrigger
 )
 
 // String is the name request logs carry: empty for a direct caller.
 func (v Via) String() string {
-	if v == ViaSlack {
+	switch v {
+	case ViaSlack:
 		return "slack"
+	case ViaTrigger:
+		return "trigger"
 	}
 	return ""
 }
