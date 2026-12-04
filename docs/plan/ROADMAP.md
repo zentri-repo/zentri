@@ -21,7 +21,7 @@ Goal: a repository that builds, tests, lints, and runs `docker compose up`, with
 - [~] The CI step that builds the core with `ee/` removed (ADR-0002) lands with the first `ee/` code, since `ee/` holds no code yet.
 - [~] Cosign keyless signing is configured but commented out until the owner approves publishing.
 - [x] CI runs on GitHub in the private repository `zentri-repo/zentri`. The first run on `main` failed in two jobs. golangci-lint v2.15.0 needs Go 1.26, so lint ran on Go 1.26 until M2 raised the floor in `go.mod` to match. The `ci`, `e2e`, and `openshell` workflows passed on `main` at `758e347` on 2026-11-30.
-- [~] Code scanning is unavailable on a private repository, so CodeQL's `analyze` job skips itself while the repository is private. Only its `visibility` job has run.
+- [x] Code scanning runs since the repository went public on 2026-12-04. CodeQL's `analyze` job passes on `main` at `f355b71`. Its first scan opened 5 high `go/allocation-size-overflow` alerts in `pkg/launcher`, which wait for triage.
 
 Demo: `make build e2e`. The e2e script needs a local Docker engine. A remote Docker context cannot see the bind-mounted init SQL or the `127.0.0.1` ports.
 
@@ -292,30 +292,28 @@ Decided by the owner on 2026-12-02:
 
 ## Known limitations and stubs
 
-Everything below is true of `main` and of `v0.1.0-rc.1` as planned. Each item links where it is tracked.
+Everything below is true of `main` and of `v0.1.0-rc.1` as published on 2026-12-04. Each item links where it is tracked.
 
 Never run against the real service:
-- No release has run. `release.yml` and `deploy-web.yml` have never run, nothing is published to GHCR, Homebrew, or GitHub Releases, and cosign has never signed against Rekor. `make release-dry-run` runs the full GoReleaser config as a snapshot and checks every artifact ([ADR-0014](../adr/0014-distribution-and-deploy.md), [LAUNCH.md](LAUNCH.md)).
+- No Homebrew cask is published. `v0.1.0-rc.1` is a GitHub prerelease with SSH-signed checksums and cosign-signed images on GHCR, and `deploy-web.yml` serves all four sites, but a candidate skips the tap and `HOMEBREW_TAP_TOKEN` is not stored ([ADR-0014](../adr/0014-distribution-and-deploy.md), [LAUNCH.md](LAUNCH.md)).
 - No Slack workspace has run the bot. It is tested against a fake Slack. Socket Mode is opt-in and untested, because its client cannot reach the fake ([ADR-0010](../adr/0010-slack-bot.md)).
 - No GitHub repository has run the merge check. The Action ran against a fake GitHub API, the App adapter against fakes, and no GitHub App exists ([ADR-0008](../adr/0008-sandbox-launcher-and-merge-check.md)).
 - No vendor agent has run in a sandbox. The `claude`, `codex`, and `opencode` sandbox images build, and only a stub agent has run in a real OpenShell sandbox. The Codex and OpenCode kits have never run in their agents.
 - `zt done --push` ran against a local bare repository, and `--pr` against a fake `gh` and a fake GitHub API.
 - The OpenAI embedder, the LLM extractor, the `phrase` step, and the model router's tiebreak ran only against fake model servers. No hosted model was measured.
-- The accounts Worker has never sent real email or talked to GitHub, Turnstile, or Paddle outside tests. It is not deployed.
+- The accounts Worker is deployed at `accounts.zentri.dev` (2026-12-04). No end-to-end sign-up through real email and Turnstile is recorded, and GitHub sign-in and Paddle are not set up.
 - The CLI's token store has run against the macOS Keychain only. The Windows Credential Manager and Linux Secret Service backends are cross-compiled and vetted, and their behaviour is go-keyring's ([ADR-0016](../adr/0016-cli-token-storage.md)).
 
 Built as a stub or with a known gap:
 - Dedup quality is below its target. On the third held-out set, scored once on 2026-12-01, the documented local setup reached `active_duplicate` precision 0.905 and recall 0.633 at the default 5 s judge timeout, against 0.95 and 0.80. Offline matching with the `hash` embedder catches the same ticket and near-identical wording only ([ADR-0006](../adr/0006-intent-pipeline.md)).
-- The Paddle webhook records events and takes no action. `pkg/license/keys.go` holds the owner's key from the 2026-12-03 ceremony; no license is issued until the accounts Worker is deployed ([ADR-0013](../adr/0013-accounts-and-license-keys.md) section 12). A revoked license keeps working on an offline coordinator until it lapses.
+- The Paddle webhook records events and takes no action. `pkg/license/keys.go` holds the owner's key from the 2026-12-03 ceremony; and the accounts Worker that issues licenses is deployed ([ADR-0013](../adr/0013-accounts-and-license-keys.md) section 12). A revoked license keeps working on an offline coordinator until it lapses.
 - `ee/LICENSE` is a placeholder. It is not in force until the owner approves the wording. The CI step that builds the core with `ee/` removed waits for the first `ee/` code.
 - macOS binaries are not notarized. Notarization is wired in and off until the owner turns it on ([ADR-0015](../adr/0015-release-candidate-demo-and-notarization.md)). The cask clears the quarantine attribute, and a binary downloaded with a browser is blocked by Gatekeeper.
-- CodeQL's `analyze` job skips itself while the repository is private, so no code scanning has run.
+- CodeQL's first scan opened 5 high `go/allocation-size-overflow` alerts in `pkg/launcher`, which wait for triage.
 - The recorded demo is offline. It uses a fake `claude`, a fake `tmux`, and a fake GitHub API, and sets ben's intent to `active_duplicate` in SQL in place of the LLM judge.
 
 Waiting on the owner ([NEEDS.md](NEEDS.md), [LAUNCH.md](LAUNCH.md)):
-- The website's legal pages (Terms, Privacy, Acceptable Use) are drafts that need legal review, and the site shows the placeholders in `web/site/src/site.config.ts` until the owner supplies them.
 - The launch post is a `noindex` draft, and pricing is undecided.
-- The `zentri.dev/zentri` vanity import path does not resolve until `zentri.dev` serves its `go-import` meta tag, which happens once the site is deployed and the repository is public.
 
 Build notes:
 - GoReleaser v2.20.3 needs Go 1.27.4, which `go run` fetches through `GOTOOLCHAIN`.
