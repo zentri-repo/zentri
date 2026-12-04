@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A `claim_released` notice (migration `00016_claim_released.sql`). When a session releases a path, ends, or lets its claim expire, every live session that was refused that path, or edited it while it was held, hears that it is free.
 - The Claude Code kit's `Stop` hook (`zentri hook claude-code stop`) sends the worktree's tracked, uncommitted changes as a snapshot at the end of each turn. Before, only the git pre-commit hook sent snapshots, so overlap checks and `zentri_get_session_diff` saw nothing until the first commit. Untracked files are never sent.
 - `zt start` prints the reasons behind each match's score. The score is the strongest signal, which can be file overlap rather than similar text.
+- Triggers (M9 slice B, [ADR-0021](docs/adr/0021-triggers.md)). A lead defines cron schedules, signed GitHub webhooks and Slack channel triggers per project with `zt trigger create` or the API. A firing registers an intent through the normal duplicate check as the trigger's owner, marked `via: trigger`, and a new intent waits `queued`. `POST /v1/hooks/{id}` checks `X-Hub-Signature-256` against the trigger's own key, shown once, and records each delivery ID once. Each trigger has an hourly cap, and a run's own `zentri/` branch never fires one. Outside text is cut to 4,000 bytes and placed below the lead's prompt as a description. The Slack bot does not pass channel messages on yet. Migration `00017_triggers.sql`. Threats T70 to T74.
 
 ### Fixed
 

@@ -527,3 +527,35 @@ var DeliveryErrorTypes = []DeliveryErrorType{DeliverySlackRateLimited, DeliveryS
 
 // Valid reports whether e is a known error type.
 func (e DeliveryErrorType) Valid() bool { return slices.Contains(DeliveryErrorTypes, e) }
+
+// TriggerKind is what fires a trigger (ADR-0021).
+type TriggerKind string
+
+// The trigger kinds.
+const (
+	TriggerSchedule TriggerKind = "schedule"
+	TriggerWebhook  TriggerKind = "webhook"
+	TriggerSlack    TriggerKind = "slack"
+)
+
+// TriggerKinds mirrors triggers_kind_check.
+var TriggerKinds = []TriggerKind{TriggerSchedule, TriggerWebhook, TriggerSlack}
+
+// Valid reports whether k is a known trigger kind.
+func (k TriggerKind) Valid() bool { return slices.Contains(TriggerKinds, k) }
+
+// TriggerOutcome is what one firing of a trigger did.
+type TriggerOutcome string
+
+// The trigger outcomes. pending is a delivery being handled now, and failed
+// one whose registration errored, which the same delivery may retry.
+const (
+	TriggerPending    TriggerOutcome = "pending"
+	TriggerRegistered TriggerOutcome = "registered"
+	TriggerJoined     TriggerOutcome = "joined"
+	TriggerSkipped    TriggerOutcome = "skipped"
+	TriggerFailed     TriggerOutcome = "failed"
+)
+
+// TriggerOutcomes mirrors trigger_events_outcome_check.
+var TriggerOutcomes = []TriggerOutcome{TriggerPending, TriggerRegistered, TriggerJoined, TriggerSkipped, TriggerFailed}

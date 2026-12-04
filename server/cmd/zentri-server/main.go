@@ -42,6 +42,7 @@ import (
 	"zentri.dev/zentri/server/internal/stats"
 	"zentri.dev/zentri/server/internal/store"
 	"zentri.dev/zentri/server/internal/telemetry"
+	"zentri.dev/zentri/server/internal/triggers"
 )
 
 // Environment variables the coordinator reads.
@@ -217,6 +218,10 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 		Notifier: notifier}, log)
 	decisionSvc := decisions.NewService(pool, clk, decisions.Config{Intents: intentSvc, Notifier: notifier}, log)
 	slackSvc := slack.NewService(pool, clk, metrics, log, retryBase)
+	projectSvc := projects.NewService(pool, clk)
+	// Triggers register as their owner, queued (ADR-0021). Webhook triggers
+	// need the data key to seal their HMAC keys.
+	triggerSvc := triggers.NewService(pool, clk, intentSvc, projectSvc, models.Sealer, log)
 
 	if _, err := authSvc.Bootstrap(ctx, os.Getenv(envAdminToken), stdout); err != nil {
 		return err
@@ -237,7 +242,7 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 		Handler: api.New(api.Deps{
 			DB:       pool,
 			Auth:     authSvc,
-			Projects: projects.NewService(pool, clk),
+			Projects: projectSvc,
 			Sessions: sessionSvc,
 			Claims:   claimSvc,
 			Notices:  notices.NewService(pool, clk),
@@ -260,8 +265,9 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 			Log:           log,
 			Clock:         clk,
 			// Identity links and the delivery outbox (ADR-0010).
-			Slack:   slackSvc,
-			License: licenseSvc,
+			Slack:    slackSvc,
+			License:  licenseSvc,
+			Triggers: triggerSvc,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -278,6 +284,9 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 	go decisionSvc.Run(sweepCtx, cfg.sweepInterval)
 	go licenseSvc.Run(sweepCtx, time.Hour)
 	go slackSvc.Run(sweepCtx, cfg.sweepInterval)
+	// Schedules have minute precision, so they are checked at least twice a
+	// minute.
+	go triggerSvc.Run(sweepCtx, min(cfg.sweepInterval, 30*time.Second))
 
 	go func() {
 		<-ctx.Done()

@@ -170,6 +170,10 @@ type RegisterInput struct {
 	AcceptDefault bool `json:"accept_default"`
 	// Route asks for a model for the session, when one starts (ADR-0011).
 	Route *router.Request `json:"route,omitempty"`
+	// TriggerID marks a registration by a trigger (ADR-0021). The service
+	// then picks the resolution itself, with TriggerResolution, and ignores
+	// Resolution and AcceptDefault. It never comes from a request body.
+	TriggerID *uuid.UUID `json:"-"`
 }
 
 // RegisterResult is the outcome of a registration. When Registered is false
@@ -418,12 +422,16 @@ func (s *Service) Register(ctx context.Context, caller auth.Principal, project p
 		}
 		out.Check = check
 		res, why := resolve(check, in)
+		if in.TriggerID != nil {
+			res, why = TriggerResolution(check)
+		}
 		if why != "" {
 			out.Reason = why
 			return errUnresolved
 		}
 		id := store.NewID()
-		row := intentRow{status: statusFor(res, caller), class: check.Classification, forkOf: p.forkRoot}
+		row := intentRow{status: statusFor(res, caller), class: check.Classification, forkOf: p.forkRoot,
+			trigger: in.TriggerID}
 		if res != domain.ResolutionNone {
 			row.resolution, row.matched = &res, &top.IntentID
 			if res == domain.ResolutionFork {
@@ -496,9 +504,31 @@ func resolve(check CheckResult, in RegisterInput) (domain.Resolution, string) {
 	return r, ""
 }
 
+// ReasonNoTriggerResolution means a trigger's intent matched work that no
+// automatic resolution may answer.
+const ReasonNoTriggerResolution = "no_trigger_resolution"
+
+// TriggerResolution answers a match for a trigger, which has no person to
+// ask (ADR-0021). A duplicate of open work joins it, as a watcher or by a
+// merge, so it starts nothing. Overlapping or finished work runs anyway,
+// which for a trigger means queued. A trigger never escalates: a schedule
+// would page the leads every night. Anything else is skipped.
+func TriggerResolution(check CheckResult) (domain.Resolution, string) {
+	if check.Classification == domain.ClassNew {
+		return domain.ResolutionNone, ""
+	}
+	for _, r := range []domain.Resolution{domain.ResolutionJoinAsWatcher, domain.ResolutionMerge, domain.ResolutionRunAnyway} {
+		if slices.Contains(check.Choices, r) {
+			return r, ""
+		}
+	}
+	return domain.ResolutionNone, ReasonNoTriggerResolution
+}
+
 // statusFor maps a resolution to the new intent's state. Only an active
 // intent runs an agent. A requester never gets one (ADR-0006), and neither
-// does a linked Slack user, whatever their role (ADR-0010 section 3.5).
+// does a linked Slack user, whatever their role (ADR-0010 section 3.5), or a
+// trigger (ADR-0021).
 func statusFor(r domain.Resolution, caller auth.Principal) domain.IntentStatus {
 	run := domain.IntentActive
 	if !caller.Role.AtLeast(domain.RoleEngineer) || caller.Via != auth.ViaDirect {
@@ -523,6 +553,7 @@ type intentRow struct {
 	resolution *domain.Resolution
 	matched    *uuid.UUID
 	forkOf     *uuid.UUID
+	trigger    *uuid.UUID
 }
 
 func insert(ctx context.Context, tx pgx.Tx, l *audit.Log, caller auth.Principal, now time.Time, id uuid.UUID,
@@ -543,11 +574,11 @@ func insert(ctx context.Context, tx pgx.Tx, l *audit.Log, caller auth.Principal,
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO intents (id, project_id, user_id, status, class, resolution, matched_intent_id, fork_of,
 			ticket_ref, touched_areas, normalized_text, summary, embedding, embedding_model, raw_prompt,
-			extractor, degraded_steps, created_at, ended_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::text::vector, $14, $15, $16, $17, $18, $19)`,
+			extractor, degraded_steps, created_at, ended_at, trigger_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::text::vector, $14, $15, $16, $17, $18, $19, $20)`,
 		id, p.project.ID, caller.UserID, string(row.status), string(row.class), res, row.matched, row.forkOf,
 		p.ex.TicketRef, p.ex.TouchedAreas, p.ex.NormalizedText, p.ex.Summary, p.vec, model, sealed,
-		p.ex.Extractor, p.degraded, now, ended); err != nil {
+		p.ex.Extractor, p.degraded, now, ended, row.trigger); err != nil {
 		return fmt.Errorf("intents: insert: %w", err)
 	}
 	detail := map[string]any{
@@ -566,6 +597,9 @@ func insert(ctx context.Context, tx pgx.Tx, l *audit.Log, caller auth.Principal,
 	}
 	if row.forkOf != nil {
 		detail["fork_of"] = row.forkOf.String()
+	}
+	if row.trigger != nil {
+		detail["trigger_id"] = row.trigger.String()
 	}
 	l.Add(audit.Entry{At: now, Actor: caller.Actor(), Action: "intent.register", ProjectID: &p.project.ID,
 		TargetKind: "intent", TargetID: id.String(), Detail: detail})
