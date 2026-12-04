@@ -67,6 +67,15 @@ var routes = []Route{
 	{Method: "GET", Pattern: "/v1/sessions/{session_id}/diff", OperationID: "getSessionDiff", Action: auth.SessionDiffRead, h: getSessionDiff},
 	{Method: "GET", Pattern: "/v1/sessions/{session_id}/report", OperationID: "getSessionReport", Action: auth.SessionReportRead, h: getSessionReport},
 
+	{Method: "POST", Pattern: "/v1/projects/{project_id}/triggers", OperationID: "createTrigger", Action: auth.TriggersCreate, h: createTrigger},
+	{Method: "GET", Pattern: "/v1/projects/{project_id}/triggers", OperationID: "listTriggers", Action: auth.TriggersList, h: listTriggers},
+	{Method: "GET", Pattern: "/v1/triggers/{trigger_id}", OperationID: "getTrigger", Action: auth.TriggersRead, h: getTrigger},
+	{Method: "PATCH", Pattern: "/v1/triggers/{trigger_id}", OperationID: "updateTrigger", Action: auth.TriggersUpdate, h: updateTrigger},
+	{Method: "DELETE", Pattern: "/v1/triggers/{trigger_id}", OperationID: "deleteTrigger", Action: auth.TriggersDelete, h: deleteTrigger},
+	// A webhook is public: the trigger's HMAC key authenticates it (ADR-0021).
+	{Method: "POST", Pattern: "/v1/hooks/{trigger_id}", OperationID: "deliverWebhook", h: deliverWebhook},
+	{Method: "POST", Pattern: "/v1/integrations/slack/trigger-messages", OperationID: "postSlackTriggerMessage", Action: auth.SlackTriggerMessage, h: postSlackTriggerMessage},
+
 	{Method: "POST", Pattern: "/v1/projects/{project_id}/intents/check", OperationID: "checkIntent", Action: auth.IntentsCheck, h: checkIntent},
 	{Method: "POST", Pattern: "/v1/projects/{project_id}/intents", OperationID: "registerIntent", Action: auth.IntentsCreate, h: registerIntent},
 	{Method: "GET", Pattern: "/v1/projects/{project_id}/intents", OperationID: "listIntents", Action: auth.IntentsList, h: listIntents},

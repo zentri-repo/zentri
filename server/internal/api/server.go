@@ -44,6 +44,7 @@ import (
 	"zentri.dev/zentri/server/internal/slack"
 	"zentri.dev/zentri/server/internal/stats"
 	"zentri.dev/zentri/server/internal/telemetry"
+	"zentri.dev/zentri/server/internal/triggers"
 )
 
 // MaxBodyBytes bounds every request body (threat T16).
@@ -80,6 +81,8 @@ type Deps struct {
 	Stats     *stats.Service
 	// Report builds pull request reports (ADR-0020).
 	Report *report.Service
+	// Triggers serves ADR-0021.
+	Triggers *triggers.Service
 	// Router serves ADR-0011.
 	Router  *router.Service
 	Metrics *telemetry.Metrics

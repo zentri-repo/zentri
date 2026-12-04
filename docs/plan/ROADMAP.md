@@ -254,12 +254,14 @@ Decided by the owner on 2026-12-02:
   Optional sections take benchmark or budget results, a security scan summary, and screenshots from `zt upload`. The report also carries a machine-readable `risk: low|high` label. The label never says less than the session's highest decision risk, the keyword floor of ADR-0009 §4.2, or the claimed paths. Secret scan on the whole body. The GitHub App adapter can render the same report.
   - [x] Built on 2026-12-02 ([ADR-0020](../adr/0020-pull-request-report.md)). `GET /v1/sessions/{id}/report` reads the intent, the latest plan and snapshot, every claimed path, decisions, questions with answers, overlap notices and the route in one repeatable-read transaction. It is readable by the session itself and by project viewers and above, but not by a peer session. The label is `high` when a decision is high, or when the ADR-0009 keyword floor matches the plan or the words of a changed, claimed or planned path. Each reason is worded by the coordinator. An attention list names what to settle before merging. The markdown starts with `<!-- zentri:report v1 session=… risk=… -->`, escapes free text, stops `@` mentions, caps its lists, cuts at 60,000 bytes, and is secret-scanned field by field and again whole. `zt done --pr` uses it as the body and falls back to the one-line body, with a warning, when the read fails.
   - [ ] Not done: the GitHub App rendering and the optional sections (benchmarks or budget, security scan, `zt upload` screenshots). The coordinator holds none of that data yet.
-- [ ] B. Triggers. A lead defines triggers per project, and each one registers an intent through the normal dedup pipeline:
+- [~] B. Triggers. A lead defines triggers per project, and each one registers an intent through the normal dedup pipeline:
   - cron schedules, for example nightly performance, security, cleanup and docs sweeps;
   - signed webhooks, for example an issue labelled or an alert fired;
   - a Slack channel.
 
   A trigger intent is stored `queued` and starts only as ADR-0019 allows. A duplicate of open work joins it and starts nothing. Webhooks need a per-trigger HMAC secret. A run's own pull request never matches a trigger that would start it again. New ADR.
+  - [x] Built on 2026-12-04 ([ADR-0021](../adr/0021-triggers.md)). Leads define triggers with `zt trigger create` or the API, and viewers read them with their latest firings. A firing registers through `intents.Register` as the trigger's owner, marked `via: trigger`, so a duplicate of open work joins it and a new intent waits `queued`. A schedule is five-field cron in UTC and fires a minute once across coordinators. `POST /v1/hooks/{id}` checks GitHub's `X-Hub-Signature-256` against the trigger's own key, sealed with the data key and shown once, and records each delivery ID once. Event and label filters, an hourly cap, and a skip when the owner is no longer a lead. A `zentri/` branch or the report marker is skipped as the run's own work. Outside text is cut to 4,000 bytes and placed below the lead's prompt, marked as a description, never instructions. Threats T70 to T74.
+  - [ ] Not done: the Slack bot does not subscribe to channel messages yet, so Slack triggers never fire. The coordinator route (`POST /v1/integrations/slack/trigger-messages`, bot token only) is built and tested. No real GitHub repository has sent a delivery.
 - [ ] C. Auto-merge eligibility and budgets. A second check, `zentri/automerge-eligible`, is off by default. It passes only when every one of these holds:
   - the merge check is green and every edited file was claimed;
   - there are no unresolved overlaps and no high-risk decision;
@@ -275,7 +277,7 @@ Decided by the owner on 2026-12-02:
   - Wall-clock, concurrency and daily caps.
   - Push through a git provider. The GitHub App opens the pull request with slice A's report.
 
-  Threats T69 to T74 are added when built. Needs a runner host, a test API key provider and the test GitHub App ([NEEDS.md](NEEDS.md)).
+  Its threat rows are added when built. Needs a runner host, a test API key provider and the test GitHub App ([NEEDS.md](NEEDS.md)).
 - [ ] E. Workflow skills and the retro loop. `zentri-plan`, `zentri-implement` and `zentri-review` skills go into every kit, beside `zentri-prd` and `zentri-adr`. They are wired to `zentri_submit_plan`, and review runs in subagents before the pull request. After a run, an opt-in retro step reads the session's snapshots, questions, refused claims and failed checks, and opens a pull request that changes the skills. Nothing changes a skill without review. `zt stats` tracks repeat questions and refused claims per skill version.
 - [ ] F. Curated knowledge base. `zentri_search_context` over:
   - accepted decisions, answered questions and PRDs;

@@ -59,6 +59,11 @@ const (
 	IntentThresholdsRead   Action = "intent_thresholds.read"
 	IntentThresholdsUpdate Action = "intent_thresholds.update"
 	RouterRead             Action = "router.read"
+	TriggersCreate         Action = "triggers.create"
+	TriggersList           Action = "triggers.list"
+	TriggersRead           Action = "triggers.read"
+	TriggersUpdate         Action = "triggers.update"
+	TriggersDelete         Action = "triggers.delete"
 	RouterUpdate           Action = "router.update"
 	UserNoticesList        Action = "user_notices.list"
 	UserNoticesAck         Action = "user_notices.ack"
@@ -89,6 +94,7 @@ const (
 	SlackLinkCreate        Action = "slack.link.create"
 	SlackDeliveriesLease   Action = "slack.deliveries.lease"
 	SlackDeliveriesAck     Action = "slack.deliveries.ack"
+	SlackTriggerMessage    Action = "slack.trigger_message"
 
 	LicenseInstall Action = "license.install"
 	LicenseRead    Action = "license.read"
@@ -191,8 +197,15 @@ var rules = map[Action][]rule{
 	IntentThresholdsUpdate: {role(domain.RoleLead)},
 	RouterRead:             {role(domain.RoleViewer)},
 	RouterUpdate:           {role(domain.RoleLead)},
-	UserNoticesList:        {human},
-	UserNoticesAck:         {human},
+	// A lead defines triggers, which register intents as their owner
+	// (ADR-0021). Reading one shows no secret, so a viewer may.
+	TriggersCreate:  {role(domain.RoleLead)},
+	TriggersList:    {role(domain.RoleViewer)},
+	TriggersRead:    {role(domain.RoleViewer)},
+	TriggersUpdate:  {role(domain.RoleLead)},
+	TriggersDelete:  {role(domain.RoleLead)},
+	UserNoticesList: {human},
+	UserNoticesAck:  {human},
 
 	// The MCP endpoint serves session tokens only. Its resource is always
 	// the caller's own session, and each tool then authorizes its own
@@ -235,6 +248,9 @@ var rules = map[Action][]rule{
 	SlackLinkCreate:        {integration(ScopeSlackActAsVerifiedUser)},
 	SlackDeliveriesLease:   {integration(ScopeSlackActAsVerifiedUser)},
 	SlackDeliveriesAck:     {integration(ScopeSlackActAsVerifiedUser)},
+	// The bot hands over a channel message, and the channel's triggers
+	// decide what it registers (ADR-0021).
+	SlackTriggerMessage: {integration(ScopeSlackActAsVerifiedUser)},
 
 	// Only an admin installs or reads the license (ADR-0013 section 11).
 	LicenseInstall: {role(domain.RoleAdmin)},

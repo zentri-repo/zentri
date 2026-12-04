@@ -54,6 +54,35 @@ func TestSealerRoundTripAndBinding(t *testing.T) {
 	}
 }
 
+// A trigger's webhook key and a raw prompt use different associated data,
+// so a sealed prompt never opens as a key under the same IDs, nor the
+// reverse (ADR-0021).
+func TestTriggerSecretSealIsSeparate(t *testing.T) {
+	s, err := NewSealer(bytes.Repeat([]byte{7}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, id := uuid.New(), uuid.New()
+	key := []byte("0123456789abcdef0123456789abcdef")
+	sealed, err := s.SealTriggerSecret(p, id, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.OpenTriggerSecret(p, id, sealed); err != nil || !bytes.Equal(got, key) {
+		t.Fatalf("OpenTriggerSecret = %q, %v", got, err)
+	}
+	if _, err := s.Open(p, id, sealed); !errors.Is(err, ErrUnseal) {
+		t.Errorf("a trigger secret opened as a raw prompt: %v", err)
+	}
+	prompt, _ := s.Seal(p, id, key)
+	if _, err := s.OpenTriggerSecret(p, id, prompt); !errors.Is(err, ErrUnseal) {
+		t.Errorf("a raw prompt opened as a trigger secret: %v", err)
+	}
+	if _, err := s.OpenTriggerSecret(p, uuid.New(), sealed); !errors.Is(err, ErrUnseal) {
+		t.Errorf("a trigger secret opened under another trigger: %v", err)
+	}
+}
+
 func TestLoadSealer(t *testing.T) {
 	dir := t.TempDir()
 	key := bytes.Repeat([]byte{0xab}, 32)
