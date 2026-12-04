@@ -21,6 +21,7 @@ import (
 	"zentri.dev/zentri/server/internal/prd"
 	"zentri.dev/zentri/server/internal/questions"
 	"zentri.dev/zentri/server/internal/testdb"
+	"zentri.dev/zentri/server/internal/triggers"
 )
 
 // cast is everyone the authorization walk calls as.
@@ -42,6 +43,8 @@ type cast struct {
 	// delivery is the Slack delivery of the question's notice. The owner
 	// links a Slack user before the question is asked.
 	delivery uuid.UUID
+	// trigger is a schedule trigger of the lead's in the project.
+	trigger uuid.UUID
 }
 
 func newCast(t *testing.T) *cast {
@@ -109,7 +112,24 @@ func newCast(t *testing.T) *cast {
 		t.Fatalf("propose: %+v %v", d, err)
 	}
 	c.decision = d.ID
+	c.trigger = c.newTrigger(t, "walk")
 	return c
+}
+
+// newTrigger makes a disabled schedule trigger in the cast's project.
+func (c *cast) newTrigger(t *testing.T, name string) uuid.UUID {
+	t.Helper()
+	p, err := c.w.Projects.Get(testdb.Ctx(t), c.project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expr, off := "0 3 * * *", false
+	tr, err := c.w.Triggers.Create(testdb.Ctx(t), c.lead.P, p, triggers.CreateInput{Kind: domain.TriggerSchedule,
+		Name: name, Prompt: "Walk the authorization table", Schedule: &expr, Enabled: &off})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tr.ID
 }
 
 func (c *cast) path(rt api.Route) string {
@@ -122,6 +142,7 @@ func (c *cast) path(rt api.Route) string {
 		"{question_id}", c.question.String(),
 		"{decision_id}", c.decision.String(),
 		"{delivery_id}", c.delivery.String(),
+		"{trigger_id}", c.trigger.String(),
 	).Replace(rt.Pattern)
 }
 
@@ -215,6 +236,14 @@ func TestAuthorizationEveryRoute(t *testing.T) {
 		// installs it.
 		"getLicense":     "1 0 0 0 0 0 0 0 0 0 1",
 		"installLicense": "1 0 0 0 0 0 0 0 0 0 1",
+		// Leads define triggers and anyone in the org reads them. The bot
+		// alone passes on Slack messages (ADR-0021).
+		"createTrigger":           "1 1 0 0 0 0 0 0 0 0 0",
+		"listTriggers":            "1 1 1 1 1 1 0 0 0 0 0",
+		"getTrigger":              "1 1 1 1 1 1 0 0 0 0 0",
+		"updateTrigger":           "1 1 0 0 0 0 0 0 0 0 0",
+		"deleteTrigger":           "1 1 0 0 0 0 0 0 0 0 0",
+		"postSlackTriggerMessage": "0 0 0 0 0 0 0 0 0 0 0",
 	}
 	withLicense := newLicensed(t, c.w, nil)
 
@@ -238,7 +267,7 @@ func TestAuthorizationEveryRoute(t *testing.T) {
 		}
 		for i, cl := range callers {
 			var body any
-			if rt.Method == http.MethodPost || rt.Method == http.MethodPut {
+			if rt.Method == http.MethodPost || rt.Method == http.MethodPut || rt.Method == http.MethodPatch {
 				body = `{"__invalid__":1}`
 			}
 			var res testdb.Response
@@ -246,6 +275,11 @@ func TestAuthorizationEveryRoute(t *testing.T) {
 			case auth.LicenseRead, auth.LicenseInstall:
 				raw, _ := body.(string)
 				res = withLicense.do(t, rt.Method, cl.who.Token, []byte(raw))
+			case auth.TriggersDelete:
+				// A delete that is allowed deletes, so each caller gets
+				// its own trigger.
+				id := c.newTrigger(t, fmt.Sprintf("del-%d", i))
+				res = c.w.Do(t, rt.Method, "/v1/triggers/"+id.String(), cl.who.Token, body)
 			default:
 				res = c.w.Do(t, rt.Method, c.path(rt), cl.who.Token, body)
 			}

@@ -67,29 +67,54 @@ func LoadSealer(path string) (*Sealer, error) {
 	return nil, errors.New("intents: data key file must hold 32 raw bytes, 64 hex characters, or base64 of 32 bytes")
 }
 
-func aad(projectID, intentID uuid.UUID) []byte {
-	out := []byte("zentri/raw_prompt/v1")
+// The labels that start the associated data, one per kind of sealed value,
+// so a ciphertext of one kind never opens as another.
+const (
+	labelRawPrompt     = "zentri/raw_prompt/v1"
+	labelTriggerSecret = "zentri/trigger_secret/v1" //nolint:gosec // G101: an AES-GCM label, not a credential.
+)
+
+func aad(label string, projectID, ownerID uuid.UUID) []byte {
+	out := []byte(label)
 	out = append(out, projectID[:]...)
-	return append(out, intentID[:]...)
+	return append(out, ownerID[:]...)
 }
 
 // Seal encrypts a raw prompt for one intent.
 func (s *Sealer) Seal(projectID, intentID uuid.UUID, plaintext []byte) ([]byte, error) {
+	return s.seal(aad(labelRawPrompt, projectID, intentID), plaintext)
+}
+
+// Open decrypts a raw prompt sealed for this project and intent.
+func (s *Sealer) Open(projectID, intentID uuid.UUID, sealed []byte) ([]byte, error) {
+	return s.open(aad(labelRawPrompt, projectID, intentID), sealed)
+}
+
+// SealTriggerSecret encrypts a webhook trigger's HMAC key (ADR-0021).
+func (s *Sealer) SealTriggerSecret(projectID, triggerID uuid.UUID, secret []byte) ([]byte, error) {
+	return s.seal(aad(labelTriggerSecret, projectID, triggerID), secret)
+}
+
+// OpenTriggerSecret decrypts a key sealed for this project and trigger.
+func (s *Sealer) OpenTriggerSecret(projectID, triggerID uuid.UUID, sealed []byte) ([]byte, error) {
+	return s.open(aad(labelTriggerSecret, projectID, triggerID), sealed)
+}
+
+func (s *Sealer) seal(ad, plaintext []byte) ([]byte, error) {
 	nonce := make([]byte, s.aead.NonceSize())
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, err
 	}
 	out := append([]byte{sealVersion}, nonce...)
-	return s.aead.Seal(out, nonce, plaintext, aad(projectID, intentID)), nil
+	return s.aead.Seal(out, nonce, plaintext, ad), nil
 }
 
-// Open decrypts a raw prompt sealed for this project and intent.
-func (s *Sealer) Open(projectID, intentID uuid.UUID, sealed []byte) ([]byte, error) {
+func (s *Sealer) open(ad, sealed []byte) ([]byte, error) {
 	n := s.aead.NonceSize()
 	if len(sealed) < 1+n+s.aead.Overhead() || sealed[0] != sealVersion {
 		return nil, ErrUnseal
 	}
-	out, err := s.aead.Open(nil, sealed[1:1+n], sealed[1+n:], aad(projectID, intentID))
+	out, err := s.aead.Open(nil, sealed[1:1+n], sealed[1+n:], ad)
 	if err != nil {
 		return nil, ErrUnseal
 	}
