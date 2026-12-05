@@ -160,7 +160,7 @@ homebrew_casks:
     repository:
       owner: zentri-repo
       name: homebrew-tap
-      token: '{{ index .Env "HOMEBREW_TAP_TOKEN" }}'
+      token: '{{ .Env.HOMEBREW_TAP_TOKEN }}'
     homepage: https://zentri.dev
     description: Coordinate parallel AI coding agents
     license: Apache-2.0
