@@ -32,7 +32,7 @@ trap cleanup EXIT
 fail() {
   echo "FAIL: $*" >&2
   # Tokens in the server log are redacted, except the one bootstrap line.
-  "${compose[@]}" logs --no-color 2>&1 | sed -E 's/zt_([usai])_[0-9A-Za-z]{43}/zt_\1_[REDACTED]/g' >&2 || true
+  "${compose[@]}" logs --no-color 2>&1 | sed -E 's/zt_([usair])_[0-9A-Za-z]{43}/zt_\1_[REDACTED]/g' >&2 || true
   exit 1
 }
 
@@ -83,7 +83,7 @@ echo "/readyz: $ready"
 
 echo "--- bootstrap token"
 count_tokens() {
-  "${compose[@]}" logs --no-color server | grep -cE 'zt_[usai]_[0-9A-Za-z]{43}' || true
+  "${compose[@]}" logs --no-color server | grep -cE 'zt_[usair]_[0-9A-Za-z]{43}' || true
 }
 admin=$("${compose[@]}" logs --no-color server | grep -oE 'zt_a_[0-9A-Za-z]{43}' | head -n1 || true)
 [[ -n $admin ]] || fail "the server did not print a bootstrap admin token"

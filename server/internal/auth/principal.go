@@ -69,7 +69,9 @@ type Principal struct {
 	// SessionID and ProjectID are set only for session tokens.
 	SessionID uuid.UUID
 	ProjectID uuid.UUID
-	Scopes    []string
+	// RunnerID is set only for runner tokens (ADR-0019).
+	RunnerID uuid.UUID
+	Scopes   []string
 	// TokenHash identifies the token to the rate limiter.
 	TokenHash []byte
 	// Via is ViaSlack for a linked Slack user acting through the bot. TokenID
@@ -129,6 +131,9 @@ func (p Principal) Actor() audit.Actor {
 	case domain.TokenIntegration:
 		id := p.TokenID
 		return audit.Actor{Kind: domain.ActorIntegration, ID: &id}
+	case domain.TokenRunner:
+		id := p.RunnerID
+		return audit.Actor{Kind: domain.ActorRunner, ID: &id}
 	case domain.TokenAdmin:
 		id := p.UserID
 		return audit.Actor{Kind: domain.ActorAdmin, ID: &id}

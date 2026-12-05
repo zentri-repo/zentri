@@ -56,7 +56,7 @@ trap cleanup EXIT
 fail() {
   echo "FAIL: $*" >&2
   # Tokens in the server log are redacted, except the one bootstrap line.
-  "${compose[@]}" logs --no-color server 2>&1 | sed -E 's/zt_([usai])_[0-9A-Za-z]{43}/zt_\1_[REDACTED]/g' | tail -n 80 >&2 || true
+  "${compose[@]}" logs --no-color server 2>&1 | sed -E 's/zt_([usair])_[0-9A-Za-z]{43}/zt_\1_[REDACTED]/g' | tail -n 80 >&2 || true
   exit 1
 }
 
@@ -614,9 +614,9 @@ echo "edits fail closed after about 8 s; the pre-commit hook fails open in ${sec
 # --- no token leaks ----------------------------------------------------------------
 
 echo "--- no token leaks"
-leaks=$(grep -rslE 'zt_[usai]_[0-9A-Za-z]{20,}|ztinv_' "$tmp/out" "$tmp/ana/tmux" "$tmp/ben/tmux" "$(worktree ana)/.zentri" "$(worktree ben)/.zentri" || true)
+leaks=$(grep -rslE 'zt_[usair]_[0-9A-Za-z]{20,}|ztinv_' "$tmp/out" "$tmp/ana/tmux" "$tmp/ben/tmux" "$(worktree ana)/.zentri" "$(worktree ben)/.zentri" || true)
 [[ -z $leaks ]] || fail "a token reached zt output, hook output, the agent argv or env, or a kit file: $leaks"
-[[ $("${compose[@]}" logs --no-color server | grep -cE 'zt_[usai]_[0-9A-Za-z]{43}') == 1 ]] ||
+[[ $("${compose[@]}" logs --no-color server | grep -cE 'zt_[usair]_[0-9A-Za-z]{43}') == 1 ]] ||
   fail "the server log holds a token besides the bootstrap line"
 echo "no token in any output, agent argv, agent environment, kit file, or server log line"
 

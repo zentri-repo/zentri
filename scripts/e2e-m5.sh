@@ -70,7 +70,7 @@ trap cleanup EXIT
 fail() {
   echo "FAIL: $*" >&2
   # Tokens in the server log are redacted, except the one bootstrap line.
-  "${compose[@]}" logs --no-color server 2>&1 | sed -E 's/zt_([usai])_[0-9A-Za-z]{43}/zt_\1_[REDACTED]/g' | tail -n 80 >&2 || true
+  "${compose[@]}" logs --no-color server 2>&1 | sed -E 's/zt_([usair])_[0-9A-Za-z]{43}/zt_\1_[REDACTED]/g' | tail -n 80 >&2 || true
   exit 1
 }
 
@@ -552,9 +552,9 @@ for secret in "$check_token" "$admin" "$ana_token" "$ben_token"; do
   leaks=$(grep -rslF -- "$secret" "$tmp/out" "$tmp/ana/tmux" "$tmp/ben/tmux" || true)
   [[ -z $leaks ]] || fail "a token reached the CLI's output or the agent's files: $leaks"
 done
-leaks=$(grep -rslE 'zt_[usai]_[0-9A-Za-z]{20,}|ztinv_' "$tmp/out" || true)
+leaks=$(grep -rslE 'zt_[usair]_[0-9A-Za-z]{20,}|ztinv_' "$tmp/out" || true)
 [[ -z $leaks ]] || fail "a token reached the output: $leaks"
-[[ $("${compose[@]}" logs --no-color server | grep -cE 'zt_[usai]_[0-9A-Za-z]{43}') == 1 ]] ||
+[[ $("${compose[@]}" logs --no-color server | grep -cE 'zt_[usair]_[0-9A-Za-z]{43}') == 1 ]] ||
   fail "the server log holds a token besides the bootstrap line"
 [[ $ben_session =~ $uuid_re ]] || fail "ben's session ID is not a UUID"
 echo "no token in the CLI's output, the agents' files, or the server log"

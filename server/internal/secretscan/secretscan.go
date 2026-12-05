@@ -22,7 +22,7 @@ type rule struct {
 
 var rules = []rule{
 	{kind: "private_key", re: regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)`)},
-	{kind: "zentri_token", re: regexp.MustCompile(`\bzt_[usai]_[0-9A-Za-z]{20,}|\bztinv_[0-9A-Za-z_-]{8,}`)},
+	{kind: "zentri_token", re: regexp.MustCompile(`\bzt_[usair]_[0-9A-Za-z]{20,}|\bztinv_[0-9A-Za-z_-]{8,}`)},
 	{kind: "aws_access_key", re: regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`)},
 	{kind: "github_token", re: regexp.MustCompile(`\bgh[pousr]_[0-9A-Za-z]{36,255}\b|\bgithub_pat_[0-9A-Za-z_]{22,255}\b`)},
 	{kind: "gitlab_token", re: regexp.MustCompile(`\bglpat-[0-9A-Za-z_-]{20,}`)},

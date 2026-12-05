@@ -38,6 +38,7 @@ import (
 	"zentri.dev/zentri/server/internal/questions"
 	"zentri.dev/zentri/server/internal/report"
 	"zentri.dev/zentri/server/internal/router"
+	"zentri.dev/zentri/server/internal/runners"
 	"zentri.dev/zentri/server/internal/sessions"
 	"zentri.dev/zentri/server/internal/slack"
 	"zentri.dev/zentri/server/internal/stats"
@@ -223,6 +224,10 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 	// Triggers register as their owner, queued (ADR-0021). Webhook triggers
 	// need the data key to seal their HMAC keys.
 	triggerSvc := triggers.NewService(pool, clk, intentSvc, projectSvc, models.Sealer, log)
+	// Runners lease dispatched intents (ADR-0019); a lead may let some
+	// triggers dispatch their intents with no person.
+	runnerSvc := runners.NewService(pool, clk, intentSvc, routerSvc, sessionSvc, log)
+	triggerSvc.SetDispatcher(runnerSvc)
 
 	if _, err := authSvc.Bootstrap(ctx, os.Getenv(envAdminToken), stdout); err != nil {
 		return err
@@ -271,6 +276,7 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 			Slack:    slackSvc,
 			License:  licenseSvc,
 			Triggers: triggerSvc,
+			Runners:  runnerSvc,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -290,6 +296,7 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 	// Schedules have minute precision, so they are checked at least twice a
 	// minute.
 	go triggerSvc.Run(sweepCtx, min(cfg.sweepInterval, 30*time.Second))
+	go runnerSvc.Run(sweepCtx, cfg.sweepInterval)
 
 	go func() {
 		<-ctx.Done()

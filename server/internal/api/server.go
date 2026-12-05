@@ -41,6 +41,7 @@ import (
 	"zentri.dev/zentri/server/internal/ratelimit"
 	"zentri.dev/zentri/server/internal/report"
 	"zentri.dev/zentri/server/internal/router"
+	"zentri.dev/zentri/server/internal/runners"
 	"zentri.dev/zentri/server/internal/sessions"
 	"zentri.dev/zentri/server/internal/slack"
 	"zentri.dev/zentri/server/internal/stats"
@@ -86,6 +87,8 @@ type Deps struct {
 	Report *report.Service
 	// Triggers serves ADR-0021.
 	Triggers *triggers.Service
+	// Runners serves the factory runner (ADR-0019).
+	Runners *runners.Service
 	// Router serves ADR-0011.
 	Router  *router.Service
 	Metrics *telemetry.Metrics

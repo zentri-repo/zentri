@@ -101,6 +101,19 @@ const (
 	SlackDeliveriesAck     Action = "slack.deliveries.ack"
 	SlackTriggerMessage    Action = "slack.trigger_message"
 
+	// The factory runner (ADR-0019).
+	RunnersCreate          Action = "runners.create"
+	RunnersList            Action = "runners.list"
+	RunnersDelete          Action = "runners.delete"
+	RunnerLease            Action = "runners.lease"
+	RunnerHeartbeat        Action = "runners.heartbeat"
+	RunnerReport           Action = "runners.report"
+	RunnerProvidersReport  Action = "runners.providers.report"
+	RunnerMappingSet       Action = "runners.mapping.set"
+	IntentsDispatch        Action = "intents.dispatch"
+	DispatchSettingsRead   Action = "dispatch_settings.read"
+	DispatchSettingsUpdate Action = "dispatch_settings.update"
+
 	LicenseInstall Action = "license.install"
 	LicenseRead    Action = "license.read"
 )
@@ -118,6 +131,8 @@ type Resource struct {
 	// token's owner. For a decision it is the proposer, the owner of the
 	// session that proposed it.
 	OwnerUserID uuid.UUID
+	// RunnerID is the runner the resource belongs to (ADR-0019).
+	RunnerID uuid.UUID
 	// Floor is the lowest role that may act on the resource, for resources
 	// that name one: a question's answer floor. Rules that read it deny
 	// when it is empty.
@@ -145,7 +160,9 @@ type rule func(p Principal, r Resource) Grant
 // rules that may allow it, and the strongest grant wins. An action missing
 // from this table is denied to everyone.
 var rules = map[Action][]rule{
-	MeRead: {anyPrincipal},
+	// A runner token does only its four things (ADR-0019), so it is the
+	// one kind that cannot read /v1/me.
+	MeRead: {notRunner},
 	// The coordinator's version and embedder, for zt doctor (ADR-0008). Agents
 	// and integrations have no use for them.
 	ServerRead: {human},
@@ -197,20 +214,36 @@ var rules = map[Action][]rule{
 	IntentsTransition: {resourceOwner, role(domain.RoleLead)},
 	// Starting a queued intent creates a session, so its owner needs the
 	// role sessions.create needs.
-	IntentsStart:           {all(resourceOwner, role(domain.RoleEngineer)), role(domain.RoleLead)},
+	IntentsStart: {all(resourceOwner, role(domain.RoleEngineer)), role(domain.RoleLead)},
+	// Dispatching approves a queued intent for a runner, which then starts
+	// it, so it takes the rule intents.start takes (ADR-0019).
+	IntentsDispatch:        {all(resourceOwner, role(domain.RoleEngineer)), role(domain.RoleLead)},
 	IntentThresholdsRead:   {role(domain.RoleViewer)},
 	IntentThresholdsUpdate: {role(domain.RoleLead)},
 	RouterRead:             {role(domain.RoleViewer)},
 	RouterUpdate:           {role(domain.RoleLead)},
 	// A lead defines triggers, which register intents as their owner
 	// (ADR-0021). Reading one shows no secret, so a viewer may.
-	TriggersCreate:  {role(domain.RoleLead)},
-	TriggersList:    {role(domain.RoleViewer)},
-	TriggersRead:    {role(domain.RoleViewer)},
-	TriggersUpdate:  {role(domain.RoleLead)},
-	TriggersDelete:  {role(domain.RoleLead)},
-	UserNoticesList: {human},
-	UserNoticesAck:  {human},
+	TriggersCreate: {role(domain.RoleLead)},
+	TriggersList:   {role(domain.RoleViewer)},
+	TriggersRead:   {role(domain.RoleViewer)},
+	TriggersUpdate: {role(domain.RoleLead)},
+	TriggersDelete: {role(domain.RoleLead)},
+	// An admin registers runners. A runner token acts only for its own
+	// runner, and only on these four (ADR-0019). Anyone who may run an
+	// agent maps their own provider on a runner.
+	RunnersCreate:          {role(domain.RoleAdmin)},
+	RunnersList:            {role(domain.RoleViewer)},
+	RunnersDelete:          {role(domain.RoleAdmin)},
+	RunnerLease:            {ownRunner},
+	RunnerHeartbeat:        {ownRunner},
+	RunnerReport:           {ownRunner},
+	RunnerProvidersReport:  {ownRunner},
+	RunnerMappingSet:       {role(domain.RoleEngineer)},
+	DispatchSettingsRead:   {role(domain.RoleViewer)},
+	DispatchSettingsUpdate: {role(domain.RoleLead)},
+	UserNoticesList:        {human},
+	UserNoticesAck:         {human},
 
 	// The MCP endpoint serves session tokens only. Its resource is always
 	// the caller's own session, and each tool then authorizes its own
@@ -317,7 +350,12 @@ func Authorize(p Principal, a Action, r Resource) Grant {
 	return best
 }
 
-func anyPrincipal(Principal, Resource) Grant { return Full }
+func notRunner(p Principal, _ Resource) Grant {
+	if p.Kind == domain.TokenRunner {
+		return Deny
+	}
+	return Full
+}
 
 func human(p Principal, _ Resource) Grant {
 	if p.Human() {
@@ -397,6 +435,14 @@ func ownSession(scope string) rule {
 		}
 		return Full
 	}
+}
+
+// ownRunner allows a runner token acting on its own runner.
+func ownRunner(p Principal, r Resource) Grant {
+	if p.Kind != domain.TokenRunner || r.RunnerID == uuid.Nil || p.RunnerID != r.RunnerID {
+		return Deny
+	}
+	return Full
 }
 
 // integration allows an integration token that carries scope.

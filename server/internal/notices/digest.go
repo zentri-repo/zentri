@@ -71,6 +71,19 @@ var registry = []kindInfo{
 	{domain.NoticeQuestionAsked, func(p payload) string {
 		return fmt.Sprintf("%sQuestion %s from %s session: %s", reminder(p), p.QuestionID, possessive(p.By), p.Question)
 	}},
+	// Runner notices go to the intent's owner (ADR-0019).
+	{domain.NoticeRunLost, func(p payload) string {
+		why := "stopped sending heartbeats"
+		if p.Reason == "deadline" {
+			why = "passed its deadline"
+		}
+		return fmt.Sprintf("The runner run of intent %s %s. The intent is back in the queue, undispatched.", p.IntentID, why)
+	}},
+	{domain.NoticeRunFinished, renderRunFinished},
+	{domain.NoticeDispatchExpired, func(p payload) string {
+		return fmt.Sprintf("No runner took intent %s in time. It is back in the queue; dispatch it again with zt dispatch %s.",
+			p.IntentID, p.IntentID)
+	}},
 }
 
 // payload holds the fields renderers read. Each kind fills some of them.
@@ -109,6 +122,10 @@ type payload struct {
 	DecisionID string `json:"decision_id"`
 	Title      string `json:"title"`
 	Verdict    string `json:"verdict"`
+	// Outcome, Branch, and Reason describe a runner's run.
+	Outcome string `json:"outcome"`
+	Branch  string `json:"branch"`
+	Reason  string `json:"reason"`
 }
 
 type party struct {
@@ -246,6 +263,19 @@ func renderIntentUnblocked(p payload) string {
 	status := cmp.Or(p.WaitedOnStatus, "ended")
 	return fmt.Sprintf("The intent your queued intent waited on is %s. Start it with zt start --queued %s: %s",
 		status, p.IntentID, p.Summary)
+}
+
+func renderRunFinished(p payload) string {
+	switch p.Outcome {
+	case "done":
+		if p.Branch != "" {
+			return fmt.Sprintf("The runner finished intent %s and pushed %s.", p.IntentID, p.Branch)
+		}
+		return fmt.Sprintf("The runner finished intent %s.", p.IntentID)
+	case "needs_human":
+		return fmt.Sprintf("The runner stopped on intent %s: it needs a person. The intent is back in the queue.", p.IntentID)
+	}
+	return fmt.Sprintf("The runner failed intent %s.", p.IntentID)
 }
 
 func renderQuestionAnswered(p payload) string {

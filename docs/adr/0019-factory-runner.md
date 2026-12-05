@@ -1,6 +1,6 @@
 # 0019. The factory runner: queued work runs on a team's runner, with credentials named and never held
 
-- Status: Proposed. Nothing is built. M9 slice D builds it ([ROADMAP](../plan/ROADMAP.md#m9-the-software-factory)).
+- Status: Accepted. Slice D1 (the coordinator, API, and CLI) is built; the runner process (D2) and the GitHub App pull requests (D3) are not ([ROADMAP](../plan/ROADMAP.md#m9-the-software-factory), [As built](#d1-as-built)).
 - Date: 2026-12-02
 - Deciders: owner (chose the direction on 2026-12-02: service providers allowed with a lead's opt-in, a human start gate by default, auto-start only for triggers a lead defines)
 
@@ -84,16 +84,29 @@ The runner, dispatch, auto-dispatch, and service providers are in core, as the s
 
 ### 7. Threat model
 
-These rows go into [THREAT_MODEL.md](../plan/THREAT_MODEL.md) when slice D is built. They are not added now, because `scripts/check-threat-model.py` fails a row whose named test does not exist.
+Slice D1 added these threats to [THREAT_MODEL.md](../plan/THREAT_MODEL.md) as T81 to T86, with the tests that cover them. This ADR first proposed them as T69 to T74, numbers that slices B and C used meanwhile.
 
-| Proposed ID | Threat | Mitigation |
-| --- | --- | --- |
-| T69 | The runner host is compromised | Provider values stay in OpenShell, not in Zentri. A runner token is scoped to lease, heartbeat, and report only. An admin revokes the token, and the audit log names each session the runner ran. |
-| T70 | A stolen runner token is used to lease work and read prompts | Leases return only dispatched intents of the runner's projects. Each lease is audited. Heartbeats come from one runner ID, and a second concurrent lease stream from the same token is refused. |
-| T71 | A requester spends the organization's money through the service provider | The service provider is off by default, enabled per project by a lead, expires, and has a daily cap. Every run records `provider_kind`. A requester cannot dispatch. |
-| T72 | A hostile trigger payload or Slack message steers an unattended agent | Auto-dispatch only for triggers a lead lists, with signed webhooks. Deny-by-default egress, file claims, and the merge check still apply, and nothing merges without slice C's rules. |
-| T73 | A runaway agent or a trigger loop burns cost | Wall-clock, concurrency, and daily caps. A run's own pull request never matches a trigger that would start it again (slice B). |
-| T74 | Two runners take one intent, or a run pushes outside its branch | A guarded `UPDATE` on `dispatch`. The sandbox policy allows pushes to the configured remote and only to `zentri/` branches. |
+| ID | Threat |
+| --- | --- |
+| T81 | The runner host is compromised |
+| T82 | A stolen runner token leases work and reads prompts |
+| T83 | A requester spends the organization's money through the service provider |
+| T84 | A hostile trigger payload steers an unattended agent |
+| T85 | A runaway agent or a dispatch loop burns cost |
+| T86 | Two runners take one intent, or a run reports a branch outside its own |
+
+## D1 as built
+
+Built on 2026-12-05. Migration `00019` adds runners, their mappings, the project dispatch settings, and the run columns on sessions and intents. The coordinator leases, heartbeats, and finishes runs; the sweeper ends a lost run or one past its deadline and requeues its intent. The CLI has `zt dispatch` and `zt runner register|ls|retire|map|settings`.
+
+### Deviations
+
+1. **One settings route.** `PATCH /v1/projects/{project_id}/dispatch` sets the git provider, the service provider, and `auto_dispatch` together, and a `null` part turns it off. Section 3.2's `PUT .../service-provider` does not exist.
+2. **`zt runner map`**, not `zt runner provider set`, names a user's own provider for an agent on a runner.
+3. **The CLI never prints the runner token.** `zt runner register` takes `--token-file` and writes the token to a new file with mode `0600`. It refuses an existing file, and removes the file when registration fails.
+4. **One lease call per runner.** A second lease call while one waits gets 409 `lease_in_progress` (T82).
+5. **No Slack Dispatch button yet.** The bot does not show one; dispatch is by CLI or API.
+6. **Not built in D1.** The `zentri runner` process, which runs the leased intent in OpenShell with a headless agent and pushes the branch (D2), and the GitHub App opening the pull request with slice A's report (D3). Until D2, the sandbox egress and push limits of sections 3.4 and T84 to T86 are not in place on any runner, and the finish call only checks that the reported branch is under `zentri/`.
 
 ## Consequences
 

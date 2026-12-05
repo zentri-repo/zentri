@@ -58,7 +58,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-redact() { sed -E 's/zt_([usai])_[0-9A-Za-z]{43}/zt_\1_[REDACTED]/g'; }
+redact() { sed -E 's/zt_([usair])_[0-9A-Za-z]{43}/zt_\1_[REDACTED]/g'; }
 
 kube() { docker exec -i "$node" kubectl --kubeconfig=/etc/kubernetes/admin.conf "$@"; }
 helm_() { helm --kubeconfig "$tmp/kubeconfig" "$@"; }

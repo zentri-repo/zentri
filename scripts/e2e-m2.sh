@@ -50,7 +50,7 @@ trap cleanup EXIT
 fail() {
   echo "FAIL: $*" >&2
   # Tokens in the server log are redacted, except the one bootstrap line.
-  "${compose[@]}" logs --no-color server 2>&1 | sed -E 's/zt_([usai])_[0-9A-Za-z]{43}/zt_\1_[REDACTED]/g' >&2 || true
+  "${compose[@]}" logs --no-color server 2>&1 | sed -E 's/zt_([usair])_[0-9A-Za-z]{43}/zt_\1_[REDACTED]/g' >&2 || true
   exit 1
 }
 
@@ -130,7 +130,7 @@ cat >"$tmp/bin/fake-agent" <<'EOF'
 echo "pwd=$PWD"
 echo "session=$ZENTRI_SESSION_ID"
 echo "intent=$ZENTRI_INTENT_ID"
-if env | grep -qE 'zt_[usai]_|ztinv_'; then echo "token_in_env=yes"; else echo "token_in_env=no"; fi
+if env | grep -qE 'zt_[usair]_|ztinv_'; then echo "token_in_env=yes"; else echo "token_in_env=no"; fi
 hdr=$(mktemp)
 printf 'Authorization: Bearer %s\n' "$(cat "$ZENTRI_SESSION_TOKEN_FILE")" >"$hdr"
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H @"$hdr" "$ZENTRI_SERVER/v1/sessions/$ZENTRI_SESSION_ID/heartbeat")
@@ -349,9 +349,9 @@ jq -e '(.intents | length) == 3 and all(.intents[];
 echo "every intent: heuristic extractor, hash-v1 vector, no degraded step, no stored raw prompt"
 
 echo "--- no token leaks"
-leaks=$(grep -rslE 'zt_[usai]_[0-9A-Za-z]{20,}|ztinv_' "$tmp/out" "$tmp/ana/tmux" "$tmp/ben/tmux" || true)
+leaks=$(grep -rslE 'zt_[usair]_[0-9A-Za-z]{20,}|ztinv_' "$tmp/out" "$tmp/ana/tmux" "$tmp/ben/tmux" || true)
 [[ -z $leaks ]] || fail "a token reached zt output or the tmux argv: $leaks"
-[[ $("${compose[@]}" logs --no-color server | grep -cE 'zt_[usai]_[0-9A-Za-z]{43}') == 1 ]] ||
+[[ $("${compose[@]}" logs --no-color server | grep -cE 'zt_[usair]_[0-9A-Za-z]{43}') == 1 ]] ||
   fail "the server log holds a token besides the bootstrap line"
 echo "no token in any zt output, tmux argv, tmux environment, or server log line"
 

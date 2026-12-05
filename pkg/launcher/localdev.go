@@ -42,7 +42,7 @@ var (
 	uuidPattern   = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 	envKeyPattern = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
 	// ztinv_ invite tokens are secrets too; the server's log redactor matches them.
-	tokenPattern = regexp.MustCompile(`(zt_[usai]_|ztinv_)[A-Za-z0-9_-]{8,}`)
+	tokenPattern = regexp.MustCompile(`(zt_[usair]_|ztinv_)[A-Za-z0-9_-]{8,}`)
 	namePattern  = regexp.MustCompile(`^zentri-[0-9a-f]{8}$`)
 	slugJunk     = regexp.MustCompile(`[^a-z0-9]+`)
 )

@@ -20,6 +20,7 @@ import (
 	"zentri.dev/zentri/server/internal/intents"
 	"zentri.dev/zentri/server/internal/prd"
 	"zentri.dev/zentri/server/internal/questions"
+	"zentri.dev/zentri/server/internal/runners"
 	"zentri.dev/zentri/server/internal/testdb"
 	"zentri.dev/zentri/server/internal/triggers"
 )
@@ -45,6 +46,9 @@ type cast struct {
 	delivery uuid.UUID
 	// trigger is a schedule trigger of the lead's in the project.
 	trigger uuid.UUID
+	// runner serves project; runnerTok is its zt_r_ token.
+	runner    uuid.UUID
+	runnerTok testdb.Caller
 }
 
 func newCast(t *testing.T) *cast {
@@ -113,7 +117,19 @@ func newCast(t *testing.T) *cast {
 	}
 	c.decision = d.ID
 	c.trigger = c.newTrigger(t, "walk")
+	c.runner, c.runnerTok = c.newRunner(t, "walk")
 	return c
+}
+
+// newRunner registers a runner on the cast's project.
+func (c *cast) newRunner(t *testing.T, name string) (uuid.UUID, testdb.Caller) {
+	t.Helper()
+	reg, err := c.w.Runners.Register(testdb.Ctx(t), c.admin.P, runners.RegisterInput{Name: name,
+		Agents: []domain.AgentKind{domain.AgentClaude}, ProjectIDs: []uuid.UUID{c.project}, Providers: []string{"team"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reg.Runner.ID, c.w.Caller(t, reg.Token)
 }
 
 // newTrigger makes a disabled schedule trigger in the cast's project.
@@ -143,6 +159,8 @@ func (c *cast) path(rt api.Route) string {
 		"{decision_id}", c.decision.String(),
 		"{delivery_id}", c.delivery.String(),
 		"{trigger_id}", c.trigger.String(),
+		"{runner_id}", c.runner.String(),
+		"{agent}", string(domain.AgentClaude),
 	).Replace(rt.Pattern)
 }
 
@@ -250,6 +268,20 @@ func TestAuthorizationEveryRoute(t *testing.T) {
 		"updateAutomerge":     "1 1 0 0 0 0 0 0 0 0 0",
 		"runAutomergeCheck":   "1 1 1 1 1 1 0 0 0 1 0",
 		"reportBudgetResults": "0 0 0 0 0 0 0 0 0 0 0",
+		// An admin registers runners; a runner's own routes take only its
+		// zt_r_ token, which TestRunnerTokenWalk walks. Dispatching takes
+		// what starting an intent takes (ADR-0019).
+		"createRunner":           "1 0 0 0 0 0 0 0 0 0 1",
+		"listRunners":            "1 1 1 1 1 1 0 0 0 0 1",
+		"retireRunner":           "1 0 0 0 0 0 0 0 0 0 0",
+		"reportRunnerProviders":  "0 0 0 0 0 0 0 0 0 0 0",
+		"setRunnerMapping":       "1 1 1 1 0 0 0 0 0 0 0",
+		"leaseRun":               "0 0 0 0 0 0 0 0 0 0 0",
+		"heartbeatRun":           "0 0 0 0 0 0 0 0 0 0 0",
+		"finishRun":              "0 0 0 0 0 0 0 0 0 0 0",
+		"dispatchIntent":         "1 1 1 0 0 0 0 0 0 0 0",
+		"getDispatchSettings":    "1 1 1 1 1 1 0 0 0 0 0",
+		"updateDispatchSettings": "1 1 0 0 0 0 0 0 0 0 0",
 	}
 	withLicense := newLicensed(t, c.w, nil)
 
@@ -286,6 +318,9 @@ func TestAuthorizationEveryRoute(t *testing.T) {
 				// its own trigger.
 				id := c.newTrigger(t, fmt.Sprintf("del-%d", i))
 				res = c.w.Do(t, rt.Method, "/v1/triggers/"+id.String(), cl.who.Token, body)
+			case auth.RunnersDelete:
+				id, _ := c.newRunner(t, fmt.Sprintf("del-%d", i))
+				res = c.w.Do(t, rt.Method, "/v1/runners/"+id.String(), cl.who.Token, body)
 			default:
 				res = c.w.Do(t, rt.Method, c.path(rt), cl.who.Token, body)
 			}
@@ -322,6 +357,35 @@ func TestAuthorizationEveryRoute(t *testing.T) {
 	for _, a := range auth.Actions() {
 		if !routed[a] {
 			t.Errorf("action %s has no route", a)
+		}
+	}
+}
+
+// TestRunnerTokenWalk calls every route with a runner token. It reaches its
+// own runner's four routes and nothing else; another runner's are 403.
+func TestRunnerTokenWalk(t *testing.T) {
+	c := newCast(t)
+	_, otherTok := c.newRunner(t, "other")
+	own := map[auth.Action]bool{auth.RunnerLease: true, auth.RunnerHeartbeat: true,
+		auth.RunnerReport: true, auth.RunnerProvidersReport: true}
+	for _, rt := range api.Routes() {
+		if rt.Action == "" {
+			continue
+		}
+		c.w.Clock.Advance(100 * time.Millisecond)
+		var body any
+		if rt.Method == http.MethodPost || rt.Method == http.MethodPut || rt.Method == http.MethodPatch {
+			body = `{"__invalid__":1}`
+		}
+		res := c.w.Do(t, rt.Method, c.path(rt), c.runnerTok.Token, body)
+		allowed := res.Status != 401 && res.Status != 403 && res.Status != 404 && res.Status < 500
+		if own[rt.Action] != allowed {
+			t.Errorf("%s as its runner: status %d %s, want allowed=%v", rt.OperationID, res.Status, res.Body, own[rt.Action])
+		}
+		if own[rt.Action] {
+			if res := c.w.Do(t, rt.Method, c.path(rt), otherTok.Token, body); res.Status != http.StatusForbidden {
+				t.Errorf("%s as another runner: status %d %s, want 403", rt.OperationID, res.Status, res.Body)
+			}
 		}
 	}
 }

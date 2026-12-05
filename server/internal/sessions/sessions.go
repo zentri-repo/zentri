@@ -57,8 +57,20 @@ type Session struct {
 	CreatedAt       time.Time  `json:"created_at"`
 	LastHeartbeatAt time.Time  `json:"last_heartbeat_at"`
 	EndedAt         *time.Time `json:"ended_at"`
+	// Run is set for a session a runner leased (ADR-0019).
+	Run *Run `json:"run,omitempty"`
 
 	orgID uuid.UUID
+}
+
+// Run is what a runner session records: the runner, the agent, the
+// provider it used, and its wall-clock deadline.
+type Run struct {
+	RunnerID     uuid.UUID           `json:"runner_id"`
+	Agent        domain.AgentKind    `json:"agent"`
+	ProviderName string              `json:"provider_name"`
+	ProviderKind domain.ProviderKind `json:"provider_kind"`
+	DeadlineAt   time.Time           `json:"deadline_at"`
 }
 
 // Summary is what one session sees of another session (ADR-0003).
@@ -89,6 +101,11 @@ func (s Session) Resource() auth.Resource {
 // does not abandon sessions whose heartbeats it could not receive.
 const AbandonAfter = 10 * time.Minute
 
+// RunnerAbandonAfter is the silence that abandons a runner session, which
+// heartbeats every minute. A runner session past its deadline is abandoned
+// too (ADR-0019, section 4).
+const RunnerAbandonAfter = 3 * time.Minute
+
 // Service runs sessions.
 type Service struct {
 	db      store.DB
@@ -106,16 +123,25 @@ func NewService(db store.DB, c clock.Clock, cl *claims.Service, m *telemetry.Met
 }
 
 const columns = `s.id, s.project_id, s.user_id, u.handle, s.intent_id, s.status, s.activity,
-	s.created_at, s.last_heartbeat_at, s.ended_at, p.org_id`
+	s.created_at, s.last_heartbeat_at, s.ended_at, p.org_id,
+	s.runner_id, s.agent, s.provider_name, s.provider_kind, s.deadline_at`
 
 const from = ` FROM sessions s JOIN users u ON u.id = s.user_id JOIN projects p ON p.id = s.project_id `
 
 func scan(row pgx.Row) (Session, error) {
 	var s Session
 	var status string
+	var runnerID *uuid.UUID
+	var agent, provider, kind *string
+	var deadline *time.Time
 	err := row.Scan(&s.ID, &s.ProjectID, &s.UserID, &s.UserHandle, &s.IntentID, &status, &s.Activity,
-		&s.CreatedAt, &s.LastHeartbeatAt, &s.EndedAt, &s.orgID)
+		&s.CreatedAt, &s.LastHeartbeatAt, &s.EndedAt, &s.orgID,
+		&runnerID, &agent, &provider, &kind, &deadline)
 	s.Status = domain.SessionStatus(status)
+	if err == nil && runnerID != nil && agent != nil && provider != nil && kind != nil && deadline != nil {
+		s.Run = &Run{RunnerID: *runnerID, Agent: domain.AgentKind(*agent), ProviderName: *provider,
+			ProviderKind: domain.ProviderKind(*kind), DeadlineAt: *deadline}
+	}
 	return s, err
 }
 
@@ -266,6 +292,13 @@ func settleIntent(ctx context.Context, tx pgx.Tx, l *audit.Log, actor audit.Acto
 	if sess.IntentID == nil {
 		return nil
 	}
+	if sess.Run != nil && to == domain.SessionAbandoned {
+		reason := "silent"
+		if !now.Before(sess.Run.DeadlineAt) {
+			reason = "deadline"
+		}
+		return requeueRun(ctx, tx, l, actor, now, sess, reason, true)
+	}
 	status := domain.IntentAbandoned
 	if to == domain.SessionDone {
 		status = domain.IntentDone
@@ -282,6 +315,80 @@ func settleIntent(ctx context.Context, tx pgx.Tx, l *audit.Log, actor audit.Acto
 		return notices.UnblockQueued(ctx, tx, now, *sess.IntentID, status)
 	}
 	return nil
+}
+
+// requeueRun puts the intent of a runner session back in the queue,
+// undispatched (ADR-0019, section 4). Nobody starts it again without a new
+// dispatch. lost tells the owner the run was lost.
+func requeueRun(ctx context.Context, tx pgx.Tx, l *audit.Log, actor audit.Actor, now time.Time, sess Session, reason string, lost bool) error {
+	tag, err := tx.Exec(ctx, `
+		UPDATE intents SET status = 'queued', dispatch = 'none', dispatch_agent = NULL, dispatch_provider = NULL,
+		       dispatch_provider_kind = NULL, dispatch_runner_id = NULL, dispatched_by = NULL,
+		       dispatched_at = NULL, dispatch_expires_at = NULL
+		WHERE id = $1 AND status = 'active'`, *sess.IntentID)
+	if err != nil {
+		return fmt.Errorf("sessions: requeue intent: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return nil
+	}
+	l.Add(audit.Entry{At: now, Actor: actor, Action: "intent.transition", ProjectID: &sess.ProjectID,
+		TargetKind: "intent", TargetID: sess.IntentID.String(),
+		Detail: map[string]any{"from": string(domain.IntentActive), "to": string(domain.IntentQueued),
+			"session_id": sess.ID.String(), "runner_id": sess.Run.RunnerID.String(), "reason": reason}})
+	if !lost {
+		return nil
+	}
+	return notices.InsertUser(ctx, tx, now, sess.UserID, domain.NoticeRunLost, map[string]any{
+		"intent_id": sess.IntentID.String(), "session_id": sess.ID.String(),
+		"project_id": sess.ProjectID.String(), "reason": reason,
+	})
+}
+
+// EndRunTx ends a runner session inside tx with the status its runner
+// reported. requeue puts the intent back in the queue, undispatched, in
+// place of ending it: a run that needs a person leaves the task for one.
+func EndRunTx(ctx context.Context, tx pgx.Tx, l *audit.Log, actor audit.Actor, now time.Time, id uuid.UUID, to domain.SessionStatus, requeue bool) (Session, error) {
+	sess, err := lock(ctx, tx, id)
+	if err != nil {
+		return Session{}, err
+	}
+	if sess.Run == nil {
+		return Session{}, apperr.NotFound("session")
+	}
+	if sess.Status.Terminal() {
+		return Session{}, apperr.Conflict("session_ended", "the session has ended")
+	}
+	if requeue {
+		// Requeue first: settleIntent then finds the intent no longer active.
+		if err := requeueRun(ctx, tx, l, actor, now, sess, "needs_human", false); err != nil {
+			return Session{}, err
+		}
+	}
+	if sess.Status == domain.SessionStarting && to == domain.SessionDone {
+		// A run that finished before its first heartbeat still ran.
+		if sess, err = transitionTx(ctx, tx, l, actor, now, sess, domain.SessionRunning); err != nil {
+			return Session{}, err
+		}
+	}
+	return transitionTx(ctx, tx, l, actor, now, sess, to)
+}
+
+// StartRunTx marks a runner session running at its first heartbeat. A
+// session already running, or waiting, is left as it is.
+func StartRunTx(ctx context.Context, tx pgx.Tx, l *audit.Log, actor audit.Actor, now time.Time, id uuid.UUID) error {
+	sess, err := lock(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if sess.Run == nil {
+		return apperr.NotFound("session")
+	}
+	if sess.Status != domain.SessionStarting {
+		return nil
+	}
+	_, err = transitionTx(ctx, tx, l, actor, now, sess, domain.SessionRunning)
+	return err
 }
 
 // Heartbeat records that a session's agent is alive and extends its live
