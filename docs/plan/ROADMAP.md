@@ -271,7 +271,7 @@ Decided by the owner on 2026-12-02:
   The team makes the check required and turns on GitHub's native auto-merge. Zentri never holds merge rights. A signal that says high risk always wins over one that says low. Every eligibility verdict is audited. In `ee/`: per-path rules, budgets per path, several agent reviewers, and separation of duties. New ADR.
   - [x] Built on 2026-12-04 ([ADR-0022](../adr/0022-automerge-eligibility.md)). `POST /v1/projects/{id}/automerge-check` runs the merge check, reads the session's report, and fails on any one of ten rules: off, merge check, no session, high risk, a high-risk decision in any status, any overlap notice, any attention item, a change to `zentri.budgets.yml` or `.github/`, a missing value, or a broken budget. Off, it still computes and fails, never neutral. A lead sets budgets with `zt automerge budgets` from `zentri.budgets.yml`; the coordinator keeps them and never reads them from a pull request. CI reports values with a new `budgets:report` token through the `budgets` action; every value is kept and the worst decides. Each verdict and report is audited. The Action gains `check: automerge`. Threats T75 to T80.
   - [ ] Not done: the GitHub App does not run the eligibility check. No real repository has run it. `ee/` rules are not started.
-- [ ] D. Factory runner ([ADR-0019](../adr/0019-factory-runner.md), proposed). The parts:
+- [~] D. Factory runner ([ADR-0019](../adr/0019-factory-runner.md)). The parts:
   - `zentri runner` pulls dispatched intents and runs them in OpenShell with `--no-keep` and a headless agent.
   - A new `zt_r_` runner token, and dispatch through `zt dispatch` or a Slack button.
   - Auto-dispatch for triggers a lead lists, with an expiry.
@@ -279,7 +279,9 @@ Decided by the owner on 2026-12-02:
   - Wall-clock, concurrency and daily caps.
   - Push through a git provider. The GitHub App opens the pull request with slice A's report.
 
-  Its threat rows are added when built. Needs a runner host, a test API key provider and the test GitHub App ([NEEDS.md](NEEDS.md)).
+  Needs a runner host, a test API key provider and the test GitHub App ([NEEDS.md](NEEDS.md)).
+  - [x] D1 built on 2026-12-05 ([ADR-0019](../adr/0019-factory-runner.md#d1-as-built)). Admins register runners with a `zt_r_` token that `zt runner register` writes to a 0600 file. `zt dispatch` approves a queued intent and resolves its provider: the owner's mapping, then the project's capped, expiring service provider, else `no_provider`. Leads set the git provider, the service provider and auto-dispatch triggers with `zt runner settings set`. The coordinator leases one run at a time per runner, enforces the 2-hour deadline, 3 concurrent and 20 daily runs, lapses approvals after 24 hours, and requeues lost or `needs_human` runs. Threat rows T81 to T86.
+  - [ ] Not done: D2, the `zentri runner` process that runs a lease in OpenShell and pushes the branch; D3, the GitHub App opening the pull request; the Slack Dispatch button. No real runner host has run.
 - [ ] E. Workflow skills and the retro loop. `zentri-plan`, `zentri-implement` and `zentri-review` skills go into every kit, beside `zentri-prd` and `zentri-adr`. They are wired to `zentri_submit_plan`, and review runs in subagents before the pull request. After a run, an opt-in retro step reads the session's snapshots, questions, refused claims and failed checks, and opens a pull request that changes the skills. Nothing changes a skill without review. `zt stats` tracks repeat questions and refused claims per skill version.
 - [ ] F. Curated knowledge base. `zentri_search_context` over:
   - accepted decisions, answered questions and PRDs;
