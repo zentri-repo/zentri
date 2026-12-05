@@ -43,6 +43,12 @@ type Projects interface {
 	Get(ctx context.Context, id uuid.UUID) (projects.Project, error)
 }
 
+// Dispatcher auto-dispatches a trigger's new queued intent when the
+// project lists the trigger (ADR-0019). *runners.Service satisfies it.
+type Dispatcher interface {
+	AutoDispatch(ctx context.Context, in intents.Intent, triggerID uuid.UUID) (bool, error)
+}
+
 // Service owns triggers and their events.
 type Service struct {
 	db       store.DB
@@ -52,8 +58,14 @@ type Service struct {
 	// sealer seals webhook keys. Without it, webhook triggers cannot be
 	// created and existing ones refuse every delivery.
 	sealer *intents.Sealer
-	log    *slog.Logger
+	// dispatcher is nil until SetDispatcher; then new queued intents of
+	// listed triggers go to a runner with no person.
+	dispatcher Dispatcher
+	log        *slog.Logger
 }
+
+// SetDispatcher turns on auto-dispatch. Call it before serving.
+func (s *Service) SetDispatcher(d Dispatcher) { s.dispatcher = d }
 
 // NewService returns a trigger service. sealer may be nil.
 func NewService(db store.DB, c clock.Clock, reg Registrar, ps Projects, sealer *intents.Sealer, log *slog.Logger) *Service {
@@ -594,6 +606,12 @@ func (s *Service) register(ctx context.Context, t Trigger, eventID uuid.UUID, te
 		return domain.TriggerSkipped, res.Reason
 	}
 	*intentID = &res.Intent.ID
+	if s.dispatcher != nil && res.Intent.Status == domain.IntentQueued {
+		// A failed auto-dispatch leaves the intent queued for a person.
+		if _, err := s.dispatcher.AutoDispatch(ctx, *res.Intent, t.ID); err != nil {
+			s.log.Warn("trigger auto-dispatch", "trigger_id", t.ID, "intent_id", res.Intent.ID, "error", err)
+		}
+	}
 	switch res.Intent.Status {
 	case domain.IntentMerged, domain.IntentWatching:
 		return domain.TriggerJoined, ""

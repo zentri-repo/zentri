@@ -289,6 +289,26 @@ Inherited flags:
 | --- | --- | --- | --- |
 | `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
 
+## zt dispatch
+
+Approve a queued intent for a factory runner.
+
+Approve a queued intent for a factory runner. A runner serving the project leases it and runs the agent in OpenShell, on your own provider for that agent (zt runner map) or, if you mapped none, the project's service provider. INTENT is a full intent ID or a unique suffix of one of the project's queued intents. The approval lapses after a day unless a runner leases it.
+
+You may dispatch your own intents if you are an engineer; a lead may dispatch anyone's.
+
+```text
+zt dispatch INTENT [flags]
+```
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--agent` | `string` |  | the agent to run: claude, codex or opencode (default claude) |
+| `--json` | `bool` | `false` | print the API's answer as JSON |
+| `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
+
 ## zt doctor
 
 Check this machine's Zentri setup.
@@ -547,6 +567,135 @@ Flags:
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--json` | `bool` | `false` | print the API's router settings as JSON |
+
+Inherited flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
+
+## zt runner
+
+Manage factory runners and your providers on them.
+
+A factory runner is a process on your team's host that leases dispatched intents and runs them in OpenShell. Its OpenShell gateway holds the provider credentials; Zentri stores only their names. Admins register and retire runners; you map your own provider per agent; leads set the project's git provider, service provider and auto-dispatch.
+
+```text
+zt runner [command]
+```
+
+Aliases: `runners`.
+
+### zt runner ls
+
+List the org's runners.
+
+```text
+zt runner ls [flags]
+```
+
+Aliases: `list`.
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--json` | `bool` | `false` | print the API's runners as JSON |
+
+### zt runner map
+
+Use your own provider for an agent on a runner.
+
+Name the provider on RUNNER's gateway that runs AGENT for your dispatched intents. It must be a name the runner reported (zt runner ls). --clear removes your mapping; your intents then need the project's service provider.
+
+```text
+zt runner map RUNNER AGENT [PROVIDER] [flags]
+```
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--clear` | `bool` | `false` | remove your mapping for the agent |
+
+### zt runner register
+
+Register a runner and save its token to a file (admins only).
+
+Register a runner. zt writes the runner's token to --token-file, a new file only you can read, and never prints it: move the file to the runner's host. --provider lists the provider names its OpenShell gateway holds; the runner reports them again when it starts.
+
+```text
+zt runner register NAME --agent AGENT --project PROJECT [flags]
+```
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--agent` | `stringSlice` |  | an agent the runner can run: claude, codex or opencode (repeatable) |
+| `--project` | `stringSlice` |  | a project the runner serves, by name or ID (repeatable) |
+| `--provider` | `stringSlice` |  | a provider NAME on the runner's gateway (repeatable) |
+| `--token-file` | `string` |  | write the runner's token to this new FILE (mode 0600) |
+
+### zt runner retire
+
+Retire a runner and revoke its token (admins only).
+
+```text
+zt runner retire RUNNER [flags]
+```
+
+### zt runner settings
+
+Show the project's runner settings.
+
+Show the project's runner settings: the git provider the runner pushes through, the service provider for intents whose owner mapped none, and the triggers whose intents dispatch with no person.
+
+```text
+zt runner settings [flags]
+zt runner settings [command]
+```
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--json` | `bool` | `false` | print the API's settings as JSON |
+| `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
+
+### zt runner settings set
+
+Change the project's runner settings (leads only).
+
+Change the project's runner settings. Each part is replaced whole, and a part you leave out keeps its value.
+
+```text
+  --git-provider NAME          the provider the runner pushes branches with
+  --service AGENT=NAME ...     the project's provider per agent, for intents
+                               whose owner mapped none; needs --daily-cap
+  --auto-trigger TRIGGER ...   the triggers whose intents dispatch with no
+                               person, run by --auto-agent (default claude)
+```
+
+The service provider and auto-dispatch expire after --days (default 7, at most 90). --no-git-provider, --no-service and --no-auto turn a part off.
+
+```text
+zt runner settings set [flags]
+```
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--auto-agent` | `string` | `claude` | the agent auto-dispatched intents run |
+| `--auto-trigger` | `stringSlice` |  | dispatch this TRIGGER's intents with no person (repeatable) |
+| `--daily-cap` | `int` | `0` | start at most N runs a day on the service provider |
+| `--days` | `int` | `7` | the service provider and auto-dispatch expire after N days |
+| `--git-provider` | `string` |  | the git provider NAME on the runners' gateways |
+| `--no-auto` | `bool` | `false` | turn auto-dispatch off |
+| `--no-git-provider` | `bool` | `false` | clear the git provider |
+| `--no-service` | `bool` | `false` | turn the service provider off |
+| `--service` | `stringSlice` |  | the service provider for an agent, as AGENT=NAME (repeatable) |
 
 Inherited flags:
 

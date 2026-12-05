@@ -24,7 +24,7 @@ Every caller is untrusted until it proves otherwise. A compromised agent must no
 1. Every bearer token is `zt_<kind>_<base62 of 32 random bytes>`. The kinds are `u` (user), `s` (session), `a` (admin), `i` (integration). The prefix lets secret scanners and log redaction match tokens.
 2. The coordinator stores only `SHA-256(token)` and a short display prefix. A 256-bit random token does not need a slow hash. Lookup is by hash, so there is no timing-sensitive string compare.
 3. Every token row records its scopes, its owner, `created_at`, `expires_at`, `last_used_at`, and `revoked_at`. Every issue and revoke writes an audit log row.
-4. Tokens never appear in logs. The logger redacts any value that matches `zt_[usai]_`.
+4. Tokens never appear in logs. The logger redacts any value that matches `zt_[usair]_`.
 
 ### Token kinds
 

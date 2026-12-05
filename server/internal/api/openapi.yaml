@@ -56,6 +56,12 @@ tags:
       `createSlackLink`.
   - name: triggers
     description: Schedules, signed webhooks, and Slack channels that register queued intents (ADR-0021).
+  - name: runners
+    description: |
+      The factory runner (ADR-0019). A runner on a team's host leases
+      dispatched intents, on its own zt_r_ token, and runs them in
+      OpenShell. Zentri stores provider names only; their values stay on
+      the runner's gateway.
   - name: license
     description: |
       The installed license, which turns on `ee/` features (ADR-0013). The
@@ -2256,12 +2262,355 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
         "422": { $ref: "#/components/responses/Unprocessable" }
         "429": { $ref: "#/components/responses/TooMany" }
+  /v1/runners:
+    post:
+      operationId: createRunner
+      tags: [runners]
+      summary: Register a runner (admin). Its zt_r_ token is shown only here.
+      description: |
+        `providers` lists the provider names on the runner's OpenShell
+        gateway: names only, never values. The runner can replace the list
+        later with `reportRunnerProviders`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, agents, project_ids]
+              properties:
+                name: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$" }
+                agents: { type: array, minItems: 1, items: { $ref: "#/components/schemas/AgentKind" } }
+                project_ids: { type: array, minItems: 1, items: { type: string, format: uuid } }
+                providers: { type: array, maxItems: 64, items: { $ref: "#/components/schemas/ProviderName" } }
+      responses:
+        "201":
+          description: The runner and its token.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [runner, token, token_info]
+                properties:
+                  runner: { $ref: "#/components/schemas/Runner" }
+                  token: { type: string, description: "The runner token, zt_r_. Shown only once." }
+                  token_info: { $ref: "#/components/schemas/TokenInfo" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooMany" }
+    get:
+      operationId: listRunners
+      tags: [runners]
+      summary: List the org's runners, retired ones last
+      responses:
+        "200":
+          description: The runners.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [runners]
+                properties:
+                  runners: { type: array, items: { $ref: "#/components/schemas/Runner" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/runners/{runner_id}:
+    delete:
+      operationId: retireRunner
+      tags: [runners]
+      summary: Retire a runner (admin)
+      description: |
+        Revokes its token, takes it off its projects, and drops the
+        providers users mapped on it. The row stays for the audit trail.
+      parameters:
+        - $ref: "#/components/parameters/RunnerID"
+      responses:
+        "200":
+          description: The retired runner.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Runner" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/runners/{runner_id}/providers:
+    put:
+      operationId: reportRunnerProviders
+      tags: [runners]
+      summary: Replace the provider names the runner's gateway holds (runner token)
+      parameters:
+        - $ref: "#/components/parameters/RunnerID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [providers]
+              properties:
+                providers: { type: array, maxItems: 64, items: { $ref: "#/components/schemas/ProviderName" } }
+      responses:
+        "200":
+          description: The runner.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Runner" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/runners/{runner_id}/mappings/{agent}:
+    put:
+      operationId: setRunnerMapping
+      tags: [runners]
+      summary: Set or clear the caller's own provider for an agent on a runner
+      description: |
+        `provider` must be a name the runner reported. Null clears the
+        mapping. A dispatch of the caller's intent uses it before any
+        service provider.
+      parameters:
+        - $ref: "#/components/parameters/RunnerID"
+        - name: agent
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/AgentKind" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [provider]
+              properties:
+                provider:
+                  anyOf:
+                    - $ref: "#/components/schemas/ProviderName"
+                    - { type: "null" }
+      responses:
+        "200":
+          description: The mapping.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [runner_id, agent, provider_name]
+                properties:
+                  runner_id: { type: string, format: uuid }
+                  agent: { $ref: "#/components/schemas/AgentKind" }
+                  provider_name: { type: [string, "null"] }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/runners/{runner_id}/lease:
+    post:
+      operationId: leaseRun
+      tags: [runners]
+      summary: Lease the oldest dispatched intent the runner can run (runner token, long poll)
+      description: |
+        Waits up to `wait_seconds` for work. The lease starts a session on
+        the intent's owner and returns its zt_s_ token and the prompt. A
+        project runs at most 3 runner sessions at once and 20 in any 24
+        hours. One lease call per runner at a time: a second is 409
+        `lease_in_progress`.
+      parameters:
+        - $ref: "#/components/parameters/RunnerID"
+        - name: wait_seconds
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 25 }
+      responses:
+        "200":
+          description: A lease.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Lease" }
+        "204":
+          description: No work came in time.
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/runners/{runner_id}/runs/{session_id}/heartbeat:
+    post:
+      operationId: heartbeatRun
+      tags: [runners]
+      summary: Say a run is alive (runner token)
+      description: |
+        The first heartbeat marks the session running. A run silent for 3
+        minutes, or past its 2-hour deadline, is abandoned and its intent
+        goes back to the queue, undispatched.
+      parameters:
+        - $ref: "#/components/parameters/RunnerID"
+        - $ref: "#/components/parameters/SessionID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                activity: { type: [string, "null"], maxLength: 120 }
+      responses:
+        "200":
+          description: The session.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/runners/{runner_id}/runs/{session_id}/finish:
+    post:
+      operationId: finishRun
+      tags: [runners]
+      summary: End a run (runner token)
+      description: |
+        `done` ends the intent done; `failed` ends it abandoned;
+        `needs_human` puts it back in the queue, undispatched, for a
+        person. The owner gets a `run_finished` notice.
+      parameters:
+        - $ref: "#/components/parameters/RunnerID"
+        - $ref: "#/components/parameters/SessionID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [outcome]
+              properties:
+                outcome: { type: string, enum: [done, failed, needs_human] }
+                branch: { type: [string, "null"], pattern: "^zentri/[A-Za-z0-9._/-]{1,200}$" }
+      responses:
+        "200":
+          description: The ended session.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/intents/{intent_id}/dispatch:
+    post:
+      operationId: dispatchIntent
+      tags: [runners]
+      summary: Approve a queued intent for a runner (its owner, or a lead)
+      description: |
+        The provider resolves now: the owner's own for `agent` on a runner
+        of the project, else the project's service provider, else 409
+        `no_provider`. A runner must lease the dispatch within 24 hours or
+        it lapses. 409 `run_cap` when the project has had 20 runs in 24
+        hours; `no_prompt` when the coordinator holds no prompt for it.
+      parameters:
+        - $ref: "#/components/parameters/IntentID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                agent: { $ref: "#/components/schemas/AgentKind" }
+      responses:
+        "200":
+          description: The dispatch.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Dispatched" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/projects/{project_id}/dispatch:
+    get:
+      operationId: getDispatchSettings
+      tags: [runners]
+      summary: Read a project's dispatch settings
+      parameters:
+        - $ref: "#/components/parameters/ProjectID"
+      responses:
+        "200":
+          description: The settings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DispatchSettings" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+    patch:
+      operationId: updateDispatchSettings
+      tags: [runners]
+      summary: Change a project's dispatch settings (lead)
+      description: |
+        A field left out keeps its value; null turns it off. A service
+        provider and an auto-dispatch each expire at most 90 days ahead.
+      parameters:
+        - $ref: "#/components/parameters/ProjectID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                git_provider:
+                  anyOf:
+                    - $ref: "#/components/schemas/ProviderName"
+                    - { type: "null" }
+                service_provider:
+                  anyOf:
+                    - $ref: "#/components/schemas/ServiceProvider"
+                    - { type: "null" }
+                auto_dispatch:
+                  anyOf:
+                    - $ref: "#/components/schemas/AutoDispatch"
+                    - { type: "null" }
+      responses:
+        "200":
+          description: The settings after the change.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DispatchSettings" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
-      description: A zt_u_, zt_s_, zt_a_, or zt_i_ token (ADR-0003).
+      description: A zt_u_, zt_s_, zt_a_, zt_i_, or zt_r_ token (ADR-0003, ADR-0019).
   parameters:
     UserID:
       name: user_id
@@ -2280,6 +2629,11 @@ components:
       schema: { type: string, format: uuid }
     SessionID:
       name: session_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    RunnerID:
+      name: runner_id
       in: path
       required: true
       schema: { type: string, format: uuid }
@@ -2354,6 +2708,94 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    ProviderName:
+      type: string
+      pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+      description: The name of a provider on a runner's OpenShell gateway. Zentri never holds its value.
+    ProviderKind: { type: string, enum: [user, service] }
+    DispatchState: { type: string, enum: [none, approved, leased, started] }
+    Runner:
+      type: object
+      required: [id, name, agents, providers, project_ids, created_at, last_seen_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        agents: { type: array, items: { $ref: "#/components/schemas/AgentKind" } }
+        providers: { type: array, items: { $ref: "#/components/schemas/ProviderName" } }
+        project_ids: { type: array, items: { type: string, format: uuid } }
+        created_at: { type: string, format: date-time }
+        last_seen_at: { type: [string, "null"], format: date-time }
+        retired_at: { type: string, format: date-time }
+    Run:
+      type: object
+      required: [runner_id, agent, provider_name, provider_kind, deadline_at]
+      properties:
+        runner_id: { type: string, format: uuid }
+        agent: { $ref: "#/components/schemas/AgentKind" }
+        provider_name: { $ref: "#/components/schemas/ProviderName" }
+        provider_kind: { $ref: "#/components/schemas/ProviderKind" }
+        deadline_at: { type: string, format: date-time }
+    Dispatched:
+      type: object
+      required: [intent_id, dispatch, agent, provider_name, provider_kind, runner_id, expires_at]
+      properties:
+        intent_id: { type: string, format: uuid }
+        dispatch: { $ref: "#/components/schemas/DispatchState" }
+        agent: { $ref: "#/components/schemas/AgentKind" }
+        provider_name: { $ref: "#/components/schemas/ProviderName" }
+        provider_kind: { $ref: "#/components/schemas/ProviderKind" }
+        runner_id: { type: [string, "null"], format: uuid, description: "Set for a user's own provider, which lives on one runner." }
+        expires_at: { type: string, format: date-time }
+    Lease:
+      type: object
+      required: [session_id, intent_id, project_id, project_name, token, prompt, agent, provider_name, provider_kind, git_provider, deadline_at]
+      properties:
+        session_id: { type: string, format: uuid }
+        intent_id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        project_name: { type: string }
+        token: { type: string, description: "The session token, zt_s_. Shown only once." }
+        prompt: { type: string }
+        agent: { $ref: "#/components/schemas/AgentKind" }
+        provider_name: { $ref: "#/components/schemas/ProviderName" }
+        provider_kind: { $ref: "#/components/schemas/ProviderKind" }
+        git_provider: { type: [string, "null"] }
+        deadline_at: { type: string, format: date-time }
+        route: { $ref: "#/components/schemas/Route" }
+    ServiceProvider:
+      type: object
+      additionalProperties: false
+      required: [providers, daily_cap, expires_at]
+      properties:
+        providers:
+          type: object
+          description: The project's provider name per agent.
+          additionalProperties: { $ref: "#/components/schemas/ProviderName" }
+        daily_cap: { type: integer, minimum: 1, maximum: 1000 }
+        expires_at: { type: string, format: date-time }
+    AutoDispatch:
+      type: object
+      additionalProperties: false
+      required: [triggers, agent, expires_at]
+      properties:
+        triggers: { type: array, minItems: 1, items: { type: string, format: uuid } }
+        agent: { $ref: "#/components/schemas/AgentKind" }
+        expires_at: { type: string, format: date-time }
+    DispatchSettings:
+      type: object
+      required: [git_provider, service_provider, auto_dispatch, updated_at, updated_by]
+      properties:
+        git_provider: { type: [string, "null"] }
+        service_provider:
+          anyOf:
+            - $ref: "#/components/schemas/ServiceProvider"
+            - { type: "null" }
+        auto_dispatch:
+          anyOf:
+            - $ref: "#/components/schemas/AutoDispatch"
+            - { type: "null" }
+        updated_at: { type: [string, "null"], format: date-time }
+        updated_by: { type: [string, "null"] }
     Trigger:
       type: object
       required: [id, project_id, kind, name, prompt, owner_id, owner_handle, enabled, max_per_hour, events, labels, created_at, updated_at]
@@ -2421,7 +2863,7 @@ components:
       enum: [viewer, requester, engineer, lead, admin]
     TokenKind:
       type: string
-      enum: [user, session, admin, integration]
+      enum: [user, session, admin, integration, runner]
     SessionStatus:
       type: string
       enum: [starting, running, waiting_human, idle, done, failed, abandoned]
@@ -2466,6 +2908,7 @@ components:
         user_id: { type: string, format: uuid }
         session_id: { type: string, format: uuid }
         project_id: { type: string, format: uuid }
+        runner_id: { type: string, format: uuid }
         scopes:
           type: array
           items: { type: string }
@@ -2541,6 +2984,7 @@ components:
         created_at: { type: string, format: date-time }
         last_heartbeat_at: { type: string, format: date-time }
         ended_at: { type: [string, "null"], format: date-time }
+        run: { $ref: "#/components/schemas/Run" }
     SessionSummary:
       type: object
       required: [id, project_id, user_handle, status, activity]
@@ -2641,7 +3085,7 @@ components:
       type: string
       enum: [claim_conflict, intent_escalated, intent_watcher, unclaimed_edit, note, overlap_symbol, overlap_plan,
              symbol_near_duplicate, intent_unblocked, question_asked, question_escalated, question_answered,
-             question_expired, decision_pending, decision_decided, claim_released]
+             question_expired, decision_pending, decision_decided, claim_released, dispatch_expired, run_lost, run_finished]
     UserNotice:
       type: object
       required: [id, kind, payload, created_at]
@@ -2877,6 +3321,7 @@ components:
         ended_at: { type: [string, "null"], format: date-time }
         raw_prompt_stored: { type: boolean }
         raw_prompt: { type: string, description: "Only on a full read, when the coordinator holds the data key." }
+        dispatch: { $ref: "#/components/schemas/DispatchState" }
     IntentRegistered:
       type: object
       required: [registered, check, intent, session]

@@ -24,7 +24,7 @@ func managedFiles(t *testing.T, agent string) map[string][]byte {
 	return out
 }
 
-var tokenShape = regexp.MustCompile(`(zt_[usai]_|ztinv_)[A-Za-z0-9_-]{8,}`)
+var tokenShape = regexp.MustCompile(`(zt_[usair]_|ztinv_)[A-Za-z0-9_-]{8,}`)
 
 func TestManagedKitsStayUnderEtcWithoutPlaceholdersOrSecrets(t *testing.T) {
 	for _, agent := range ManagedAgents {

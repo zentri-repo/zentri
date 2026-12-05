@@ -62,6 +62,12 @@ func TestEnumsMatchMigrations(t *testing.T) {
 		// 00016, triggers.
 		"triggers_kind_check":          strs(domain.TriggerKinds),
 		"trigger_events_outcome_check": strs(domain.TriggerOutcomes),
+
+		// 00018, runners.
+		"intents_dispatch_check":               strs(domain.DispatchStates),
+		"intents_dispatch_provider_kind_check": strs(domain.ProviderKinds),
+		"sessions_provider_kind_check":         strs(domain.ProviderKinds),
+		"runner_user_providers_agent_check":    strs(domain.AgentKinds),
 	}
 
 	// Later migrations may redefine a constraint, so the last definition wins.

@@ -138,6 +138,15 @@ const (
 	// NoticeDecisionDecided tells the proposing session and its owner that a
 	// reviewer approved or rejected a decision.
 	NoticeDecisionDecided NoticeKind = "decision_decided"
+	// NoticeDispatchExpired tells an intent's owner that no runner leased
+	// the dispatched intent in time, so it is queued again (ADR-0019).
+	NoticeDispatchExpired NoticeKind = "dispatch_expired"
+	// NoticeRunLost tells an intent's owner that its runner went silent or
+	// ran out of time, so the intent is queued again.
+	NoticeRunLost NoticeKind = "run_lost"
+	// NoticeRunFinished tells an intent's owner that a runner finished the
+	// run and pushed its branch.
+	NoticeRunFinished NoticeKind = "run_finished"
 )
 
 // NoticeKinds mirrors notices_kind_check.
@@ -145,7 +154,7 @@ var NoticeKinds = []NoticeKind{
 	NoticeClaimConflict, NoticeIntentEscalated, NoticeIntentWatcher, NoticeUnclaimedEdit, NoticeNote,
 	NoticeOverlapSymbol, NoticeOverlapPlan, NoticeSymbolNearDuplicate, NoticeIntentUnblocked,
 	NoticeQuestionAsked, NoticeQuestionEscalated, NoticeQuestionAnswered, NoticeQuestionExpired,
-	NoticeDecisionPending, NoticeDecisionDecided, NoticeClaimReleased,
+	NoticeDecisionPending, NoticeDecisionDecided, NoticeClaimReleased, NoticeDispatchExpired, NoticeRunLost, NoticeRunFinished,
 }
 
 // SymbolKinds mirrors session_symbols_kind_check. Package symbols owns the
@@ -239,10 +248,12 @@ const (
 	TokenSession     TokenKind = "session"
 	TokenAdmin       TokenKind = "admin"
 	TokenIntegration TokenKind = "integration"
+	// TokenRunner is a factory runner's token (ADR-0019).
+	TokenRunner TokenKind = "runner"
 )
 
 // TokenKinds mirrors tokens_kind_check.
-var TokenKinds = []TokenKind{TokenUser, TokenSession, TokenAdmin, TokenIntegration}
+var TokenKinds = []TokenKind{TokenUser, TokenSession, TokenAdmin, TokenIntegration, TokenRunner}
 
 // ActorKind is who made a change recorded in the audit log.
 type ActorKind string
@@ -255,10 +266,40 @@ const (
 	ActorAdmin       ActorKind = "admin"
 	ActorIntegration ActorKind = "integration"
 	ActorSystem      ActorKind = "system"
+	ActorRunner      ActorKind = "runner"
 )
 
 // ActorKinds mirrors audit_log_actor_kind_check.
-var ActorKinds = []ActorKind{ActorUser, ActorSession, ActorAdmin, ActorIntegration, ActorSystem}
+var ActorKinds = []ActorKind{ActorUser, ActorSession, ActorAdmin, ActorIntegration, ActorSystem, ActorRunner}
+
+// DispatchState is where a queued intent stands with the runners
+// (ADR-0019). Each step is a guarded UPDATE.
+type DispatchState string
+
+// Dispatch states.
+const (
+	DispatchNone     DispatchState = "none"
+	DispatchApproved DispatchState = "approved"
+	DispatchLeased   DispatchState = "leased"
+	DispatchStarted  DispatchState = "started"
+)
+
+// DispatchStates mirrors intents_dispatch_check.
+var DispatchStates = []DispatchState{DispatchNone, DispatchApproved, DispatchLeased, DispatchStarted}
+
+// ProviderKind is whose provider a runner session uses: the intent owner's
+// own, or the project's service provider.
+type ProviderKind string
+
+// Provider kinds.
+const (
+	ProviderUser    ProviderKind = "user"
+	ProviderService ProviderKind = "service"
+)
+
+// ProviderKinds mirrors intents_dispatch_provider_kind_check and
+// sessions_provider_kind_check.
+var ProviderKinds = []ProviderKind{ProviderUser, ProviderService}
 
 // SkillLevel is how a person reads a question. ADR-0009 §2.
 type SkillLevel string

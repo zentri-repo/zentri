@@ -37,6 +37,7 @@ import (
 	"zentri.dev/zentri/server/internal/questions"
 	"zentri.dev/zentri/server/internal/report"
 	"zentri.dev/zentri/server/internal/router"
+	"zentri.dev/zentri/server/internal/runners"
 	"zentri.dev/zentri/server/internal/sessions"
 	"zentri.dev/zentri/server/internal/slack"
 	"zentri.dev/zentri/server/internal/stats"
@@ -86,6 +87,8 @@ type World struct {
 	// Report and Automerge serve ADR-0020 and ADR-0022.
 	Report    *report.Service
 	Automerge *automerge.Service
+	// Runners serves ADR-0019 and auto-dispatches Triggers' intents.
+	Runners *runners.Service
 
 	// Admin is the bootstrap admin of the default org.
 	Admin Caller
@@ -134,12 +137,15 @@ func (w *World) UseModels(t testing.TB, cfg intents.Config) {
 	w.Report = report.NewService(w.App)
 	w.Automerge = automerge.NewService(w.App, w.Clock, w.MergeCheck, w.Report, w.Sessions)
 	w.Triggers = triggers.NewService(w.App, w.Clock, w.Intents, w.Projects, sealer, w.log)
+	w.Runners = runners.NewService(w.App, w.Clock, w.Intents, w.Router, w.Sessions, w.log)
+	w.Triggers.SetDispatcher(w.Runners)
 	w.api = api.New(api.Deps{
 		DB: w.App, Auth: w.Auth, Projects: w.Projects, Sessions: w.Sessions, Claims: w.Claims,
 		Notices: w.Notices, Intents: w.Intents, Plans: w.Plans, MergeCheck: w.MergeCheck,
 		Questions: w.Questions, Decisions: w.Decisions, PRD: w.PRD, Stats: w.Stats,
 		Router: w.Router, Metrics: w.Metrics, Log: w.log, Clock: w.Clock,
 		Slack: w.Slack, Report: w.Report, Triggers: w.Triggers, Automerge: w.Automerge,
+		Runners: w.Runners,
 	})
 }
 
