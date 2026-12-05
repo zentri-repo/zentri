@@ -38,10 +38,14 @@ const (
 	// ScopeMetricsRead lets a scraper read /metrics when the coordinator
 	// listens beyond loopback (ADR-0008).
 	ScopeMetricsRead = "metrics:read"
+	// ScopeBudgetsReport lets CI report metric values for a commit, which
+	// the auto-merge eligibility check compares with the project's budgets
+	// (ADR-0022).
+	ScopeBudgetsReport = "budgets:report"
 )
 
 // IntegrationScopes lists the scopes an integration token may carry.
-var IntegrationScopes = []string{ScopeSlackActAsVerifiedUser, ScopeChecksRead, ScopeMetricsRead}
+var IntegrationScopes = []string{ScopeSlackActAsVerifiedUser, ScopeChecksRead, ScopeMetricsRead, ScopeBudgetsReport}
 
 // ScopeAll is the scope of admin tokens.
 const ScopeAll = "*"

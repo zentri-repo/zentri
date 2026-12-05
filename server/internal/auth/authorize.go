@@ -72,6 +72,11 @@ const (
 
 	MergeCheckRun Action = "merge_check.run"
 
+	AutomergeRead   Action = "automerge.read"
+	AutomergeUpdate Action = "automerge.update"
+	AutomergeCheck  Action = "automerge.check"
+	BudgetsReport   Action = "budgets.report"
+
 	QuestionsCreate  Action = "questions.create"
 	QuestionsRead    Action = "questions.read"
 	QuestionsList    Action = "questions.list"
@@ -215,6 +220,15 @@ var rules = map[Action][]rule{
 	// The merge check reads state and writes nothing. A session token is
 	// refused, so an agent cannot probe its own gate (ADR-0008).
 	MergeCheckRun: {role(domain.RoleViewer), integration(ScopeChecksRead)},
+
+	// A lead turns auto-merge eligibility on and sets the budgets. The check
+	// writes only its audit row, so the merge check's callers may run it,
+	// and a session token is refused for the same reason. Only CI reports
+	// budget values, with its own scope (ADR-0022).
+	AutomergeRead:   {role(domain.RoleViewer)},
+	AutomergeUpdate: {role(domain.RoleLead)},
+	AutomergeCheck:  {role(domain.RoleViewer), integration(ScopeChecksRead)},
+	BudgetsReport:   {integration(ScopeBudgetsReport)},
 
 	// /metrics asks for a token only when the coordinator listens beyond
 	// loopback (ADR-0008). Its resource is the caller's own org.

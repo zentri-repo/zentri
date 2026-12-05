@@ -66,8 +66,8 @@ func (r Request) Validate() error {
 	if err := checkRef(r.BaseRef); err != nil {
 		return fmt.Errorf("base_ref: %w", err)
 	}
-	if !shaFormat.MatchString(r.HeadSHA) {
-		return errors.New("head_sha: want 40 or 64 lowercase hex digits")
+	if err := CheckSHA(r.HeadSHA); err != nil {
+		return fmt.Errorf("head_sha: %w", err)
 	}
 	if r.PullRequest < 1 {
 		return errors.New("pull_request: want a pull request number")
@@ -82,6 +82,14 @@ func (r Request) Validate() error {
 		if err := checkPath(p); err != nil {
 			return fmt.Errorf("files[%d]: %w", i, err)
 		}
+	}
+	return nil
+}
+
+// CheckSHA accepts a full commit ID, SHA-1 or SHA-256, in lowercase hex.
+func CheckSHA(sha string) error {
+	if !shaFormat.MatchString(sha) {
+		return errors.New("want 40 or 64 lowercase hex digits")
 	}
 	return nil
 }

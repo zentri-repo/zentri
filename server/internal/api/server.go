@@ -24,6 +24,7 @@ import (
 
 	"zentri.dev/zentri/server/internal/apperr"
 	"zentri.dev/zentri/server/internal/auth"
+	"zentri.dev/zentri/server/internal/automerge"
 	"zentri.dev/zentri/server/internal/claims"
 	"zentri.dev/zentri/server/internal/clock"
 	"zentri.dev/zentri/server/internal/decisions"
@@ -74,6 +75,8 @@ type Deps struct {
 	Plans    *plans.Service
 	// MergeCheck decides pull requests (ADR-0008).
 	MergeCheck *mergecheck.Service
+	// Automerge decides auto-merge eligibility (ADR-0022).
+	Automerge *automerge.Service
 	// Questions, Decisions, PRD, and Stats serve ADR-0009.
 	Questions *questions.Service
 	Decisions *decisions.Service

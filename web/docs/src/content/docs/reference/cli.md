@@ -96,6 +96,102 @@ Attach your terminal to an agent session started on this machine. SESSION is the
 zt attach [SESSION] [flags]
 ```
 
+## zt automerge
+
+Show or set the project's auto-merge eligibility check.
+
+The zentri/automerge-eligible check passes when a pull request needs no person: the merge check passes, the session's report says risk: low, nothing is left to settle, no overlap was reported, and every budget holds for the values CI reported. Zentri never merges; make the check required and turn on GitHub's auto-merge. Leads turn the check on and set the budgets; anyone in the org may read them.
+
+```text
+zt automerge [command]
+```
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
+
+### zt automerge budgets
+
+Replace the budgets with those in a zentri.budgets.yml file (leads only).
+
+Replace the project's budgets with those in FILE, by default zentri.budgets.yml. The coordinator keeps them; a pull request that edits the file changes nothing until a lead runs this again. The file looks like:
+
+```text
+  budgets:
+    - metric: bundle_kb
+      max: 250
+    - metric: coverage_pct
+      min: 80
+```
+
+Each budget names a metric CI reports and exactly one of max and min. --clear removes every budget.
+
+```text
+zt automerge budgets [FILE] [flags]
+```
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--clear` | `bool` | `false` | remove every budget |
+
+Inherited flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
+
+### zt automerge disable
+
+Turn the eligibility check off; it then always fails (leads only).
+
+```text
+zt automerge disable [flags]
+```
+
+Inherited flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
+
+### zt automerge enable
+
+Turn the eligibility check on (leads only).
+
+```text
+zt automerge enable [flags]
+```
+
+Inherited flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
+
+### zt automerge show
+
+Show whether the check is on, and the budgets.
+
+```text
+zt automerge show [flags]
+```
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--json` | `bool` | `false` | print the API's settings as JSON |
+
+Inherited flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
+
 ## zt decisions
 
 List and review the decisions agents proposed.

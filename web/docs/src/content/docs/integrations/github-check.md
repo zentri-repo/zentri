@@ -115,6 +115,7 @@ The job's `name` is the status you require in step 4.
 | `url` | Yes | The coordinator's base URL. It must be https, or http on a loopback host. |
 | `project-id` | Yes | The Zentri project ID. |
 | `token` | Yes | The `checks:read` integration token. Pass it from a secret. |
+| `check` | No | `merge` (the default) or `automerge`. See [auto-merge eligibility](#auto-merge-eligibility). |
 | `github-token` | No | A token that can read the pull request's files. Defaults to the job's `GITHUB_TOKEN`, which is enough with `pull-requests: read`. |
 
 The action is a composite step that runs `check.sh`. The inputs reach the script as `ZENTRI_URL`, `ZENTRI_PROJECT_ID`, `ZENTRI_TOKEN`, and `GITHUB_TOKEN` in its environment, never in the script text.
@@ -146,6 +147,82 @@ The job needs the secret. GitHub gives secrets to `pull_request_target` runs, ev
 That holds only while the workflow never runs code from the pull request. Do not add `actions/checkout` with the pull request's ref, and do not run its scripts. The action reads the event and calls two APIs. It never checks out the pull request.
 
 The trust ends at the base branch. Anyone who can push to it, or merge a pull request that edits the workflow, can weaken the check. Protect the workflow file with CODEOWNERS, or use the App, which lives outside the repository.
+
+## Auto-merge eligibility
+
+A second check, `zentri/automerge-eligible`, says whether a pull request may merge without a person ([ADR-0022](https://github.com/zentri-repo/zentri/blob/main/docs/adr/0022-automerge-eligibility.md)). Zentri never merges. You make the check required and turn on GitHub's native auto-merge, and GitHub merges once every required check passes.
+
+The check is off by default. Off, it still computes its verdict and always fails, so you can watch what it would say first. It never answers neutral, because GitHub counts a neutral check as passing. A lead turns it on:
+
+```sh
+zt automerge enable --project web
+zt automerge budgets zentri.budgets.yml --project web
+zt automerge show --project web
+```
+
+It passes only when every rule holds. One failing rule fails it, and no other rule can outvote it:
+
+| Rule | Fails when |
+| --- | --- |
+| `disabled` | No lead has turned the check on. |
+| `merge_check` | The merge check fails. |
+| `session` | The branch has no Zentri session. |
+| `risk` | The pull request report says `risk: high`. |
+| `decision` | The session has a high-risk decision, in any status. |
+| `overlap` | The session has any overlap notice. |
+| `attention` | The report lists anything to settle, such as a session that is not `done` or an open question. |
+| `protected_path` | The pull request changes `zentri.budgets.yml` or anything under `.github/`. |
+| `budget_missing` | CI reported no value for a budget's metric on the head commit. |
+| `budget_exceeded` | The worst reported value breaks a budget. |
+
+### Budgets
+
+`zentri.budgets.yml` names a metric and exactly one of `max` or `min`:
+
+```yaml
+budgets:
+  - metric: bundle_kb
+    max: 250
+  - metric: coverage_pct
+    min: 80
+```
+
+The coordinator keeps the budgets a lead set. It never reads them from the pull request, so a pull request cannot loosen its own limits, and one that edits the file is not eligible.
+
+CI reports what it measured for the head commit with a `budgets:report` integration token, through the `budgets` action:
+
+```yaml
+      - uses: zentri-repo/zentri/integrations/github-check/budgets@<full commit sha>
+        with:
+          url: ${{ vars.ZENTRI_URL }}
+          project-id: ${{ vars.ZENTRI_PROJECT_ID }}
+          token: ${{ secrets.ZENTRI_BUDGETS_TOKEN }}
+          metrics-file: metrics.json   # {"bundle_kb": 240.5, "coverage_pct": 81}
+```
+
+Every value is kept, and the check reads the worst one for each metric, so a second, better report cannot hide a worse one. A commit holds at most 1000 values, and one report at most 100.
+
+### The workflow
+
+Add a second job to the merge check workflow, with `check: automerge` and its own name, and make that name a required status too:
+
+```yaml
+  automerge:
+    name: zentri automerge eligible
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: zentri-repo/zentri/integrations/github-check@<full commit sha>
+        with:
+          check: automerge
+          url: ${{ vars.ZENTRI_URL }}
+          project-id: ${{ vars.ZENTRI_PROJECT_ID }}
+          token: ${{ secrets.ZENTRI_CHECK_TOKEN }}
+```
+
+Run it after CI has reported, for example on `workflow_run` of your CI workflow, or re-run it once CI finishes. Every verdict is audited as `automerge.check`, and every report as `budget.report`.
+
+A budget catches an accidental regression, not a hostile author: the CI that measures runs the pull request's code, and that code could report any number. Keep high-risk paths behind the `risk` rule and human review.
 
 ## The GitHub App
 
@@ -202,12 +279,13 @@ The App serves `POST /webhook` and `GET /healthz`. It checks the webhook signatu
 - **The App's Re-run button does nothing.** The App does not handle `check_run` events. Push a commit or redeliver the webhook.
 - **The base branch is trusted.** Whoever can change the workflow on the base branch can weaken the Action.
 - **At most 3000 changed paths**, 100 findings in the reply (the rest are counted), and a 60000-byte summary.
+- **The App does not run the eligibility check yet.** Use the Action for `zentri/automerge-eligible`.
 - **No real GitHub run.** The Action ran in `scripts/e2e-m4.sh` against a fake GitHub API. No App has been registered.
 
 ## Related pages
 
 - [The three catches](/concepts/three-catches/) and [File claims](/concepts/file-claims/)
 - [Questions and decisions](/concepts/questions-and-decisions/) for the `decision` rule
-- The [HTTP API reference](/reference/http-api/), for `POST /v1/projects/{project_id}/merge-check` and `POST /v1/integration-tokens`
+- The [HTTP API reference](/reference/http-api/), for `POST /v1/projects/{project_id}/merge-check`, `/automerge-check`, `/budget-results` and `POST /v1/integration-tokens`
 - [Agents](/agents/) for what each agent kit can and cannot enforce
 - [Hardening](/self-hosting/hardening/)

@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Reports CI's metric values to Zentri for the auto-merge eligibility check
+# (ADR-0022). It runs ../report-budgets.sh, which needs only bash, curl and jq.
+name: Zentri budget report
+description: >-
+  Sends the metric values CI measured for a commit to the Zentri
+  coordinator, which checks them against the project's budgets.
+inputs:
+  url:
+    description: The coordinator's base URL. It must be https, or http on a loopback host.
+    required: true
+  project-id:
+    description: The Zentri project ID.
+    required: true
+  token:
+    description: A Zentri integration token with the budgets:report scope. Pass it from a secret.
+    required: true
+  metrics-file:
+    description: 'A JSON file of metric names and numbers, such as {"bundle_kb": 240.5}.'
+    required: true
+  head-sha:
+    description: The commit the values are for. Defaults to the pull request's head commit, or GITHUB_SHA.
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Report metric values to Zentri
+      shell: bash
+      env:
+        ZENTRI_URL: ${{ inputs.url }}
+        ZENTRI_PROJECT_ID: ${{ inputs.project-id }}
+        ZENTRI_TOKEN: ${{ inputs.token }}
+        ZENTRI_METRICS_FILE: ${{ inputs.metrics-file }}
+        ZENTRI_HEAD_SHA: ${{ inputs.head-sha }}
+      run: bash "$GITHUB_ACTION_PATH/../report-budgets.sh"
