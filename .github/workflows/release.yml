@@ -100,6 +100,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          # Release the tag that triggered this run. Without it GoReleaser
+          # picks any tag on HEAD, so a final tag on a release-candidate
+          # commit was released as the candidate.
+          GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
           # Apple signing and notarization run only when the repository
           # variable ZENTRI_NOTARIZE_ENABLED is "true" (ADR-0015). Otherwise
           # these stay empty and GoReleaser skips the notarize step.
