@@ -185,7 +185,7 @@ func prepare(ctx context.Context, s Spec, worktree string) (Spec, error) {
 			return Spec{}, fmt.Errorf("launcher: prepare the worktree: %w", err)
 		}
 	}
-	merged := make(map[string]string, len(s.Env)+len(env))
+	merged := make(map[string]string)
 	maps.Copy(merged, s.Env)
 	for _, k := range slices.Sorted(maps.Keys(env)) {
 		if _, ok := merged[k]; ok {
@@ -290,7 +290,7 @@ func tmuxDir(dir string) string { return strings.ReplaceAll(dir, "#", "##") }
 // sessionEnv is the agent's environment: the spec's, with the launcher's own
 // keys winning.
 func sessionEnv(s Spec, worktree string) map[string]string {
-	env := make(map[string]string, len(s.Env)+2)
+	env := make(map[string]string)
 	maps.Copy(env, s.Env)
 	env["ZENTRI_SESSION_ID"] = s.SessionID
 	env["ZENTRI_WORKTREE"] = worktree
@@ -299,7 +299,7 @@ func sessionEnv(s Spec, worktree string) map[string]string {
 
 // envArgs returns the -e pairs sorted by key, so the argv is deterministic.
 func envArgs(env map[string]string) []string {
-	flags := make([]string, 0, 2*len(env))
+	var flags []string
 	for _, k := range slices.Sorted(maps.Keys(env)) {
 		flags = append(flags, "-e", k+"="+env[k])
 	}

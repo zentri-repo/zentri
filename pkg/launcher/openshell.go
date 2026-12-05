@@ -264,7 +264,7 @@ func (o *OpenShell) Launch(ctx context.Context, s Spec) (Handle, error) {
 // in the sandbox, which has no git config, under the user's name. A key
 // already in env wins. It returns a new map.
 func (o *OpenShell) gitIdentity(ctx context.Context, top string, env map[string]string) map[string]string {
-	out := make(map[string]string, len(env)+4)
+	out := make(map[string]string)
 	for _, c := range []struct{ key, role string }{{"user.name", "NAME"}, {"user.email", "EMAIL"}} {
 		// git config exits 1 when the key is unset.
 		v, err := gitIn(ctx, o.Git, top, "config", "--get", c.key)
@@ -356,7 +356,7 @@ func (o *OpenShell) gitRemote(ctx context.Context, top string) *policies.GitRemo
 // Spec.Env with the launcher's own keys on top, and never the token: only
 // the path of the file that Launch uploads.
 func (o *OpenShell) createArgs(s Spec, h Handle, kit, server, policyFile string) ([]string, error) {
-	env := make(map[string]string, len(s.Env)+4)
+	env := make(map[string]string)
 	maps.Copy(env, s.Env)
 	env["ZENTRI_SERVER"] = server
 	env["ZENTRI_SESSION_ID"] = s.SessionID
