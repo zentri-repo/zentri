@@ -5,8 +5,17 @@
 name: Zentri merge check
 description: >-
   Fails a pull request whose files its Zentri session never claimed, that
-  another session holds, or whose intent ran anyway against live work.
+  another session holds, or whose intent ran anyway against live work. With
+  check: automerge, it reports whether the pull request may merge without a
+  person instead.
 inputs:
+  check:
+    description: >-
+      merge for the merge check, or automerge for the auto-merge eligibility
+      check (ADR-0022). Run each in its own job, so each is its own required
+      check.
+    required: false
+    default: merge
   url:
     description: The coordinator's base URL. It must be https, or http on a loopback host.
     required: true
@@ -31,5 +40,6 @@ runs:
         ZENTRI_URL: ${{ inputs.url }}
         ZENTRI_PROJECT_ID: ${{ inputs.project-id }}
         ZENTRI_TOKEN: ${{ inputs.token }}
+        ZENTRI_CHECK: ${{ inputs.check }}
         GITHUB_TOKEN: ${{ inputs.github-token }}
       run: bash "$GITHUB_ACTION_PATH/check.sh"

@@ -89,7 +89,8 @@ An admin picks exactly one scope for each integration token.
 
 | Scope                        | Used by                            | What it allows                                                    |
 | ---------------------------- | ---------------------------------- | ----------------------------------------------------------------- |
-| `checks:read`                | [The GitHub check](/integrations/github-check/) | Run the merge check.                                    |
+| `checks:read`                | [The GitHub check](/integrations/github-check/) | Run the merge check and the auto-merge eligibility check. |
+| `budgets:report`             | [The budget report](/integrations/github-check/#auto-merge-eligibility) in CI | Report metric values for a commit.          |
 | `metrics:read`               | A Prometheus scraper               | Read `/metrics`.                                                  |
 | `slack:act-as-verified-user` | [The Slack bot](/integrations/slack-bot/) | Act for a person who linked their Slack account.          |
 

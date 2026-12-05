@@ -21,7 +21,7 @@ Two more pages cover what people ask about but Zentri does not build:
 
 ## How integrations authenticate
 
-An integration token starts with `zt_i_`. It is not a user token and not a session token. It has exactly one of three scopes: `checks:read` for the merge check, `slack:act-as-verified-user` for the Slack bot, and `metrics:read` for Prometheus when `/metrics` is not on loopback.
+An integration token starts with `zt_i_`. It is not a user token and not a session token. It has exactly one of four scopes: `checks:read` for the merge check and the auto-merge eligibility check, `budgets:report` for CI's budget report, `slack:act-as-verified-user` for the Slack bot, and `metrics:read` for Prometheus when `/metrics` is not on loopback.
 
 What the integration tokens can do:
 
