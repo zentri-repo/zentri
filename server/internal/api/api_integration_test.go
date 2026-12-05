@@ -244,6 +244,12 @@ func TestAuthorizationEveryRoute(t *testing.T) {
 		"updateTrigger":           "1 1 0 0 0 0 0 0 0 0 0",
 		"deleteTrigger":           "1 1 0 0 0 0 0 0 0 0 0",
 		"postSlackTriggerMessage": "0 0 0 0 0 0 0 0 0 0 0",
+		// Leads set auto-merge eligibility, which reads like the merge
+		// check. Only CI's budgets:report token reports metrics (ADR-0022).
+		"getAutomerge":        "1 1 1 1 1 1 0 0 0 0 0",
+		"updateAutomerge":     "1 1 0 0 0 0 0 0 0 0 0",
+		"runAutomergeCheck":   "1 1 1 1 1 1 0 0 0 1 0",
+		"reportBudgetResults": "0 0 0 0 0 0 0 0 0 0 0",
 	}
 	withLicense := newLicensed(t, c.w, nil)
 

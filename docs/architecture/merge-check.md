@@ -47,6 +47,10 @@ The App runs the same steps from a signed `pull_request` webhook. It checks the 
 
 A branch outside `zentri/` is checked for `held` only, and the summary says so. A coordinator error fails the check. It never passes it.
 
+## Auto-merge eligibility
+
+`POST /v1/projects/{project_id}/automerge-check` takes the same request, runs this check, and adds the rules of [ADR-0022](../adr/0022-automerge-eligibility.md): the check is on, the session's report says `risk: low` with no high-risk decision, no overlap notice, and nothing needing attention, the pull request leaves `zentri.budgets.yml` and `.github/` alone, and every budget holds on the worst value CI reported. Any one failing rule fails it. Off, it fails with `disabled`. The Action runs it with `check: automerge` as a separate required check.
+
 ## Limits
 
 - At most 3000 paths, each relative, at most 4096 bytes, with no `.` or `..` segment. Refs are at most 255 bytes. The head SHA is 40 or 64 hex characters. The body is at most 1 MiB.

@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # The Zentri merge check for one pull request, as ADR-0008 section 4 decides
-# (docs/adr/0008-sandbox-launcher-and-merge-check.md). action.yml runs it on
+# (docs/adr/0008-sandbox-launcher-and-merge-check.md), or with
+# ZENTRI_CHECK=automerge the auto-merge eligibility check of ADR-0022. action.yml runs it on
 # pull_request_target. It never checks out or runs code from the pull
 # request. It reads the event with jq, lists the pull request's files through
 # the REST API, asks the coordinator for a verdict, writes the verdict to
@@ -12,6 +13,8 @@
 #   ZENTRI_URL           coordinator base URL: https, or http on a loopback host
 #   ZENTRI_PROJECT_ID    the Zentri project ID
 #   ZENTRI_TOKEN         integration token with the checks:read scope
+#   ZENTRI_CHECK         merge (the default) or automerge, the auto-merge
+#                        eligibility check of ADR-0022
 #   GITHUB_TOKEN         token that can read the pull request's files
 #   GITHUB_EVENT_PATH    the pull_request_target event, set by Actions
 #   GITHUB_API_URL       set by Actions; defaults to https://api.github.com
@@ -31,11 +34,22 @@ per_page=100
 
 step_summary=${GITHUB_STEP_SUMMARY:-/dev/null}
 
+# The two checks share everything but the route, the title, and the name of
+# the omitted count.
+case ${ZENTRI_CHECK:-merge} in
+  merge) title='Zentri merge check' route=merge-check omitted_field=findings_omitted ;;
+  automerge) title='Zentri auto-merge eligibility' route=automerge-check omitted_field=reasons_omitted ;;
+  *)
+    printf '::error title=Zentri merge check::ZENTRI_CHECK must be merge or automerge.\n' >&2
+    exit 1
+    ;;
+esac
+
 # fail reports an error that is not a verdict. Its text is the script's own,
 # never a value from the event or a response.
 fail() {
-  printf '::error title=Zentri merge check::%s\n' "$1" >&2
-  printf '## Zentri merge check\n\nThe check could not run: %s\n' "$1" >>"$step_summary"
+  printf '::error title=%s::%s\n' "$title" "$1" >&2
+  printf '## %s\n\nThe check could not run: %s\n' "$title" "$1" >>"$step_summary"
   exit 1
 }
 
@@ -193,7 +207,7 @@ jq -n \
   >"$work/body.json"
 
 status=$(request -X POST -H "@$work/zentri.headers" --data-binary "@$work/body.json" \
-  "$coordinator_url/v1/projects/$ZENTRI_PROJECT_ID/merge-check") ||
+  "$coordinator_url/v1/projects/$ZENTRI_PROJECT_ID/$route") ||
   fail "the coordinator could not be reached."
 if [ "$status" != 200 ]; then
   code=$(jq -r '.error.code // ""' "$work/response" 2>/dev/null || true)
@@ -209,14 +223,14 @@ case $conclusion in
   *) fail "the coordinator's verdict has no conclusion." ;;
 esac
 jq -r '.summary // ""' "$work/response" >"$work/summary.md"
-omitted=$(jq -r '.findings_omitted // 0' "$work/response")
+omitted=$(jq -r --arg f "$omitted_field" '.[$f] // 0' "$work/response")
 [[ $omitted =~ ^[0-9]{1,10}$ ]] || omitted=0
 
 {
-  printf '## Zentri merge check\n\n'
+  printf '## %s\n\n' "$title"
   cat "$work/summary.md"
   if [ "$omitted" -gt 0 ]; then
-    printf '\nThe coordinator returned the first findings and left out %s more.\n' "$omitted"
+    printf '\nThe coordinator returned the first items and left out %s more.\n' "$omitted"
   fi
 } >>"$step_summary"
 
@@ -228,7 +242,7 @@ cat "$work/summary.md"
 printf '::%s::\n' "$stop"
 
 if [ "$conclusion" != success ]; then
-  printf '::error title=Zentri merge check::The merge check failed. The job summary lists why.\n' >&2
+  printf '::error title=%s::The check failed. The job summary lists why.\n' "$title" >&2
   exit 1
 fi
-echo "Zentri merge check passed."
+echo "$title passed."

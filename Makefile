@@ -27,7 +27,7 @@ GOBUILD := CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)"
 export GO_TAGS := grammar_subset,grammar_subset_javascript,grammar_subset_typescript,grammar_subset_tsx,grammar_subset_python,gotreesitter_no_copyleft
 export GOFLAGS += -tags=$(GO_TAGS)
 
-SHELL_SCRIPTS := $(wildcard scripts/*.sh deploy/install/*.sh deploy/postgres/init/*.sh sandbox/openshell/images/*.sh) integrations/terminal/zt-paste integrations/terminal/test.sh integrations/github-check/check.sh
+SHELL_SCRIPTS := $(wildcard scripts/*.sh deploy/install/*.sh deploy/postgres/init/*.sh sandbox/openshell/images/*.sh) integrations/terminal/zt-paste integrations/terminal/test.sh integrations/github-check/check.sh integrations/github-check/report-budgets.sh
 COMPOSE := docker compose -f deploy/docker-compose.yml
 SLACK_BOT := cd integrations/slack-bot && pnpm
 SITE := cd web/site && pnpm
