@@ -410,28 +410,45 @@ echo "the heartbeat reached the coordinator; the hook claimed stub.txt"
 echo "--- zt upload"
 printf 'uploaded by zt from the host\n' >"$tmp/finish"
 zt_as upload upload "$tmp/finish" --session "$sid"
+# The agent commits the upload and exits within a second, and once it has
+# exited the sandbox takes no exec, so the report may be gone before it is
+# read. Stop reading when the sandbox leaves Ready: the branch that comes home
+# under zt done shows whether the agent saw the upload.
+phase=''
 for _ in $(seq 1 60); do
   report=$(in_sandbox cat /tmp/zentri-stub/report 2>/dev/null || true)
   grep -qx 'committed=finish.txt' <<<"$report" && break
-  sleep 1
+  grep -qx 'finish=timeout' <<<"$report" && fail "the stub agent did not see the upload: $report"
+  phase=$("$openshell" sandbox get "$sandbox" --output json | jq -r .phase)
+  case $phase in Provisioning | Starting | Ready) sleep 1 ;; *) break ;; esac
 done
-grep -qx 'committed=finish.txt' <<<"$report" || fail "the stub agent did not see the upload: $report"
 # The agent then exits, and zentri sandbox run leaves the branch bundle.
-phase=''
 for _ in $(seq 1 60); do
   phase=$("$openshell" sandbox get "$sandbox" --output json | jq -r .phase)
   case $phase in Provisioning | Starting | Ready) sleep 1 ;; *) break ;; esac
 done
-case $phase in Provisioning | Starting | Ready) fail "the sandbox is still $phase after the agent finished" ;; esac
-echo "the upload landed in $workdir/.zentri/uploads; the agent committed it and exited (sandbox $phase)"
+case $phase in Provisioning | Starting | Ready) fail "the sandbox is still $phase after the upload: $report" ;; esac
+if grep -qx 'committed=finish.txt' <<<"$report"; then
+  echo "the upload landed in $workdir/.zentri/uploads; the agent committed it and exited (sandbox $phase)"
+else
+  echo "the agent exited (sandbox $phase) before its report was read; zt done checks its commit"
+fi
 
 echo "--- zt done"
 zt_as finish "done" "$sid"
 grep -q "zt brought the branch home from sandbox $sandbox and deleted the sandbox." "$tmp/out/finish.out" ||
   fail "zt done: $(cat "$tmp/out/finish.out" "$tmp/out/finish.err")"
-if "$openshell" sandbox get "$sandbox" >"$tmp/out/get.out" 2>&1; then
-  fail "sandbox $sandbox is still there after zt done: $(cat "$tmp/out/get.out")"
-fi
+# OpenShell deletes a sandbox asynchronously: it may linger, deleting, for a
+# moment after zt done returns.
+gone=''
+for _ in $(seq 1 60); do
+  if ! "$openshell" sandbox get "$sandbox" >"$tmp/out/get.out" 2>&1; then
+    gone=1
+    break
+  fi
+  sleep 1
+done
+[[ -n $gone ]] || fail "sandbox $sandbox is still there 60s after zt done: $(cat "$tmp/out/get.out")"
 grep -q 'not found' "$tmp/out/get.out" || fail "openshell sandbox get: $(cat "$tmp/out/get.out")"
 sandbox=''
 [[ $(git -C "$worktree" rev-parse --abbrev-ref HEAD) == "$branch" ]] || fail "the worktree is not on $branch"
