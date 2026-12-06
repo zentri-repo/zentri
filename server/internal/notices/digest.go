@@ -80,6 +80,9 @@ var registry = []kindInfo{
 		return fmt.Sprintf("The runner run of intent %s %s. The intent is back in the queue, undispatched.", p.IntentID, why)
 	}},
 	{domain.NoticeRunFinished, renderRunFinished},
+	{domain.NoticeRunPROpened, func(p payload) string {
+		return fmt.Sprintf("The pull request for intent %s is open: %s", p.IntentID, p.URL)
+	}},
 	{domain.NoticeDispatchExpired, func(p payload) string {
 		return fmt.Sprintf("No runner took intent %s in time. It is back in the queue; dispatch it again with zt dispatch %s.",
 			p.IntentID, p.IntentID)
@@ -126,6 +129,8 @@ type payload struct {
 	Outcome string `json:"outcome"`
 	Branch  string `json:"branch"`
 	Reason  string `json:"reason"`
+	// URL is the pull request the GitHub App opened for a runner's run.
+	URL string `json:"url"`
 }
 
 type party struct {

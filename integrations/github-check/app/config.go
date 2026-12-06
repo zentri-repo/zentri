@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Environment variables LoadConfig reads. A flag wins over its variable.
@@ -25,6 +26,8 @@ const (
 	EnvServer               = "ZENTRI_SERVER"
 	EnvIntegrationTokenFile = "ZENTRI_INTEGRATION_TOKEN_FILE" //nolint:gosec // A variable name, not a credential.
 	EnvRepoMapFile          = "ZENTRI_GITHUB_REPO_MAP_FILE"
+	EnvPRTokenFile          = "ZENTRI_GITHUB_PR_TOKEN_FILE" //nolint:gosec // A variable name, not a credential.
+	EnvPollInterval         = "ZENTRI_GITHUB_POLL_INTERVAL"
 )
 
 // Defaults for the optional settings.
@@ -54,6 +57,10 @@ type Config struct {
 	ServerURL        *url.URL
 	IntegrationToken Secret
 	Repos            RepoMap
+	// PRToken is the runs:pr integration token. Set, it turns on the pull
+	// request opener (ADR-0019, D3).
+	PRToken      Secret
+	PollInterval time.Duration
 }
 
 type setting struct {
@@ -75,6 +82,8 @@ func LoadConfig(args []string, getenv func(string) string, output io.Writer) (Co
 		{flag: "server", env: EnvServer, usage: "Zentri coordinator URL"},
 		{flag: "integration-token-file", env: EnvIntegrationTokenFile, usage: "file holding a zt_i_ integration token with checks:read"},
 		{flag: "repo-map-file", env: EnvRepoMapFile, usage: "JSON file mapping owner/name repositories to project IDs"},
+		{flag: "pr-token-file", env: EnvPRTokenFile, usage: "file holding a zt_i_ integration token with runs:pr; set, the App opens runner pull requests"},
+		{flag: "poll-interval", env: EnvPollInterval, def: DefaultPollInterval.String(), usage: "wait between polls for runner pull requests"},
 	}
 	fs := flag.NewFlagSet("zentri-github-check", flag.ContinueOnError)
 	fs.SetOutput(output)
@@ -175,6 +184,20 @@ func LoadConfig(args []string, getenv func(string) string, output io.Writer) (Co
 		fail(merr)
 	} else {
 		cfg.Repos = m
+	}
+	if path := get("pr-token-file"); path != "" {
+		if v, rerr := readSecretValue(path); rerr != nil {
+			fail(fmt.Errorf("pull request token: %w", rerr))
+		} else if !integrationTokenPattern.MatchString(v) {
+			fail(fmt.Errorf("pull request token %s is not a zt_i_ integration token", path))
+		} else {
+			cfg.PRToken = NewSecret(v)
+		}
+	}
+	if d, err := time.ParseDuration(get("poll-interval")); err != nil || d < MinPollInterval || d > MaxPollInterval {
+		fail(fmt.Errorf("-poll-interval must be a duration from %s to %s", MinPollInterval, MaxPollInterval))
+	} else {
+		cfg.PollInterval = d
 	}
 	if err := errors.Join(errs...); err != nil {
 		return Config{}, err

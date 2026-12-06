@@ -1,6 +1,6 @@
 # 0019. The factory runner: queued work runs on a team's runner, with credentials named and never held
 
-- Status: Accepted. Slices D1 (the coordinator, API, and CLI) and D2 (the runner process) are built; the GitHub App pull requests (D3) are not ([ROADMAP](../plan/ROADMAP.md#m9-the-software-factory), [D1 as built](#d1-as-built), [D2 as built](#d2-as-built)).
+- Status: Accepted. Slices D1 (the coordinator, API, and CLI), D2 (the runner process), and D3 (the GitHub App's pull requests) are built ([ROADMAP](../plan/ROADMAP.md#m9-the-software-factory), [D1 as built](#d1-as-built), [D2 as built](#d2-as-built), [D3 as built](#d3-as-built)).
 - Date: 2026-12-02
 - Deciders: owner (chose the direction on 2026-12-02: service providers allowed with a lead's opt-in, a human start gate by default, auto-start only for triggers a lead defines)
 
@@ -94,6 +94,7 @@ Slice D1 added these threats to [THREAT_MODEL.md](../plan/THREAT_MODEL.md) as T8
 | T84 | A hostile trigger payload steers an unattended agent |
 | T85 | A runaway agent or a dispatch loop burns cost |
 | T86 | Two runners take one intent, or a run reports a branch outside its own |
+| T87 | The App opens a pull request it should not, or a stolen `runs:pr` token rewrites where one points (added in D3) |
 
 ## D1 as built
 
@@ -120,6 +121,19 @@ Built on 2026-12-06. `zentri runner run --config FILE` is the runner process. It
 4. **Providers come from the config file**, not from asking the gateway.
 5. **Finish takes only the session's own branch** (T86): `zentri/<slug>-<last 8 characters of the session ID>`, lower case. Any other branch gets 400.
 6. **Not built in D2.** D3's pull request, and a runner guide and Helm option for the runner host. The runner has run only against the fake `openshell` and CI's stub gateway, not a real runner host.
+
+## D3 as built
+
+Built on 2026-12-06. Migration `00020` adds `run_pull_requests`. When a run finishes `done` or `needs_human` with its branch, the finish transaction queues a row for it; a `failed` run, or one with no branch, queues none. The GitHub App (`integrations/github-check/app`), given a second integration token with the new scope `runs:pr`, polls `POST /v1/integrations/github/pull-requests/lease` every 20 s (`-poll-interval`, 5 s to 10 min) for up to 10 rows at a time, leased for 300 s. Each row carries the title, the body (the session's report, ADR-0020), and the draft flag. The App maps the project to its one repository in the repo map, finds the App's installation on it, and opens the pull request from the session's branch onto the default branch with an installation token that has only `pull_requests: write` and `metadata: read`. If the branch already has a pull request, open or closed, the App reports that one and opens none. It acks each row `opened` with the number and URL, `retry`, or `failed` (`POST .../pull-requests/{session_id}/ack`). On `opened` the coordinator writes the notice `run_pr_opened` to the intent's owner and audits `run.pull_request`.
+
+### Deviations
+
+1. **The App polls; the coordinator calls nothing** (section 5.2). The coordinator makes no outbound call, so instead of reacting to `run_finished` the App leases rows as the Slack bot leases deliveries (ADR-0021): a stale lease's ack gets 409 `lease_lost`, a `retry` waits 1 minute doubling to 1 hour, and the twelfth lease without `opened` makes the row `dead`.
+2. **A second token.** An integration token holds one scope, so the merge check's `checks:read` token cannot also lease pull requests. The App reads a second one from `-pr-token-file`; without it, the App opens no pull requests and behaves as before.
+3. **The draft rule is the report's.** A pull request is a draft when the run ended `needs_human` or the report's `attention` list is not empty: a high-risk decision still proposed or rejected, or a question open or expired (ADR-0020). A high-risk decision that was accepted does not make it a draft (section 5.3 said any high-risk decision).
+4. **The title** is the intent's summary on one line, at most 120 characters, as `zt done --pr` writes it, or the branch when the intent has no summary.
+5. **What fails a row.** A branch that is not the session's own (T86), or GitHub's 422, acks `failed`. A project that no repository or several map to, an installation not found, and any other GitHub error ack `retry`, so a repo map fix or an App install takes effect within the retry budget.
+6. **Not built in D3.** The Slack Dispatch button, the requester's link in Slack (the notice reaches the CLI and the digest), and a runner guide and Helm option. No real runner host or GitHub installation has run D3 end to end.
 
 ## Consequences
 

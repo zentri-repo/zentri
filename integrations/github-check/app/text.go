@@ -27,6 +27,12 @@ func cleanLine(s string, maxBytes int) string {
 	return truncateBytes(s, maxBytes)
 }
 
+// cleanTitle is s on one line: each run of space becomes one space, the
+// ends are trimmed, and the rest is cleanLine.
+func cleanTitle(s string, maxBytes int) string {
+	return cleanLine(strings.Join(strings.Fields(strings.ToValidUTF8(s, "\uFFFD")), " "), maxBytes)
+}
+
 // cleanText is cleanLine for multiline text. It keeps newlines and tabs and
 // does not cap the length.
 func cleanText(s string) string {

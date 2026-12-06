@@ -44,6 +44,8 @@ type fakeGitHub struct {
 	fullPages  bool
 	checkRuns  []map[string]any
 	filesError int
+	// Pull requests, for the opener (opener_test.go).
+	prs pullsFake
 }
 
 type tokenCall struct {
@@ -59,6 +61,10 @@ func newFakeGitHub(t *testing.T) (*fakeGitHub, *httptest.Server) {
 	mux.HandleFunc("POST /app/installations/{id}/access_tokens", f.accessToken)
 	mux.HandleFunc("GET /repos/{owner}/{repo}/pulls/{number}/files", f.listFiles)
 	mux.HandleFunc("POST /repos/{owner}/{repo}/check-runs", f.createCheckRun)
+	mux.HandleFunc("GET /repos/{owner}/{repo}/installation", f.repoInstallation)
+	mux.HandleFunc("GET /repos/{owner}/{repo}", f.repository)
+	mux.HandleFunc("GET /repos/{owner}/{repo}/pulls", f.listPulls)
+	mux.HandleFunc("POST /repos/{owner}/{repo}/pulls", f.createPull)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return f, srv

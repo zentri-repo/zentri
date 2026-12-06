@@ -147,6 +147,9 @@ const (
 	// NoticeRunFinished tells an intent's owner that a runner finished the
 	// run and pushed its branch.
 	NoticeRunFinished NoticeKind = "run_finished"
+	// NoticeRunPROpened tells an intent's owner that the GitHub App opened
+	// the pull request of a runner's run (ADR-0019, D3).
+	NoticeRunPROpened NoticeKind = "run_pr_opened"
 )
 
 // NoticeKinds mirrors notices_kind_check.
@@ -155,6 +158,7 @@ var NoticeKinds = []NoticeKind{
 	NoticeOverlapSymbol, NoticeOverlapPlan, NoticeSymbolNearDuplicate, NoticeIntentUnblocked,
 	NoticeQuestionAsked, NoticeQuestionEscalated, NoticeQuestionAnswered, NoticeQuestionExpired,
 	NoticeDecisionPending, NoticeDecisionDecided, NoticeClaimReleased, NoticeDispatchExpired, NoticeRunLost, NoticeRunFinished,
+	NoticeRunPROpened,
 }
 
 // SymbolKinds mirrors session_symbols_kind_check. Package symbols owns the
@@ -286,6 +290,36 @@ const (
 
 // DispatchStates mirrors intents_dispatch_check.
 var DispatchStates = []DispatchState{DispatchNone, DispatchApproved, DispatchLeased, DispatchStarted}
+
+// RunPRStatus is where a runner's pull request stands (ADR-0019, D3).
+// pending moves to opened by the GitHub App's ack, or to dead by a failed
+// ack or its last attempt.
+type RunPRStatus string
+
+// Run pull request states.
+const (
+	RunPRPending RunPRStatus = "pending"
+	RunPROpened  RunPRStatus = "opened"
+	RunPRDead    RunPRStatus = "dead"
+)
+
+// RunPRStatuses mirrors run_pull_requests_status_check.
+var RunPRStatuses = []RunPRStatus{RunPRPending, RunPROpened, RunPRDead}
+
+// RunOutcome is how a runner's run ended.
+type RunOutcome string
+
+// Run outcomes. done ends the intent done, failed ends it abandoned, and
+// needs_human puts it back in the queue for a person.
+const (
+	RunDone       RunOutcome = "done"
+	RunFailed     RunOutcome = "failed"
+	RunNeedsHuman RunOutcome = "needs_human"
+)
+
+// RunPROutcomes mirrors run_pull_requests_outcome_check: the outcomes
+// whose pushed branch gets a pull request.
+var RunPROutcomes = []RunOutcome{RunDone, RunNeedsHuman}
 
 // ProviderKind is whose provider a runner session uses: the intent owner's
 // own, or the project's service provider.

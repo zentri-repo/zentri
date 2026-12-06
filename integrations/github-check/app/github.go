@@ -42,11 +42,19 @@ const (
 // files, so the list may be incomplete.
 var ErrTooManyFiles = fmt.Errorf("pull request reaches the cap of %d files", MaxFiles)
 
-// tokenPermissions narrow each installation token to what the check uses.
-var tokenPermissions = map[string]string{
-	"checks":        "write",
-	"pull_requests": "read",
-	"metadata":      "read",
+// tokenScope names the permissions an installation token is narrowed to.
+// Each use gets its own token, so the check's token cannot write pull
+// requests and the opener's cannot write checks.
+type tokenScope string
+
+const (
+	scopeCheck  tokenScope = "check"
+	scopeOpener tokenScope = "opener"
+)
+
+var tokenPermissions = map[tokenScope]map[string]string{
+	scopeCheck:  {"checks": "write", "pull_requests": "read", "metadata": "read"},
+	scopeOpener: {"pull_requests": "write", "metadata": "read"},
 }
 
 var userAgent = "zentri-github-check/" + version.Version
@@ -96,6 +104,7 @@ type GitHubClient struct {
 type tokenKey struct {
 	installation int64
 	repo         string
+	scope        tokenScope
 }
 
 type cachedToken struct {
@@ -129,7 +138,7 @@ func newHTTPClient(timeout time.Duration) *http.Client {
 
 // PullRequestFiles implements GitHub.
 func (c *GitHubClient) PullRequestFiles(ctx context.Context, installationID int64, repo Repo, number int) ([]string, error) {
-	token, err := c.installationToken(ctx, installationID, repo)
+	token, err := c.installationToken(ctx, installationID, repo, scopeCheck)
 	if err != nil {
 		return nil, err
 	}
@@ -179,7 +188,7 @@ type checkRunOutput struct {
 
 // CreateCheckRun implements GitHub.
 func (c *GitHubClient) CreateCheckRun(ctx context.Context, installationID int64, repo Repo, run CheckRun) error {
-	token, err := c.installationToken(ctx, installationID, repo)
+	token, err := c.installationToken(ctx, installationID, repo, scopeCheck)
 	if err != nil {
 		return err
 	}
@@ -199,10 +208,10 @@ func (c *GitHubClient) CreateCheckRun(ctx context.Context, installationID int64,
 }
 
 // installationToken returns a token for one repository of an installation,
-// narrowed to tokenPermissions. It caches the token until tokenMargin before
-// it expires.
-func (c *GitHubClient) installationToken(ctx context.Context, installationID int64, repo Repo) (Secret, error) {
-	key := tokenKey{installation: installationID, repo: strings.ToLower(repo.String())}
+// narrowed to the scope's permissions. It caches the token until
+// tokenMargin before it expires.
+func (c *GitHubClient) installationToken(ctx context.Context, installationID int64, repo Repo, scope tokenScope) (Secret, error) {
+	key := tokenKey{installation: installationID, repo: strings.ToLower(repo.String()), scope: scope}
 	now := time.Now()
 	c.mu.Lock()
 	cached, ok := c.tokens[key]
@@ -218,7 +227,7 @@ func (c *GitHubClient) installationToken(ctx context.Context, installationID int
 	req := struct {
 		Repositories []string          `json:"repositories"`
 		Permissions  map[string]string `json:"permissions"`
-	}{Repositories: []string{repo.Name}, Permissions: tokenPermissions}
+	}{Repositories: []string{repo.Name}, Permissions: tokenPermissions[scope]}
 	var reply struct {
 		Token     string    `json:"token"`
 		ExpiresAt time.Time `json:"expires_at"`
@@ -270,7 +279,7 @@ func (c *GitHubClient) do(ctx context.Context, method string, u *url.URL, bearer
 	defer resp.Body.Close()
 	if resp.StatusCode != want {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
-		return fmt.Errorf("status %d, request ID %q", resp.StatusCode, cleanLine(resp.Header.Get("X-GitHub-Request-Id"), 64))
+		return &statusError{code: resp.StatusCode, requestID: cleanLine(resp.Header.Get("X-GitHub-Request-Id"), 64)}
 	}
 	if out == nil {
 		return nil

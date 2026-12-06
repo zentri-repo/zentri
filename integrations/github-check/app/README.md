@@ -2,6 +2,8 @@
 
 `zentri-github-check` runs the Zentri merge check as a GitHub App (ADR-0008, 4.7). On each pull request it lists the changed files, asks the coordinator for a verdict, and creates a check run named `zentri/merge-check` on the head commit. Branch protection then requires that check.
 
+Given a second token, it also opens the pull requests of factory runner runs (ADR-0019, D3). See [Runner pull requests](#runner-pull-requests).
+
 The App runs outside the repository, so a user who can push to the base branch cannot weaken it. That makes it the stronger gate next to the Action (T11).
 
 No App exists yet. The code is tested only against fakes of GitHub and of the coordinator.
@@ -12,7 +14,7 @@ Create a GitHub App under the organization that owns the repositories.
 
 - **Webhook URL.** `https://<host>/webhook`, served through a TLS proxy (see below).
 - **Webhook secret.** At least 16 bytes. Make one with `openssl rand -hex 32`.
-- **Repository permissions.** Checks: read and write. Pull requests: read. Metadata: read, which GitHub requires. Nothing else.
+- **Repository permissions.** Checks: read and write. Pull requests: read, or read and write if the App opens runner pull requests. Metadata: read, which GitHub requires. Nothing else.
 - **Organization and account permissions.** None.
 - **Events.** Pull request only. The App answers `ping` and ignores every other event.
 - **Where it can be installed.** Only on this account.
@@ -25,6 +27,7 @@ Then do the following.
 4. Have a Zentri admin create one integration token with the `checks:read` scope, through `POST /v1/integration-tokens`. The token belongs to the organization, so it serves every project in the repo map. Save it to a file and run `chmod 600` on it.
 5. Write the repo map.
 6. In each repository's branch protection or ruleset, require the status check `zentri/merge-check` from this App.
+7. To open runner pull requests, have the admin create a second integration token with the `runs:pr` scope, save it to its own file with `chmod 600`, and pass it as `-pr-token-file`.
 
 ## Configuration
 
@@ -38,12 +41,14 @@ Every setting is a flag or an environment variable. A flag wins over its variabl
 | `-server` | `ZENTRI_SERVER` | none | The coordinator URL. |
 | `-integration-token-file` | `ZENTRI_INTEGRATION_TOKEN_FILE` | none | A `zt_i_` integration token with `checks:read`. |
 | `-repo-map-file` | `ZENTRI_GITHUB_REPO_MAP_FILE` | none | The repo map. |
+| `-pr-token-file` | `ZENTRI_GITHUB_PR_TOKEN_FILE` | none | Optional. A `zt_i_` integration token with `runs:pr`. Given, the App opens runner pull requests. |
+| `-poll-interval` | `ZENTRI_GITHUB_POLL_INTERVAL` | `20s` | The wait between polls for runner pull requests, from `5s` to `10m`. |
 | `-github-api-url` | `ZENTRI_GITHUB_API_URL` | `https://api.github.com` | The REST API base, such as `https://ghe.example.com/api/v3` for GitHub Enterprise Server. |
 | `-addr` | `ZENTRI_GITHUB_CHECK_ADDR` | `127.0.0.1:8090` | The address to listen on. |
 
 The App refuses to start when a setting is missing or wrong, and it names every problem at once.
 
-- The key, the webhook secret, and the token must be regular files that others cannot read or write. Run `chmod 600` on each. Group read is allowed.
+- The key, the webhook secret, and the tokens must be regular files that others cannot read or write. Run `chmod 600` on each. Group read is allowed.
 - The repo map must be a regular file that others cannot write.
 - URLs must use `https`. Plain `http` is allowed only to a loopback host. A URL cannot hold a user, a query, or a fragment.
 - Proxy variables such as `HTTPS_PROXY` are ignored, so a token reaches only the configured hosts. Redirects are never followed.
@@ -84,7 +89,7 @@ It listens on `127.0.0.1:8090` and serves two paths.
 - `POST /webhook` takes GitHub deliveries.
 - `GET /healthz` answers `ok`.
 
-Put a TLS proxy in front of it, such as Caddy or nginx, and expose only `/webhook`. It logs JSON to stderr. It never logs a request body, a token, the JWT, or the webhook secret. `SIGINT` or `SIGTERM` stops new deliveries and waits for running checks.
+Put a TLS proxy in front of it, such as Caddy or nginx, and expose only `/webhook`. It logs JSON to stderr. It never logs a request body, a token, the JWT, or the webhook secret. `SIGINT` or `SIGTERM` stops new deliveries and polls, and waits for running checks and the pull request in hand.
 
 ## How a delivery is handled
 
@@ -107,3 +112,13 @@ The check itself works as follows.
 The check run fails when the App cannot list the files, or when the coordinator refuses the call, sends a bad reply, or does not answer after two retries. It never sets `neutral`, because GitHub counts a neutral check as passing a required check.
 
 To run the check again, push a commit or redeliver the webhook from the App's advanced settings. The Re-run button on the check does nothing yet, because the App does not handle `check_run` events.
+
+## Runner pull requests
+
+With `-pr-token-file`, the App polls the coordinator every `-poll-interval` for pull requests of runner runs that finished `done` or `needs_human` with their branch. The coordinator never calls the App. For each leased row the App does the following.
+
+1. It checks that the branch is the session's own, `zentri/<slug>-<last 8 characters of the session ID>`. Any other branch fails the row.
+2. It looks up the one repository the repo map names for the row's project. A project that no repository or several map to is retried, so a fix to the map takes effect.
+3. It finds the App's installation on that repository, and asks for an installation token narrowed to the repository and to pull requests write and metadata read.
+4. If the branch already has a pull request, open or closed, it reports that one. Otherwise it opens one from the branch onto the default branch, with the coordinator's title and report body, as a draft when the coordinator says so, and with maintainers unable to push to the branch.
+5. It acks the row `opened` with the number and URL, `failed` when GitHub refuses with 422, or `retry` for any other error. The coordinator retries after 1 minute, doubling up to 1 hour, and gives up after 12 attempts. The intent's owner gets the link as the notice `run_pr_opened`.

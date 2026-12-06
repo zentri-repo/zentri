@@ -118,6 +118,14 @@ func newCast(t *testing.T) *cast {
 	c.decision = d.ID
 	c.trigger = c.newTrigger(t, "walk")
 	c.runner, c.runnerTok = c.newRunner(t, "walk")
+	// A pending pull request for session S, so its ack path names a row.
+	if _, err := w.Owner.Exec(testdb.Ctx(t), `
+		INSERT INTO run_pull_requests (session_id, org_id, project_id, intent_id, branch, outcome, status,
+			attempts, next_attempt_at, created_at)
+		SELECT s.id, p.org_id, s.project_id, $2, $3, 'done', 'pending', 0, now(), now()
+		FROM sessions s JOIN projects p ON p.id = s.project_id WHERE s.id = $1`, c.session, c.intent, "zentri/walk-"+c.session.String()[28:]); err != nil {
+		t.Fatalf("the session's pull request: %v", err)
+	}
 	return c
 }
 
@@ -282,6 +290,10 @@ func TestAuthorizationEveryRoute(t *testing.T) {
 		"dispatchIntent":         "1 1 1 0 0 0 0 0 0 0 0",
 		"getDispatchSettings":    "1 1 1 1 1 1 0 0 0 0 0",
 		"updateDispatchSettings": "1 1 0 0 0 0 0 0 0 0 0",
+		// Only the GitHub App's runs:pr token opens runner pull requests
+		// (ADR-0019, D3).
+		"leaseRunPullRequests": "0 0 0 0 0 0 0 0 0 0 0",
+		"ackRunPullRequest":    "0 0 0 0 0 0 0 0 0 0 0",
 	}
 	withLicense := newLicensed(t, c.w, nil)
 

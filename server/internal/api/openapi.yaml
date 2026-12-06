@@ -311,7 +311,7 @@ paths:
               required: [label, scope]
               properties:
                 label: { type: string, minLength: 1, maxLength: 100 }
-                scope: { type: string, enum: ["slack:act-as-verified-user", "checks:read", "metrics:read", "budgets:report"] }
+                scope: { type: string, enum: ["slack:act-as-verified-user", "checks:read", "metrics:read", "budgets:report", "runs:pr"] }
       responses:
         "201":
           description: The token. It is shown only in this response.
@@ -2217,6 +2217,65 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         "429": { $ref: "#/components/responses/TooMany" }
+  /v1/integrations/github/pull-requests/lease:
+    post:
+      operationId: leaseRunPullRequests
+      tags: [runners]
+      summary: Lease runner pull requests to open (the GitHub App, runs:pr)
+      description: |
+        A runner run that ended `done` or `needs_human` with a pushed branch
+        waits here for the GitHub App (ADR-0019, D3). Each leased row gets a
+        fresh `lease_id` and one more attempt. A row whose lease runs out is
+        due again. A row that used its 12th attempt without an ack becomes
+        `dead`. `title`, `body`, and `draft` come from the session's report
+        (ADR-0020) when the row is leased.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RunPRLeaseInput" }
+      responses:
+        "200":
+          description: The leased rows, soonest due first. The list may be empty.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunPRLeased" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/integrations/github/pull-requests/{session_id}/ack:
+    post:
+      operationId: ackRunPullRequest
+      tags: [runners]
+      summary: Report how one leased pull request went (the GitHub App, runs:pr)
+      description: |
+        `opened` closes the row with the pull request's number and URL, and
+        tells the intent's owner with a `run_pr_opened` notice. `retry` sets
+        the next attempt one minute after the first, doubling per attempt up
+        to an hour. `failed`, or a retry of the 12th attempt, makes it
+        `dead`. A lease ID that is no longer current gets 409 `lease_lost`.
+        An ack of a closed row, or a repeated ack, changes nothing and
+        returns the row's state.
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RunPRAckInput" }
+      responses:
+        "200":
+          description: The row's state after the ack.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunPRAckResult" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooMany" }
   /v1/admin/license:
     get:
       operationId: getLicense
@@ -3085,7 +3144,8 @@ components:
       type: string
       enum: [claim_conflict, intent_escalated, intent_watcher, unclaimed_edit, note, overlap_symbol, overlap_plan,
              symbol_near_duplicate, intent_unblocked, question_asked, question_escalated, question_answered,
-             question_expired, decision_pending, decision_decided, claim_released, dispatch_expired, run_lost, run_finished]
+             question_expired, decision_pending, decision_decided, claim_released, dispatch_expired, run_lost, run_finished,
+             run_pr_opened]
     UserNotice:
       type: object
       required: [id, kind, payload, created_at]
@@ -4044,6 +4104,53 @@ components:
       required: [status]
       properties:
         status: { $ref: "#/components/schemas/DeliveryStatus" }
+        next_attempt_at: { type: string, format: date-time, description: "When a pending row is due again." }
+    RunPRLeaseInput:
+      type: object
+      required: [max, lease_seconds]
+      additionalProperties: false
+      properties:
+        max: { type: integer, minimum: 1, maximum: 20 }
+        lease_seconds: { type: integer, minimum: 30, maximum: 600 }
+    RunPR:
+      type: object
+      required: [session_id, lease_id, attempt, project_id, intent_id, branch, outcome, created_at, title, body, draft]
+      properties:
+        session_id: { type: string, format: uuid }
+        lease_id: { type: string, format: uuid }
+        attempt: { type: integer, minimum: 1, maximum: 12, description: "Leases so far, this one included." }
+        project_id: { type: string, format: uuid }
+        intent_id: { type: string, format: uuid }
+        branch: { type: string, pattern: "^zentri/[a-z0-9-]{1,200}-[0-9a-f]{8}$", description: "The session's own branch, which the runner pushed." }
+        outcome: { type: string, enum: [done, needs_human] }
+        created_at: { type: string, format: date-time }
+        title: { type: string, maxLength: 480, description: "The intent's summary on one line, at most 120 characters, or the branch." }
+        body: { type: string, description: "The session's report markdown (ADR-0020), at most 60,000 bytes." }
+        draft: { type: boolean, description: "The run needs a person, or the report lists something to settle before merging." }
+    RunPRLeased:
+      type: object
+      required: [pull_requests]
+      properties:
+        pull_requests:
+          type: array
+          items: { $ref: "#/components/schemas/RunPR" }
+    RunPRStatus:
+      type: string
+      enum: [pending, opened, dead]
+    RunPRAckInput:
+      type: object
+      required: [lease_id, outcome]
+      additionalProperties: false
+      properties:
+        lease_id: { type: string, format: uuid }
+        outcome: { type: string, enum: [opened, retry, failed] }
+        number: { type: integer, minimum: 1, description: "With opened only: the pull request's number." }
+        url: { type: string, maxLength: 2048, description: "With opened only: the pull request's https URL." }
+    RunPRAckResult:
+      type: object
+      required: [status]
+      properties:
+        status: { $ref: "#/components/schemas/RunPRStatus" }
         next_attempt_at: { type: string, format: date-time, description: "When a pending row is due again." }
     LicenseFile:
       type: object

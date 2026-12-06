@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"zentri.dev/zentri/integrations/github-check/app"
 )
@@ -71,6 +72,23 @@ func TestLoadConfig(t *testing.T) {
 	}
 	if p, ok := cfg.Repos.Project(app.Repo{Owner: "acme", Name: "api"}); !ok || p != testProject {
 		t.Fatalf("repo map = %v %v", p, ok)
+	}
+	// Without a runs:pr token the App opens no pull requests.
+	if cfg.PRToken.Reveal() != "" || cfg.PollInterval != app.DefaultPollInterval {
+		t.Fatalf("opener settings = %q %s", cfg.PRToken.Reveal(), cfg.PollInterval)
+	}
+}
+
+func TestLoadConfigOpener(t *testing.T) {
+	files := newConfigFiles(t)
+	env := files.env()
+	env[app.EnvPRTokenFile] = writeFile(t, files.dir, "pr.token", "zt_i_PullRequests01\n", 0o600)
+	cfg, err := load(env, "-poll-interval", "45s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PRToken.Reveal() != "zt_i_PullRequests01" || cfg.PollInterval != 45*time.Second {
+		t.Fatalf("opener settings = %s", cfg.PollInterval)
 	}
 }
 
@@ -145,6 +163,10 @@ func TestLoadConfigRefuses(t *testing.T) {
 		"repo map bad":      {map[string]string{app.EnvRepoMapFile: writeFile(t, files.dir, "r1.json", `{"repos":{}}`, 0o600)}, "unknown field"},
 		"repo map writable": {map[string]string{app.EnvRepoMapFile: writeFile(t, files.dir, "r2.json", `{"repositories":{"a/b":"`+testProject+`"}}`, 0o666)}, "others cannot write"},
 		"repo map missing":  {map[string]string{app.EnvRepoMapFile: filepath.Join(files.dir, "none.json")}, "no such file"},
+		"pr token kind":     {map[string]string{app.EnvPRTokenFile: writeFile(t, files.dir, "p1", "zt_s_SENTINELsession", 0o600)}, "not a zt_i_"},
+		"pr token readable": {map[string]string{app.EnvPRTokenFile: writeFile(t, files.dir, "p2", "zt_i_SENTINEL", 0o604)}, "chmod 600"},
+		"poll too fast":     {map[string]string{app.EnvPollInterval: "1s"}, "-poll-interval"},
+		"poll not duration": {map[string]string{app.EnvPollInterval: "soon"}, "-poll-interval"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

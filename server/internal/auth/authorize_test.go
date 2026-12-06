@@ -148,6 +148,8 @@ var expected = map[Action]string{
 	RunnerLease:            "............F.",
 	RunnerHeartbeat:        "............F.",
 	RunnerReport:           "............F.",
+	RunPullRequestsLease:   "..............",
+	RunPullRequestsAck:     "..............",
 	RunnerProvidersReport:  "............F.",
 	RunnerMappingSet:       "FFFFF.........",
 	IntentsDispatch:        "FFFF..........",
@@ -406,6 +408,27 @@ func TestSlackBotActionsNeedTheSlackScope(t *testing.T) {
 	for _, a := range []Action{SlackLinkCreate, SlackDeliveriesLease, SlackDeliveriesAck} {
 		if g := Authorize(bot, a, res); g != Full {
 			t.Errorf("%s: the Slack bot got %v", a, g)
+		}
+		if g := Authorize(checker, a, res); g != Deny {
+			t.Errorf("%s: a checks:read integration got %v", a, g)
+		}
+		if g := Authorize(admin, a, res); g != Deny {
+			t.Errorf("%s: an admin token got %v", a, g)
+		}
+	}
+}
+
+// The GitHub App's pull request actions need runs:pr on an integration
+// token, and nothing else grants them.
+func TestRunPullRequestActionsNeedTheRunsPRScope(t *testing.T) {
+	f := newFixture()
+	res := Resource{OrgID: f.org}
+	app := Principal{Kind: domain.TokenIntegration, OrgID: f.org, Scopes: []string{ScopeRunsPR}}
+	checker := Principal{Kind: domain.TokenIntegration, OrgID: f.org, Scopes: []string{ScopeChecksRead}}
+	admin := f.principals()["admin-token"]
+	for _, a := range []Action{RunPullRequestsLease, RunPullRequestsAck} {
+		if g := Authorize(app, a, res); g != Full {
+			t.Errorf("%s: the GitHub App got %v", a, g)
 		}
 		if g := Authorize(checker, a, res); g != Deny {
 			t.Errorf("%s: a checks:read integration got %v", a, g)
