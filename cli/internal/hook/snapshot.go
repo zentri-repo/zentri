@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -36,11 +38,31 @@ const (
 
 var commitPattern = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 
-// snapshotDiff is the git diff every part of a snapshot comes from: the
-// index against the base commit, one plain path per file, no program the
-// repository configures, and the default a/ b/ prefixes whatever the config
-// says.
-var snapshotDiff = []string{"diff", "--cached", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color"}
+// snapshotDiff is the git diff every part of a snapshot comes from: one
+// plain path per file, no program the repository configures, and the
+// default a/ b/ prefixes whatever the config says. It compares the base
+// commit with the working tree; with --cached, with the index.
+var snapshotDiff = []string{"diff", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color"}
+
+// snapshotSource is what a snapshot compares with the base commit.
+type snapshotSource int
+
+const (
+	// staged is the index, which a commit is about to record.
+	staged snapshotSource = iota
+	// working is every tracked file as it is on disk, staged or not. A file
+	// git does not track is left out until it is added, so an untracked
+	// secret such as a .env file never leaves the machine.
+	working
+)
+
+func (src snapshotSource) diff(extra ...string) []string {
+	args := append([]string{}, snapshotDiff...)
+	if src == staged {
+		args = append(args, "--cached")
+	}
+	return append(args, extra...)
+}
 
 // changedFile is one numstat entry with the path as git spells it, which
 // finds its blobs.
@@ -52,8 +74,8 @@ type changedFile struct {
 // sendSnapshot posts the session's snapshot and prints the overlaps the
 // coordinator found. Parsing stops at parseUntil. Every failure is one
 // warning, and nothing here stops the commit.
-func (env Env) sendSnapshot(ctx context.Context, root string, parseUntil time.Time) {
-	in, err := env.buildSnapshot(ctx, root, parseUntil)
+func (env Env) sendSnapshot(ctx context.Context, root string, src snapshotSource, parseUntil time.Time) {
+	in, err := env.buildSnapshot(ctx, root, src, parseUntil)
 	if err == nil {
 		var res client.SnapshotResult
 		if res, err = env.Coordinator.CreateSnapshot(ctx, env.SessionID, in); err == nil {
@@ -67,9 +89,9 @@ func (env Env) sendSnapshot(ctx context.Context, root string, parseUntil time.Ti
 	env.warn("snapshot not sent: %s", oneLine(err.Error(), 300))
 }
 
-// buildSnapshot reads the staged change against the session's base commit
-// and fits it into one request body.
-func (env Env) buildSnapshot(ctx context.Context, root string, parseUntil time.Time) (client.SnapshotInput, error) {
+// buildSnapshot reads the change from the session's base commit to src and
+// fits it into one request body.
+func (env Env) buildSnapshot(ctx context.Context, root string, src snapshotSource, parseUntil time.Time) (client.SnapshotInput, error) {
 	info, err := local.ReadSessionInfo(root)
 	if err != nil {
 		return client.SnapshotInput{}, fmt.Errorf("no base commit: %w", err)
@@ -78,16 +100,16 @@ func (env Env) buildSnapshot(ctx context.Context, root string, parseUntil time.T
 	if !commitPattern.MatchString(base) {
 		return client.SnapshotInput{}, fmt.Errorf("no base commit in %s", local.SessionInfoPath(root))
 	}
-	out, err := env.Git(ctx, root, append(snapshotDiff, "--numstat", "-z", base, "--")...)
+	out, err := env.Git(ctx, root, src.diff("--numstat", "-z", base, "--")...)
 	if err != nil {
 		return client.SnapshotInput{}, fmt.Errorf("git diff --numstat: %w", err)
 	}
 	files := parseNumstat(out)
-	patch, err := env.Git(ctx, root, append(snapshotDiff, "--src-prefix=a/", "--dst-prefix=b/", base, "--")...)
+	patch, err := env.Git(ctx, root, src.diff("--src-prefix=a/", "--dst-prefix=b/", base, "--")...)
 	if err != nil {
 		return client.SnapshotInput{}, fmt.Errorf("git diff: %w", err)
 	}
-	syms := env.changedSymbols(ctx, root, base, files, parseUntil)
+	syms := env.changedSymbols(ctx, root, base, src, files, parseUntil)
 	entries := make([]client.NumstatEntry, len(files))
 	for i, f := range files {
 		entries[i] = f.entry
@@ -131,9 +153,9 @@ func parseNumstat(out []byte) []changedFile {
 }
 
 // changedSymbols parses each changed text file at the base commit and in
-// the index, until parseUntil or the snapshot's symbol limit. Records that
+// src, until parseUntil or the snapshot's symbol limit. Records that
 // fail Validate are dropped. Whatever goes wrong, it returns what it has.
-func (env Env) changedSymbols(ctx context.Context, root, base string, files []changedFile, parseUntil time.Time) []symbols.Symbol {
+func (env Env) changedSymbols(ctx context.Context, root, base string, src snapshotSource, files []changedFile, parseUntil time.Time) []symbols.Symbol {
 	changed := env.Symbols
 	if changed == nil {
 		changed = parse.Changed
@@ -159,7 +181,16 @@ func (env Env) changedSymbols(ctx context.Context, root, base string, files []ch
 		if ctx.Err() != nil || len(out) >= symbols.MaxPerSnapshot {
 			break
 		}
-		head, ok, err := blobs.get(":0:" + f.gitPath)
+		var (
+			head []byte
+			ok   bool
+			err  error
+		)
+		if src == working {
+			head, ok = readWorking(root, f.gitPath)
+		} else {
+			head, ok, err = blobs.get(":0:" + f.gitPath)
+		}
 		if err != nil {
 			break
 		}
@@ -391,4 +422,20 @@ func symbolText(s client.SymbolRef) string {
 		t += " in " + p
 	}
 	return t
+}
+
+// readWorking reads a tracked file from the working tree for parsing. ok is
+// false when it is gone, is not a regular file (a symlink could point out
+// of the worktree), or is larger than maxParsedBlob.
+func readWorking(root, gitPath string) ([]byte, bool) {
+	p := filepath.Join(root, filepath.FromSlash(gitPath))
+	fi, err := os.Lstat(p)
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() > maxParsedBlob {
+		return nil, false
+	}
+	b, err := os.ReadFile(p) //nolint:gosec // G304: a path git reported inside the session's worktree.
+	if err != nil || len(b) > maxParsedBlob {
+		return nil, false
+	}
+	return b, true
 }

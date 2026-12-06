@@ -357,3 +357,71 @@ func TestPreCommitKeepsTheSnapshotUnderTheBodyLimit(t *testing.T) {
 		})
 	}
 }
+
+// When Claude ends its turn, the working tree goes out, staged or not, so a
+// blocked session can read work that is not committed yet. A file git does
+// not track stays home: it may be a secret.
+func TestStopSendsTheWorkingTreeAgainstTheBaseCommit(t *testing.T) {
+	f, base := snapshotFixture(t)
+	p := &parsed{calls: map[string][2]*string{}}
+	f.symbols = p.fn
+	writeFile(t, filepath.Join(f.wt, "src", "new.go"), "package src // new\n")
+	gitT(t, f.wt, "add", "src/new.go")
+	writeFile(t, filepath.Join(f.wt, "src", "edit.go"), "package src // not staged\n")
+	writeFile(t, filepath.Join(f.wt, ".env"), "TOKEN=x\n")
+	if err := os.Remove(filepath.Join(f.wt, "src", "keep.go")); err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, f.wt, "rm", "-q", "--cached", "src/move.go")
+	if err := os.Remove(filepath.Join(f.wt, "src", "move.go")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/etc/hosts", filepath.Join(f.wt, "src", "move.go")); err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, f.wt, "add", "src/move.go")
+
+	out, errOut := f.run(ClaudeCode, Stop, `{"hook_event_name":"Stop","stop_hook_active":false}`)
+	if out != "" || strings.Contains(errOut, "snapshot not sent") {
+		t.Fatalf("stdout = %q, stderr = %q", out, errOut)
+	}
+	in := onlySnapshot(t, f)
+	if in.BaseCommit != base {
+		t.Errorf("base_commit = %q, want %q", in.BaseCommit, base)
+	}
+	got := map[string]bool{}
+	for _, e := range in.Numstat {
+		got[e.Path] = true
+	}
+	for _, want := range []string{"src/new.go", "src/edit.go", "src/keep.go", "src/move.go"} {
+		if !got[want] {
+			t.Errorf("numstat %v lacks %s", got, want)
+		}
+	}
+	if got[".env"] || strings.Contains(in.Patch, "TOKEN") {
+		t.Errorf("an untracked file was sent: %v", got)
+	}
+	if !strings.Contains(in.Patch, "+package src // not staged") {
+		t.Errorf("patch = %q", in.Patch)
+	}
+	if c := p.calls["src/edit.go"]; c[1] == nil || *c[1] != "package src // not staged\n" {
+		t.Errorf("parser saw edit.go as %v", c)
+	}
+	if _, ok := p.calls["src/move.go"]; ok {
+		t.Error("the parser read through a symlink")
+	}
+}
+
+func TestStopNeverBlocks(t *testing.T) {
+	f, _ := snapshotFixture(t)
+	f.coord.snapshot = func(context.Context, client.SnapshotInput) (client.SnapshotResult, error) {
+		return client.SnapshotResult{}, errors.New("boom")
+	}
+	out, errOut := f.run(ClaudeCode, Stop, `{}`)
+	if out != "" || !strings.Contains(errOut, "snapshot not sent") {
+		t.Fatalf("stdout = %q, stderr = %q", out, errOut)
+	}
+	if Valid(Codex, Stop) || Valid(OpenCode, Stop) {
+		t.Error("stop is wired for Claude Code only")
+	}
+}

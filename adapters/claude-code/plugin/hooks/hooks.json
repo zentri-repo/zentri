@@ -1,5 +1,5 @@
 {
-  "description": "Zentri claims each file before Claude edits it, checks what shell commands changed, and passes on notices from other sessions.",
+  "description": "Zentri claims each file before Claude edits it, checks what shell commands changed, passes on notices from other sessions, and shares the uncommitted diff when Claude ends its turn.",
   "hooks": {
     "PreToolUse": [
       {
@@ -43,6 +43,17 @@
           {
             "type": "command",
             "command": "@ZENTRI_SH@ hook claude-code prompt",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "@ZENTRI_SH@ hook claude-code stop",
             "timeout": 30
           }
         ]

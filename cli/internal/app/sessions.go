@@ -92,7 +92,9 @@ type sessionStatus struct {
 	Local  local.Record    `json:"local"`
 	Server *client.Session `json:"server,omitempty"`
 	Alive  bool            `json:"alive"`
-	Error  string          `json:"error,omitempty"`
+	// Notices are the session's notices its agent has not acknowledged.
+	Notices []client.Notice `json:"notices"`
+	Error   string          `json:"error,omitempty"`
 }
 
 type statusReport struct {
@@ -139,11 +141,16 @@ func (d Deps) status(ctx context.Context, arg string, asJSON bool) error {
 		if arg == "" && !live(r) {
 			continue
 		}
-		st := sessionStatus{Local: r}
+		st := sessionStatus{Local: r, Notices: []client.Notice{}}
 		if s, err := c.api.Session(ctx, r.SessionID); err != nil {
 			st.Error = err.Error()
 		} else {
 			st.Server = &s
+			if ns, err := c.api.SessionNotices(ctx, r.SessionID); err != nil {
+				st.Error = err.Error()
+			} else if ns != nil {
+				st.Notices = ns
+			}
 		}
 		if l, err := d.launcherFor(r.Launcher); err != nil {
 			st.Error = err.Error()
@@ -190,6 +197,13 @@ func (d Deps) status(ctx context.Context, arg string, asJSON bool) error {
 		}
 		if s.Error != "" {
 			fmt.Fprintf(w, "    error: %s\n", s.Error)
+		}
+		for _, n := range s.Notices {
+			count := ""
+			if n.Count > 1 {
+				count = fmt.Sprintf(" (x%d)", n.Count)
+			}
+			fmt.Fprintf(w, "    ! %s%s\n", truncate(n.Text, 160), count)
 		}
 	}
 	if len(rep.Notices) == 0 {

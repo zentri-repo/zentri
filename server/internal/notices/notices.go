@@ -32,6 +32,8 @@ type Notice struct {
 	SessionID uuid.UUID         `json:"session_id"`
 	Kind      domain.NoticeKind `json:"kind"`
 	Payload   json.RawMessage   `json:"payload"`
+	// Text is the notice in one line, as a digest shows it.
+	Text string `json:"text"`
 	// Count is how many times the same notice arrived before the session
 	// acknowledged it. Each repeat replaced the payload.
 	Count     int        `json:"count"`
@@ -48,6 +50,9 @@ func scanNotice(r pgx.CollectableRow) (Notice, error) {
 	var payload []byte
 	err := r.Scan(&n.ID, &n.SessionID, &kind, &payload, &n.Count, &n.CreatedAt, &n.AckedAt)
 	n.Kind, n.Payload = domain.NoticeKind(kind), payload
+	if err == nil {
+		n.Text = render(n.Kind, payload, MaxDigestLine)
+	}
 	return n, err
 }
 

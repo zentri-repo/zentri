@@ -39,6 +39,10 @@ type kindInfo struct {
 var registry = []kindInfo{
 	{domain.NoticeUnclaimedEdit, renderUnclaimedEdit},
 	{domain.NoticeClaimConflict, renderClaimConflict},
+	{domain.NoticeClaimReleased, func(p payload) string {
+		return fmt.Sprintf("%s session released %s, which you were refused. Claim it before you write it.",
+			p.From.name(), pathList(p.Paths))
+	}},
 	// An answer or a verdict unblocks the agent, so it comes next.
 	{domain.NoticeQuestionAnswered, renderQuestionAnswered},
 	{domain.NoticeDecisionDecided, renderDecisionDecided},

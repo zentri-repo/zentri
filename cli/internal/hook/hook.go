@@ -42,12 +42,16 @@ const (
 	SessionStart Event = "session-start"
 	Prompt       Event = "prompt"
 	PreCommit    Event = "pre-commit"
+	// Stop runs when the agent ends its turn. Claude Code only, for now.
+	Stop Event = "stop"
 )
 
 // Valid reports whether Zentri has a hook for this agent and event.
 func Valid(a Agent, e Event) bool {
 	switch a {
-	case ClaudeCode, Codex, OpenCode:
+	case ClaudeCode:
+		return e == PreEdit || e == PostShell || e == SessionStart || e == Prompt || e == Stop
+	case Codex, OpenCode:
 		return e == PreEdit || e == PostShell || e == SessionStart || e == Prompt
 	case Git:
 		return e == PreCommit
@@ -136,8 +140,32 @@ func Run(ctx context.Context, a Agent, e Event, env Env) error {
 		return render(env.Stdout, a, e, env.digest(ctx))
 	case PreCommit:
 		env.preCommit(ctx)
+	case Stop:
+		env.stop(ctx)
 	}
 	return nil
+}
+
+// stop sends a snapshot of the working tree when the agent ends its turn,
+// so other sessions can read work that is not committed yet. It prints
+// nothing on stdout, which tells the agent to stop as it meant to, and
+// every failure is one warning.
+func (env Env) stop(ctx context.Context) {
+	_, _ = io.Copy(io.Discard, io.LimitReader(env.Stdin, maxPayload))
+	if env.Coordinator == nil {
+		env.warn("stop: %s; no snapshot sent", errText(env.CoordinatorErr))
+		return
+	}
+	wt, err := openWorktree(env.Worktree)
+	if err != nil {
+		env.warn("stop: %v", err)
+		return
+	}
+	budget := env.Timings.Commit
+	start := time.Now()
+	ctx, cancel := context.WithDeadline(ctx, start.Add(budget))
+	defer cancel()
+	env.sendSnapshot(ctx, wt.root, working, start.Add(budget-budget/5))
 }
 
 // decide runs pre-edit under a hard deadline and turns a panic into a deny,
@@ -292,7 +320,7 @@ func retryable(err error) bool {
 }
 
 // postShell claims every file the worktree shows as changed, flagged as
-// already edited. It never blocks: a held file becomes an instruction to
+// already edited, except build output. It never blocks: a held file becomes an instruction to
 // revert it.
 func (env Env) postShell(ctx context.Context) Outcome {
 	_, _ = io.Copy(io.Discard, io.LimitReader(env.Stdin, maxPayload))
@@ -312,6 +340,7 @@ func (env Env) postShell(ctx context.Context) Outcome {
 	if err != nil {
 		env.warn("post-shell: %v", err)
 	}
+	claims = slices.DeleteFunc(claims, generated)
 	held, digest := env.claimEdited(ctx, claims, "post-shell")
 	if len(held) == 0 {
 		return Outcome{Context: digest}
@@ -424,7 +453,7 @@ func (env Env) commitCheck(ctx context.Context, claimsBy, snapshotBy, parseBy ti
 	}
 	snapCtx, cancel := context.WithDeadline(ctx, snapshotBy)
 	defer cancel()
-	env.sendSnapshot(snapCtx, wt.root, parseBy)
+	env.sendSnapshot(snapCtx, wt.root, staged, parseBy)
 }
 
 func (env Env) checkStaged(ctx context.Context, wt worktree, cwd, top string) {

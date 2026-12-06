@@ -286,6 +286,86 @@ func TestUnclaimedEditNotifiesBoth(t *testing.T) {
 	verifyChain(t, w)
 }
 
+// A session that was refused a path, or edited it while another held it,
+// hears when the path is free, whether its holder releases it or lets it
+// expire. A session that already ended does not.
+func TestReleaseTellsTheSessionsThatWereRefused(t *testing.T) {
+	w := testdb.NewWorld(t)
+	rs := startSessions(t, w, 4)
+	a, b, c, d := rs[0], rs[1], rs[2], rs[3]
+	ctx := testdb.Ctx(t)
+	request := func(r racer, edited bool, paths ...string) {
+		t.Helper()
+		if _, err := w.Claims.Request(ctx, r.caller.P.Actor(), r.id, paths, claims.Options{AlreadyEdited: edited}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	released := func(r racer) []string {
+		t.Helper()
+		ns, err := w.Notices.List(ctx, r.id, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, n := range ns {
+			if n.Kind != domain.NoticeClaimReleased {
+				continue
+			}
+			var p struct {
+				Paths []string `json:"paths"`
+				From  struct {
+					SessionID uuid.UUID `json:"session_id"`
+				} `json:"from"`
+			}
+			if err := json.Unmarshal(n.Payload, &p); err != nil {
+				t.Fatal(err)
+			}
+			if p.From.SessionID != a.id {
+				t.Errorf("claim_released from %s, want %s", p.From.SessionID, a.id)
+			}
+			out = append(out, p.Paths...)
+		}
+		return out
+	}
+
+	request(a, false, "x.go", "y.go")
+	request(b, false, "y.go")
+	request(c, true, "x.go")
+	request(d, false, "y.go")
+	if _, err := w.Owner.Exec(ctx, `UPDATE sessions SET status = 'done', ended_at = now() WHERE id = $1`, d.id); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := w.Claims.Release(ctx, a.caller.P.Actor(), a.id, []string{"y.go"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := released(b); fmt.Sprint(got) != "[y.go]" {
+		t.Errorf("b heard %v released, want [y.go]", got)
+	}
+	if got := released(c); len(got) != 0 {
+		t.Errorf("c heard %v released before x.go was, want nothing", got)
+	}
+	if got := released(d); len(got) != 0 {
+		t.Errorf("ended session d heard %v released, want nothing", got)
+	}
+	digest, err := w.Notices.Digest(ctx, b.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "- @eng's session released y.go, which you were refused."; !strings.Contains(digest, want) {
+		t.Errorf("b digest = %q, want %q", digest, want)
+	}
+
+	w.Clock.Advance(claims.DefaultTTL + time.Second)
+	if _, err := w.Claims.ExpireDue(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := released(c); fmt.Sprint(got) != "[x.go]" {
+		t.Errorf("c heard %v released after x.go expired, want [x.go]", got)
+	}
+	verifyChain(t, w)
+}
+
 func TestClaimTTLExpiry(t *testing.T) {
 	w := testdb.NewWorld(t)
 	rs := startSessions(t, w, 2)

@@ -114,7 +114,9 @@ Attach with: zt attach 8d918b06
 
 `zt` registered the task as an intent, checked it against existing work, made a worktree on a new branch, and started `claude` in a detached tmux session. It also wrote the Claude Code kit into the worktree, so the agent claims each file before it edits it.
 
-To watch the agent, run `zt attach 8d918b06`. A session ID is the full ID or its last 4 or more characters. `zt status` shows your sessions and notices, and `zt ls` lists the project's intents.
+To watch the agent, run `zt attach 8d918b06`. A session ID is the full ID or its last 4 or more characters. `zt status` shows your sessions, the notices each agent has not read yet, and your own notices. `zt ls` lists the project's intents.
+
+Claude Code asks whether you trust a folder the first time it opens it, and each worktree is a new folder. Until you answer, the agent waits at that prompt and does not start the task. Run `zt attach` and accept the prompt yourself. Zentri does not answer it for you.
 
 ## 6. Start the same task as ben
 

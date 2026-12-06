@@ -93,3 +93,26 @@ func realPath(p string) string {
 		cur = parent
 	}
 }
+
+// generatedDirs and generatedExts name build output and tool caches that a
+// shell command leaves behind even in a repository without a .gitignore.
+// post-shell skips them: claiming them only blocks other sessions' builds.
+var generatedDirs = map[string]bool{
+	"__pycache__": true, ".pytest_cache": true, ".mypy_cache": true, ".ruff_cache": true,
+	".tox": true, "node_modules": true, ".next": true, ".turbo": true, ".gradle": true,
+}
+
+var generatedExts = map[string]bool{".pyc": true, ".pyo": true, ".class": true}
+
+// generated reports whether a repository-relative path is build output.
+func generated(rel string) bool {
+	if generatedExts[strings.ToLower(filepath.Ext(rel))] || filepath.Base(rel) == ".DS_Store" {
+		return true
+	}
+	for _, s := range strings.Split(rel, "/") {
+		if generatedDirs[s] {
+			return true
+		}
+	}
+	return false
+}

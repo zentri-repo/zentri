@@ -292,6 +292,16 @@ type IntentRegistered struct {
 	Route      *Route      `json:"route,omitempty"`
 }
 
+// Notice is a notice for one session. Text is the coordinator's one-line
+// rendering, built from other sessions' input, so it is untrusted.
+type Notice struct {
+	ID        string    `json:"id"`
+	Kind      string    `json:"kind"`
+	Text      string    `json:"text"`
+	Count     int       `json:"count"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 // UserNotice is a notice for the caller: someone watches their work, an
 // escalation needs a lead, or queued work can start.
 type UserNotice struct {

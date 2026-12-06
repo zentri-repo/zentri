@@ -57,6 +57,7 @@ No kit file holds the session token. `zentri` reads it from the file that `ZENTR
 | `PostToolUse` | `Bash` | Runs `post-shell`. It claims the files the command changed and tells Claude to revert any that another session holds. |
 | `SessionStart` | The session's start | Passes on notices from other sessions. |
 | `UserPromptSubmit` | Each prompt | Passes on new notices. |
+| `Stop` | The end of each Claude turn | Runs `stop`. It sends the worktree's tracked, uncommitted changes against the base commit as a snapshot, so overlap checks and `zentri_get_session_diff` see work before the first commit. Untracked files are not sent. It never blocks the turn. |
 
 Each hook has a 30 second timeout. The pre-edit hook retries an unreachable coordinator for 8 seconds, then denies the edit. A held file is denied with a message that names the holder:
 

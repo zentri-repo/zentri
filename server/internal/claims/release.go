@@ -12,6 +12,7 @@ import (
 
 	"zentri.dev/zentri/server/internal/audit"
 	"zentri.dev/zentri/server/internal/domain"
+	"zentri.dev/zentri/server/internal/notices"
 	"zentri.dev/zentri/server/internal/store"
 )
 
@@ -75,7 +76,55 @@ func release(ctx context.Context, tx pgx.Tx, sessionID uuid.UUID, want []string,
 		return nil, fmt.Errorf("claims: release: %w", err)
 	}
 	sortPaths(out)
-	return out, nil
+	return out, notifyReleased(ctx, tx, now, sessionID, out)
+}
+
+// notifyReleased tells every live session that was refused one of paths by
+// sessionID, or edited one while sessionID held it, that the path is free.
+// The holder's own conflict notices name those sessions, so the lookup
+// stays on the holder's rows.
+func notifyReleased(ctx context.Context, tx pgx.Tx, now time.Time, sessionID uuid.UUID, paths []string) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `
+		WITH asked AS (
+			SELECT (COALESCE(n.payload->'requester', n.payload->'editor')->>'session_id')::uuid AS sid, p.path
+			FROM notices n, jsonb_array_elements_text(n.payload->'paths') AS p(path)
+			WHERE n.session_id = $1 AND n.kind IN ('claim_conflict', 'unclaimed_edit')
+			  AND n.payload->>'role' = 'holder' AND p.path = ANY($2)
+		)
+		SELECT a.sid, array_agg(DISTINCT a.path), u.handle
+		FROM asked a
+		JOIN sessions s ON s.id = a.sid
+		JOIN sessions h ON h.id = $1
+		JOIN users u ON u.id = h.user_id
+		WHERE a.sid <> $1 AND s.status NOT IN ('done', 'failed', 'abandoned')
+		GROUP BY a.sid, u.handle
+		ORDER BY a.sid`, sessionID, paths)
+	if err != nil {
+		return fmt.Errorf("claims: released notices: %w", err)
+	}
+	type waiter struct {
+		sid    uuid.UUID
+		paths  []string
+		handle string
+	}
+	waiters, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (waiter, error) {
+		var w waiter
+		return w, r.Scan(&w.sid, &w.paths, &w.handle)
+	})
+	if err != nil {
+		return fmt.Errorf("claims: released notices: %w", err)
+	}
+	for _, w := range waiters {
+		sortPaths(w.paths)
+		if err := notices.Insert(ctx, tx, now, w.sid, domain.NoticeClaimReleased, notices.DedupKey("released", sessionID, w.paths),
+			map[string]any{"paths": w.paths, "from": map[string]any{"session_id": sessionID, "user_handle": w.handle}}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func releaseEntry(now time.Time, actor audit.Actor, projectID, sessionID uuid.UUID, reason domain.ReleaseReason, released []string) audit.Entry {
@@ -146,6 +195,9 @@ func (s *Service) ExpireDue(ctx context.Context) (int, error) {
 			ps := groups[k]
 			sortPaths(ps)
 			l.Add(releaseEntry(now, audit.System, k.project, k.session, domain.ReleaseExpired, ps))
+			if err := notifyReleased(ctx, tx, now, k.session, ps); err != nil {
+				return err
+			}
 		}
 		return l.Flush(ctx, tx)
 	})
