@@ -26,7 +26,6 @@ import (
 func snapshotFixture(t *testing.T) (*fixture, string) {
 	t.Helper()
 	f := gitFixture(t)
-	f.tim.Commit = 10 * time.Second
 	base := gitOut(t, f.wt, "rev-parse", "HEAD")
 	writeFile(t, filepath.Join(f.wt, ".zentri", ".gitignore"), "*\n")
 	if err := local.WriteSessionInfo(f.wt, local.SessionInfo{SessionID: sid, BaseCommit: base}); err != nil {
