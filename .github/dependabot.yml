@@ -40,5 +40,10 @@ updates:
     directories: ["/integrations/slack-bot", "/web/accounts", "/web/site", "/web/docs"]
     schedule:
       interval: weekly
+    ignore:
+      # Every project runs on Node 22 (see each package.json engines), so
+      # its types stay on 22. Bump this together with the engines field.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: build(deps)
