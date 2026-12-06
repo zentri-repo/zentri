@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-05
+
+The first stable release. Everything below this heading ships in it. Install it with `curl -fsSL https://get.zentri.dev | sh`, `brew install --cask zentri-repo/tap/zentri`, or the image `ghcr.io/zentri-repo/zentri-server:0.1.2`. The [release notes](docs/release/v0.1.2.md) cover install, verification, and known limitations.
+
+### Fixed
+
+- The release workflow releases the tag that triggered it (`GORELEASER_CURRENT_TAG`). `v0.1.0` shared a commit with `v0.1.0-rc.1`, so GoReleaser rebuilt the candidate: it re-pushed the `0.1.0-rc.1` image, now signed by the `v0.1.0` run, and failed before making a release.
+- The Homebrew cask's tap token is templated as `{{ .Env.HOMEBREW_TAP_TOKEN }}`, the only form GoReleaser accepts. `v0.1.1` published its archives and images and then failed at the cask push, so it has no cask.
+- Five `go/allocation-size-overflow` CodeQL alerts in `pkg/launcher`: five `make` calls no longer take a capacity hint computed by adding lengths.
+
 ### Changed
 
 - The `zentri.dev` home page tells one team's story instead of the mechanics: the shared goal, the collisions today, everyone around one record, what Zentri is built to give, and one feature's day across Slack and the terminal, drawn in inline SVG and CSS. A unit test holds every line Zentri says in that story to the CLI, hook, coordinator, and Slack bot sources.
@@ -203,4 +213,5 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `scripts/e2e-m5b.sh` no longer fails when a pending-request key starts with a dash.
 
-[Unreleased]: https://github.com/zentri-repo/zentri/commits/main
+[Unreleased]: https://github.com/zentri-repo/zentri/compare/v0.1.2...main
+[0.1.2]: https://github.com/zentri-repo/zentri/releases/tag/v0.1.2
