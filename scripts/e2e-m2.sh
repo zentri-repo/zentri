@@ -286,7 +286,7 @@ jq -e --arg a "$ana_intent" '[.intents[] | select(.user_handle == "ben")] |
   fail "zt ls --json as ben: $(out ls-ben)"
 zt_as ana status-ana status --json
 want_code 0 status-ana
-jq -e '[.. | objects | select(.kind? == "intent_watcher")] | length == 1' "$tmp/out/status-ana.out" >/dev/null ||
+jq -e '[.notices[] | select(.kind == "intent_watcher")] | length == 1' "$tmp/out/status-ana.out" >/dev/null ||
   fail "ana has no intent_watcher notice: $(out status-ana)"
 echo "--yes joins as watcher, launches nothing, and ana is told ben is watching"
 
