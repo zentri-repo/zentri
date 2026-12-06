@@ -63,7 +63,7 @@ Each denial names the holder, so the agent knows whom to ask. The coordinator al
 | `claim_conflict` | A claim is denied before an edit.                              | `<path> is held by @ana's session. Do not write it another way.`                                      | `@ben's session asked for <path>, which you hold. Release it when you are done.`                     |
 | `unclaimed_edit` | A claim with `already_edited` is denied. The file has changed. | `You edited <path>, which @ana's session holds. Do not edit it again until that session releases it.` | `@ben's session edited <path>, which you hold, without a claim. Check the file before you write it.` |
 
-When the holder releases the path, or its claim expires, every live session that was refused it or edited it gets a `claim_released` notice: `@ana's session released <path>, which you were refused. Claim it before you write it.` A session that already ended gets none.
+When the holder releases the path, or its claim expires, every live session that was refused it or edited it gets a `claim_released` notice: `@ana's session released <path>, which you were refused. Claim it before you write it.` A session that already ended gets none. The same step acknowledges that session's earlier notice saying the holder had the path, once every path in that notice is free.
 
 Notices reach the agent in a short digest at the end of hook output and tool results. [Live overlap detection](/concepts/live-overlap/#the-notice-digest) describes the digest.
 
