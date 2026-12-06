@@ -82,7 +82,9 @@ func release(ctx context.Context, tx pgx.Tx, sessionID uuid.UUID, want []string,
 // notifyReleased tells every live session that was refused one of paths by
 // sessionID, or edited one while sessionID held it, that the path is free.
 // The holder's own conflict notices name those sessions, so the lookup
-// stays on the holder's rows.
+// stays on the holder's rows. It also acknowledges each such session's own
+// conflict notices about sessionID whose paths are all free now, so the
+// session does not see "held" next to "released".
 func notifyReleased(ctx context.Context, tx pgx.Tx, now time.Time, sessionID uuid.UUID, paths []string) error {
 	if len(paths) == 0 {
 		return nil
@@ -123,6 +125,22 @@ func notifyReleased(ctx context.Context, tx pgx.Tx, now time.Time, sessionID uui
 			map[string]any{"paths": w.paths, "from": map[string]any{"session_id": sessionID, "user_handle": w.handle}}); err != nil {
 			return err
 		}
+	}
+	if len(waiters) == 0 {
+		return nil
+	}
+	sids := make([]uuid.UUID, len(waiters))
+	for i, w := range waiters {
+		sids[i] = w.sid
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE notices SET acked_at = $4
+		WHERE session_id = ANY($3) AND acked_at IS NULL
+		  AND kind IN ('claim_conflict', 'unclaimed_edit')
+		  AND payload->>'role' IN ('requester', 'editor')
+		  AND payload->'holder'->>'session_id' = $1::text
+		  AND payload->'paths' <@ to_jsonb($2::text[])`, sessionID, paths, sids, now); err != nil {
+		return fmt.Errorf("claims: settle conflict notices: %w", err)
 	}
 	return nil
 }

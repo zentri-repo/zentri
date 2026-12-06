@@ -327,6 +327,20 @@ func TestReleaseTellsTheSessionsThatWereRefused(t *testing.T) {
 		}
 		return out
 	}
+	unacked := func(r racer, kind domain.NoticeKind) int {
+		t.Helper()
+		ns, err := w.Notices.List(ctx, r.id, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, x := range ns {
+			if x.Kind == kind {
+				n++
+			}
+		}
+		return n
+	}
 
 	request(a, false, "x.go", "y.go")
 	request(b, false, "y.go")
@@ -341,6 +355,12 @@ func TestReleaseTellsTheSessionsThatWereRefused(t *testing.T) {
 	}
 	if got := released(b); fmt.Sprint(got) != "[y.go]" {
 		t.Errorf("b heard %v released, want [y.go]", got)
+	}
+	if got := unacked(b, domain.NoticeClaimConflict); got != 0 {
+		t.Errorf("b still has %d unacked claim_conflict notices after y.go was released, want 0", got)
+	}
+	if got := unacked(c, domain.NoticeUnclaimedEdit); got != 1 {
+		t.Errorf("c has %d unacked unclaimed_edit notices while x.go is still held, want 1", got)
 	}
 	if got := released(c); len(got) != 0 {
 		t.Errorf("c heard %v released before x.go was, want nothing", got)
@@ -362,6 +382,9 @@ func TestReleaseTellsTheSessionsThatWereRefused(t *testing.T) {
 	}
 	if got := released(c); fmt.Sprint(got) != "[x.go]" {
 		t.Errorf("c heard %v released after x.go expired, want [x.go]", got)
+	}
+	if got := unacked(c, domain.NoticeUnclaimedEdit); got != 0 {
+		t.Errorf("c still has %d unacked unclaimed_edit notices after x.go expired, want 0", got)
 	}
 	verifyChain(t, w)
 }

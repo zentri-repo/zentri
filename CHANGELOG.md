@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The post-shell hook no longer claims build output such as `__pycache__/`, `node_modules/`, `.pyc`, and `.class` files when the repository does not ignore them.
 - The quickstart says that Claude Code asks whether you trust each new worktree, and that you answer it with `zt attach`.
+- A `claim_released` notice now acknowledges the refused session's own `claim_conflict` or `unclaimed_edit` notice about that holder, once all of that notice's paths are free. `zt status` no longer shows "held" next to "released".
 
 ## [0.1.2] - 2026-12-05
 
