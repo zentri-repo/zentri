@@ -20,8 +20,8 @@ func newHookCmd(d Deps) *cobra.Command {
 		Use:   "hook AGENT EVENT",
 		Short: "Handle an agent or git hook (agent kits run this)",
 		Long: "hook is what the Zentri agent kits and git hooks call. AGENT is claude-code,\n" +
-			"codex or opencode, with EVENT pre-edit, post-shell, session-start or prompt;\n" +
-			"or AGENT git with EVENT pre-commit. The payload comes on stdin and the\n" +
+			"codex or opencode, with EVENT pre-edit, post-shell, session-start or prompt\n" +
+			"(and stop for claude-code); or AGENT git with EVENT pre-commit. The payload comes on stdin and the\n" +
 			"decision goes to stdout in the agent's format. Outside a Zentri session\n" +
 			"(ZENTRI_SESSION_ID unset) it does nothing.",
 		Hidden: true,
@@ -34,7 +34,7 @@ func newHookCmd(d Deps) *cobra.Command {
 
 func (d Deps) hook(ctx context.Context, a hook.Agent, e hook.Event) error {
 	if !hook.Valid(a, e) {
-		return fmt.Errorf("no hook for %q %q; agents are claude-code, codex and opencode (pre-edit, post-shell, session-start, prompt) and git (pre-commit)", a, e)
+		return fmt.Errorf("no hook for %q %q; agents are claude-code, codex and opencode (pre-edit, post-shell, session-start, prompt; claude-code also stop) and git (pre-commit)", a, e)
 	}
 	if d.Getenv("ZENTRI_SESSION_ID") == "" {
 		return nil

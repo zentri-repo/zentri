@@ -470,6 +470,16 @@ func (c *Client) UserNotices(ctx context.Context, unacked bool) ([]UserNotice, e
 	return out.Notices, c.do(ctx, http.MethodGet, "/v1/me/notices", q, nil, &out)
 }
 
+// SessionNotices lists a session's unacknowledged notices, oldest first.
+// Listing does not mark them delivered, so the agent still sees them.
+func (c *Client) SessionNotices(ctx context.Context, sessionID string) ([]Notice, error) {
+	var out struct {
+		Notices []Notice `json:"notices"`
+	}
+	path := "/v1/sessions/" + url.PathEscape(sessionID) + "/notices"
+	return out.Notices, c.do(ctx, http.MethodGet, path, url.Values{"unacked": {"true"}}, nil, &out)
+}
+
 // Questions lists a project's questions, newest first.
 func (c *Client) Questions(ctx context.Context, projectID string, f QuestionQuery) ([]Question, error) {
 	q := url.Values{}

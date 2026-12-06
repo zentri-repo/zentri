@@ -8,7 +8,7 @@
 | --- | --- |
 | `.claude-plugin/plugin.json` | Names the plugin `zentri`. |
 | `.mcp.json` | Runs `zentri mcp`, the stdio shim to the coordinator's `/mcp`, and forwards the session's `ZENTRI_*` variables. |
-| `hooks/hooks.json` | `PreToolUse` on `Edit\|Write\|NotebookEdit` claims the file first and blocks the edit when the hook fails (`onFailure: "block"`). `PostToolUse` on `Bash` reports changed files another session holds. `SessionStart` and `UserPromptSubmit` pass on notices. |
+| `hooks/hooks.json` | `PreToolUse` on `Edit\|Write\|NotebookEdit` claims the file first and blocks the edit when the hook fails (`onFailure: "block"`). `PostToolUse` on `Bash` reports changed files another session holds. `SessionStart` and `UserPromptSubmit` pass on notices. `Stop` sends the tracked, uncommitted diff as a snapshot at the end of each turn. |
 | `skills/zentri/SKILL.md` | Tells the model what claims, denials, and notices mean. |
 | `skills/zentri-prd/SKILL.md` | The PRD template skill, `/zentri:zentri-prd`. Copied from `adapters/skills/` when the kit is written. |
 | `skills/zentri-adr/SKILL.md` | The ADR template skill, `/zentri:zentri-adr`. Copied from `adapters/skills/` when the kit is written. |

@@ -819,6 +819,9 @@ func TestPostShellClaimsWhatTheCommandChanged(t *testing.T) {
 	writeFile(t, filepath.Join(f.wt, "src", "edit.go"), "package src // changed\n")
 	writeFile(t, filepath.Join(f.wt, "new dir", "new file.txt"), "new\n")
 	writeFile(t, filepath.Join(f.wt, ".zentri", "session.json"), "{}")
+	writeFile(t, filepath.Join(f.wt, "__pycache__", "edit.cpython-314.pyc"), "x")
+	writeFile(t, filepath.Join(f.wt, "web", "node_modules", "a", "index.js"), "x")
+	writeFile(t, filepath.Join(f.wt, "Main.class"), "x")
 	gitT(t, f.wt, "mv", "src/move.go", "src/moved.go")
 	out, _ := f.run(ClaudeCode, PostShell, `{"tool_name":"Bash"}`)
 	if out != "" {

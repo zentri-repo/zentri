@@ -63,6 +63,8 @@ type fakeAPI struct {
 	mu      sync.Mutex
 	calls   []call
 	notices []map[string]any
+	// sessionNotices are every session's unacked notices.
+	sessionNotices []map[string]any
 }
 
 func newFakeAPI(t *testing.T) *fakeAPI {
@@ -98,6 +100,11 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 		var in struct{ Status string }
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		writeReply(w, 200, sessionFix(r.PathValue("id"), in.Status, intentID))
+	})
+	f.handle("GET /v1/sessions/{id}/notices", func(w http.ResponseWriter, _ *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		writeReply(w, 200, map[string]any{"notices": append([]map[string]any{}, f.sessionNotices...)})
 	})
 	f.handle("GET /v1/me/notices", func(w http.ResponseWriter, _ *http.Request) {
 		f.mu.Lock()

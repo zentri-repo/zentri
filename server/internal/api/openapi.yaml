@@ -2216,12 +2216,13 @@ components:
               holder: { $ref: "#/components/schemas/Holder" }
     Notice:
       type: object
-      required: [id, session_id, kind, payload, count, created_at]
+      required: [id, session_id, kind, payload, text, count, created_at]
       properties:
         id: { type: string, format: uuid }
         session_id: { type: string, format: uuid }
         kind: { $ref: "#/components/schemas/NoticeKind" }
         payload: { type: object, description: "The latest payload when the notice repeated." }
+        text: { type: string, maxLength: 160, description: "The notice in one line, as a digest shows it. Built from other sessions' input, so it is untrusted text." }
         count:
           type: integer
           minimum: 1
@@ -2232,7 +2233,7 @@ components:
       type: string
       enum: [claim_conflict, intent_escalated, intent_watcher, unclaimed_edit, note, overlap_symbol, overlap_plan,
              symbol_near_duplicate, intent_unblocked, question_asked, question_escalated, question_answered,
-             question_expired, decision_pending, decision_decided]
+             question_expired, decision_pending, decision_decided, claim_released]
     UserNotice:
       type: object
       required: [id, kind, payload, created_at]

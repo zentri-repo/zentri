@@ -150,7 +150,7 @@ Zentri notices:
 2 more. Call zentri_check_inbox.
 ```
 
-The digest ranks notice kinds in this order, most urgent first: `unclaimed_edit`, `claim_conflict`, `question_answered`, `decision_decided`, `question_expired`, `note`, `overlap_symbol`, `overlap_plan`, `symbol_near_duplicate`, `intent_unblocked`, `intent_watcher`, `intent_escalated`, `decision_pending`, `question_escalated`, and `question_asked`. Within one kind, the newest comes first.
+The digest ranks notice kinds in this order, most urgent first: `unclaimed_edit`, `claim_conflict`, `claim_released`, `question_answered`, `decision_decided`, `question_expired`, `note`, `overlap_symbol`, `overlap_plan`, `symbol_near_duplicate`, `intent_unblocked`, `intent_watcher`, `intent_escalated`, `decision_pending`, `question_escalated`, and `question_asked`. Within one kind, the newest comes first.
 
 ### Notes
 

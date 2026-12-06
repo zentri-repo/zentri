@@ -96,6 +96,9 @@ const (
 	// NoticeClaimConflict tells a session that another session wanted a path
 	// it holds, or holds a path it wanted.
 	NoticeClaimConflict NoticeKind = "claim_conflict"
+	// NoticeClaimReleased tells a session that a path it was refused, or
+	// edited while another session held it, is free again.
+	NoticeClaimReleased NoticeKind = "claim_released"
 	// NoticeIntentEscalated tells a lead that a user escalated a duplicate.
 	NoticeIntentEscalated NoticeKind = "intent_escalated"
 	// NoticeIntentWatcher tells an intent's owner that someone joined it as a
@@ -142,7 +145,7 @@ var NoticeKinds = []NoticeKind{
 	NoticeClaimConflict, NoticeIntentEscalated, NoticeIntentWatcher, NoticeUnclaimedEdit, NoticeNote,
 	NoticeOverlapSymbol, NoticeOverlapPlan, NoticeSymbolNearDuplicate, NoticeIntentUnblocked,
 	NoticeQuestionAsked, NoticeQuestionEscalated, NoticeQuestionAnswered, NoticeQuestionExpired,
-	NoticeDecisionPending, NoticeDecisionDecided,
+	NoticeDecisionPending, NoticeDecisionDecided, NoticeClaimReleased,
 }
 
 // SymbolKinds mirrors session_symbols_kind_check. Package symbols owns the

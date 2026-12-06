@@ -459,6 +459,52 @@ func TestLsJSONAndTable(t *testing.T) {
 	}
 }
 
+// zt status shows what the agent has not read yet, so the human can see a
+// conflict without asking the agent. Reading does not ack the notices.
+func TestStatusShowsTheSessionsUnreadNotices(t *testing.T) {
+	h := newHarness(t)
+	h.login()
+	h.serveNewTask()
+	if _, _, err := h.run("start", prompt); err != nil {
+		t.Fatal(err)
+	}
+	h.api.sessionNotices = []map[string]any{{
+		"id": "01900000-0000-7000-8000-0000000000b1", "session_id": sessionID, "kind": "claim_released",
+		"text": "@bob's session released reports.py\x1b[2J, which you were refused.", "count": 2,
+		"created_at": "2026-11-24T10:05:00Z", "payload": map[string]any{},
+	}}
+
+	out, _, err := h.run("status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "    ! @bob's session released reports.py") || !strings.Contains(out, "you were refused. (x2)") {
+		t.Fatalf("status output lacks the session notice:\n%s", out)
+	}
+	if strings.Contains(out, "\x1b") {
+		t.Fatalf("status printed a control sequence:\n%q", out)
+	}
+	if q := h.api.find("GET", "/v1/sessions/"+sessionID+"/notices"); len(q) != 1 || q[0].Query != "unacked=true" {
+		t.Fatalf("session notices calls = %+v", q)
+	}
+	if acks := h.api.find("POST", "/v1/sessions/"+sessionID+"/notices/ack"); len(acks) != 0 {
+		t.Fatalf("status acked notices: %+v", acks)
+	}
+
+	out, _, err = h.run("status", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Sessions []struct {
+			Notices []map[string]any `json:"notices"`
+		} `json:"sessions"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil || len(got.Sessions) != 1 || len(got.Sessions[0].Notices) != 1 {
+		t.Fatalf("status JSON = %s (%v)", out, err)
+	}
+}
+
 func TestStatusJSONIsOneObject(t *testing.T) {
 	h := newHarness(t)
 	h.login()
@@ -602,6 +648,7 @@ func TestMatchTextFromTheServerCannotDriveTheTerminal(t *testing.T) {
 	cand := candFix(matchedID, "bob\x1b[2J", false, otherSessionID)
 	cand["summary"] = "export\x1b]0;owned\x07 the reports\r\n"
 	cand["ticket_ref"] = "ENG-12\x1b[31m"
+	cand["reasons"] = []string{"touches reports.py\x1b[2J (area overlap 1.00)"}
 	check := checkFix("active_duplicate", []string{"join_as_watcher", "escalate"}, "join_as_watcher", cand)
 	h.api.handle("POST /v1/projects/{id}/intents", reply(409, map[string]any{
 		"registered": false, "reason": "resolution_required", "check": check, "intent": nil, "session": nil,
@@ -613,6 +660,10 @@ func TestMatchTextFromTheServerCannotDriveTheTerminal(t *testing.T) {
 	}
 	if !strings.Contains(errOut, "export ]0;owned the reports") {
 		t.Fatalf("the summary is not shown, cleaned:\n%q", errOut)
+	}
+	// The score alone can be file overlap; the reason says so.
+	if !strings.Contains(errOut, "- touches reports.py") || !strings.Contains(errOut, "(area overlap 1.00)") {
+		t.Fatalf("the match reason is not shown:\n%q", errOut)
 	}
 	if strings.ContainsAny(out+errOut+err.Error(), "\x1b\x07\r") {
 		t.Fatalf("a control character reached the terminal:\n%q\n%q", errOut, err)

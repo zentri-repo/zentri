@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `zt status` lists, under each live session, the notices its agent has not acknowledged yet, so you can see a conflict without asking the agent. Listing does not acknowledge them. Session notices in the API carry a `text` field, the one-line rendering a digest shows.
+- A `claim_released` notice (migration `00016_claim_released.sql`). When a session releases a path, ends, or lets its claim expire, every live session that was refused that path, or edited it while it was held, hears that it is free.
+- The Claude Code kit's `Stop` hook (`zentri hook claude-code stop`) sends the worktree's tracked, uncommitted changes as a snapshot at the end of each turn. Before, only the git pre-commit hook sent snapshots, so overlap checks and `zentri_get_session_diff` saw nothing until the first commit. Untracked files are never sent.
+- `zt start` prints the reasons behind each match's score. The score is the strongest signal, which can be file overlap rather than similar text.
+
+### Fixed
+
+- The post-shell hook no longer claims build output such as `__pycache__/`, `node_modules/`, `.pyc`, and `.class` files when the repository does not ignore them.
+- The quickstart says that Claude Code asks whether you trust each new worktree, and that you answer it with `zt attach`.
+
 ## [0.1.2] - 2026-12-05
 
 The first stable release. Everything below this heading ships in it. Install it with `curl -fsSL https://get.zentri.dev | sh`, `brew install --cask zentri-repo/tap/zentri`, or the image `ghcr.io/zentri-repo/zentri-server:0.1.2`. The [release notes](docs/release/v0.1.2.md) cover install, verification, and known limitations.

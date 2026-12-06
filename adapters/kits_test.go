@@ -179,6 +179,7 @@ func TestClaudeCodeHooksRunZentriAndBlockWhenTheEditHookFails(t *testing.T) {
 		"PostToolUse":      {"Bash", "post-shell"},
 		"SessionStart":     {"", "session-start"},
 		"UserPromptSubmit": {"", "prompt"},
+		"Stop":             {"", "stop"},
 	}
 	if len(hooks.Hooks) != len(want) {
 		t.Errorf("hook events = %d, want %d", len(hooks.Hooks), len(want))

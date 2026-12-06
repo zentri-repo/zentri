@@ -48,7 +48,7 @@ func TestHookDoesNothingOutsideASession(t *testing.T) {
 func TestHookRefusesAnUnknownAgentOrEvent(t *testing.T) {
 	h := newHarness(t)
 	h.hookSession()
-	for _, args := range [][]string{{"cursor", "pre-edit"}, {"claude-code", "stop"}, {"git", "post-shell"}} {
+	for _, args := range [][]string{{"cursor", "pre-edit"}, {"codex", "stop"}, {"git", "post-shell"}} {
 		if _, _, err := h.run(append([]string{"hook"}, args...)...); err == nil {
 			t.Fatalf("zt hook %v succeeded", args)
 		}

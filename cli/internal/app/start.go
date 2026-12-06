@@ -426,6 +426,11 @@ func (d Deps) describeMatch(res client.IntentRegistered) {
 			fmt.Fprintf(w, "  session %s", short(*c.SessionID))
 		}
 		fmt.Fprintf(w, "\n    %s\n", truncate(c.Summary, 100))
+		// The score is the strongest signal, which may be file overlap
+		// rather than text similarity, so say what produced it.
+		for _, r := range c.Reasons {
+			fmt.Fprintf(w, "    - %s\n", truncate(r, 120))
+		}
 	}
 	if ch.Degraded {
 		fmt.Fprintf(w, "  (matching ran degraded: %s)\n", client.Clean(strings.Join(ch.DegradedSteps, ", ")))
