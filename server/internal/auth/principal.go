@@ -42,10 +42,13 @@ const (
 	// the auto-merge eligibility check compares with the project's budgets
 	// (ADR-0022).
 	ScopeBudgetsReport = "budgets:report"
+	// ScopeRunsPR lets the GitHub App lease the pull requests of runner
+	// runs and report what it opened (ADR-0019, D3).
+	ScopeRunsPR = "runs:pr"
 )
 
 // IntegrationScopes lists the scopes an integration token may carry.
-var IntegrationScopes = []string{ScopeSlackActAsVerifiedUser, ScopeChecksRead, ScopeMetricsRead, ScopeBudgetsReport}
+var IntegrationScopes = []string{ScopeSlackActAsVerifiedUser, ScopeChecksRead, ScopeMetricsRead, ScopeBudgetsReport, ScopeRunsPR}
 
 // ScopeAll is the scope of admin tokens.
 const ScopeAll = "*"

@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package api
+
+import (
+	"net/http"
+
+	"zentri.dev/zentri/server/internal/auth"
+	"zentri.dev/zentri/server/internal/oneline"
+	"zentri.dev/zentri/server/internal/report"
+	"zentri.dev/zentri/server/internal/runners"
+)
+
+// The GitHub App opens the pull request of each runner run that pushed a
+// branch (ADR-0019, D3). It leases pending rows with a runs:pr integration
+// token and acks each one; the coordinator makes no outbound call.
+
+// maxPRTitle bounds a pull request title, in runes, as zt done --pr does.
+const maxPRTitle = 120
+
+type runPRLeaseRequest struct {
+	Max          int `json:"max"`
+	LeaseSeconds int `json:"lease_seconds"`
+}
+
+// runPR is a leased row with what the App puts on GitHub.
+type runPR struct {
+	runners.PullRequest
+	Title string `json:"title"`
+	// Body is the session's report (ADR-0020), already escaped for GitHub.
+	Body string `json:"body"`
+	// Draft is set when the run needs a person, or when the report lists
+	// something to settle before merging (ADR-0019, section 5.3).
+	Draft bool `json:"draft"`
+}
+
+type runPRLeaseResponse struct {
+	PullRequests []runPR `json:"pull_requests"`
+}
+
+func leaseRunPullRequests(c *call) (int, any, error) {
+	if _, err := c.authorize(c.orgResource()); err != nil {
+		return 0, nil, err
+	}
+	var in runPRLeaseRequest
+	if err := c.decode(&in); err != nil {
+		return 0, nil, err
+	}
+	leased, err := c.s.d.Runners.LeasePullRequests(c.r.Context(), c.p.OrgID, in.Max, in.LeaseSeconds)
+	if err != nil {
+		return 0, nil, err
+	}
+	out := runPRLeaseResponse{PullRequests: make([]runPR, 0, len(leased))}
+	for _, l := range leased {
+		// A failure here leaves the row leased; it comes back when the
+		// lease runs out.
+		s, err := c.s.d.Sessions.Get(c.r.Context(), l.SessionID)
+		if err != nil {
+			return 0, nil, err
+		}
+		rep, err := c.s.d.Report.Session(c.r.Context(), s)
+		if err != nil {
+			return 0, nil, err
+		}
+		out.PullRequests = append(out.PullRequests, runPR{
+			PullRequest: l,
+			Title:       prTitle(rep, l.Branch),
+			Body:        rep.Markdown,
+			Draft:       l.Outcome == runners.OutcomeNeedsHuman || len(rep.Attention) > 0,
+		})
+	}
+	return http.StatusOK, out, nil
+}
+
+// prTitle is the intent's summary on one line, or the branch when the
+// intent has none.
+func prTitle(rep report.Report, branch string) string {
+	if rep.Intent != nil {
+		if t := oneline.Truncate(oneline.Clean(rep.Intent.Summary), maxPRTitle); t != "" {
+			return t
+		}
+	}
+	return branch
+}
+
+func ackRunPullRequest(c *call) (int, any, error) {
+	id, err := c.pathID("session_id")
+	if err != nil {
+		return 0, nil, err
+	}
+	// Another org's row reads as missing, as the Slack ack's does.
+	org, err := c.s.d.Runners.PullRequestOrg(c.r.Context(), id)
+	if err != nil {
+		return 0, nil, err
+	}
+	if _, err := c.authorize(auth.Resource{OrgID: org}); err != nil {
+		return 0, nil, err
+	}
+	var in runners.PRAck
+	if err := c.decode(&in); err != nil {
+		return 0, nil, err
+	}
+	out, err := c.s.d.Runners.AckPullRequest(c.r.Context(), c.p, id, in)
+	if err != nil {
+		return 0, nil, err
+	}
+	return http.StatusOK, out, nil
+}

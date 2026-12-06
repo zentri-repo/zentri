@@ -128,6 +128,8 @@ var routes = []Route{
 	{Method: "POST", Pattern: "/v1/integrations/slack/links", OperationID: "createSlackLink", Action: auth.SlackLinkCreate, h: createSlackLink},
 	{Method: "POST", Pattern: "/v1/integrations/slack/deliveries/lease", OperationID: "leaseSlackDeliveries", Action: auth.SlackDeliveriesLease, h: leaseSlackDeliveries},
 	{Method: "POST", Pattern: "/v1/integrations/slack/deliveries/{delivery_id}/ack", OperationID: "ackSlackDelivery", Action: auth.SlackDeliveriesAck, h: ackSlackDelivery},
+	{Method: "POST", Pattern: "/v1/integrations/github/pull-requests/lease", OperationID: "leaseRunPullRequests", Action: auth.RunPullRequestsLease, h: leaseRunPullRequests},
+	{Method: "POST", Pattern: "/v1/integrations/github/pull-requests/{session_id}/ack", OperationID: "ackRunPullRequest", Action: auth.RunPullRequestsAck, h: ackRunPullRequest},
 
 	{Method: "GET", Pattern: "/v1/admin/license", OperationID: "getLicense", Action: auth.LicenseRead, h: getLicense},
 	{Method: "PUT", Pattern: "/v1/admin/license", OperationID: "installLicense", Action: auth.LicenseInstall, h: installLicense},

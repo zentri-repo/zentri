@@ -441,7 +441,8 @@ func sessionBranch(branch string, sessionID uuid.UUID) bool {
 
 // Finish ends r's run of sessionID. done ends the intent done, failed ends
 // it abandoned, and needs_human puts it back in the queue undispatched,
-// for a person. The owner gets run_finished.
+// for a person. The owner gets run_finished. A done or needs_human run with
+// a branch queues its pull request for the GitHub App (D3).
 func (s *Service) Finish(ctx context.Context, r Runner, sessionID uuid.UUID, in FinishInput) (sessions.Session, error) {
 	var to domain.SessionStatus
 	requeue := false
@@ -480,6 +481,11 @@ func (s *Service) Finish(ctx context.Context, r Runner, sessionID uuid.UUID, in 
 			TargetKind: "intent", TargetID: intentID.String(), Detail: detail})
 		if err := notices.InsertUser(ctx, tx, now, owner, domain.NoticeRunFinished, payload); err != nil {
 			return err
+		}
+		if in.Branch != nil && in.Outcome != OutcomeFailed {
+			if err := queuePullRequest(ctx, tx, now, sessionID, intentID, projectID, *in.Branch, in.Outcome); err != nil {
+				return err
+			}
 		}
 		return l.Flush(ctx, tx)
 	})

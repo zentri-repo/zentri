@@ -2,7 +2,9 @@
 
 // Command zentri-github-check runs the Zentri merge check as a GitHub App.
 // It serves GitHub webhooks on /webhook and creates a zentri/merge-check
-// check run on each pull request it can map to a project.
+// check run on each pull request it can map to a project. Given a runs:pr
+// token, it also polls the coordinator for finished runner runs and opens
+// their pull requests.
 package main
 
 import (
@@ -45,10 +47,11 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) er
 	}
 	log := slog.New(slog.NewJSONHandler(stderr, nil))
 
+	gh := app.NewGitHubClient(cfg.GitHubAPIURL, cfg.AppID, cfg.PrivateKey)
 	h := app.NewHandler(app.HandlerConfig{
 		WebhookSecret: cfg.WebhookSecret,
 		Repos:         cfg.Repos,
-		GitHub:        app.NewGitHubClient(cfg.GitHubAPIURL, cfg.AppID, cfg.PrivateKey),
+		GitHub:        gh,
 		Coordinator:   app.NewCoordinatorClient(cfg.ServerURL, cfg.IntegrationToken),
 		Logger:        log,
 	})
@@ -73,11 +76,32 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) er
 	defer stop()
 	served := make(chan error, 1)
 	go func() { served <- srv.ListenAndServe() }()
+	opening := cfg.PRToken.Reveal() != ""
 	log.Info("listening", "addr", cfg.Addr, "app_id", cfg.AppID, "repositories", cfg.Repos.Len(),
-		"version", version.Version)
+		"opens_pull_requests", opening, "version", version.Version)
+
+	// The opener stops with ctx; a lease it holds runs out and its rows
+	// come back.
+	openerCtx, stopOpener := context.WithCancel(ctx)
+	defer stopOpener()
+	opened := make(chan struct{})
+	if opening {
+		o := app.NewOpener(app.OpenerConfig{
+			Repos:       cfg.Repos,
+			GitHub:      gh,
+			Coordinator: app.NewCoordinatorClient(cfg.ServerURL, cfg.PRToken),
+			Logger:      log.With("component", "opener"),
+			Interval:    cfg.PollInterval,
+		})
+		go func() { defer close(opened); o.Run(openerCtx) }()
+	} else {
+		close(opened)
+	}
 
 	select {
 	case err := <-served:
+		stopOpener()
+		<-opened
 		return err
 	case <-ctx.Done():
 	}
@@ -86,5 +110,6 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) er
 	defer cancel()
 	err = srv.Shutdown(sctx)
 	h.Wait()
+	<-opened
 	return err
 }

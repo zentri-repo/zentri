@@ -109,6 +109,8 @@ const (
 	RunnerHeartbeat        Action = "runners.heartbeat"
 	RunnerReport           Action = "runners.report"
 	RunnerProvidersReport  Action = "runners.providers.report"
+	RunPullRequestsLease   Action = "run_pull_requests.lease"
+	RunPullRequestsAck     Action = "run_pull_requests.ack"
 	RunnerMappingSet       Action = "runners.mapping.set"
 	IntentsDispatch        Action = "intents.dispatch"
 	DispatchSettingsRead   Action = "dispatch_settings.read"
@@ -239,6 +241,8 @@ var rules = map[Action][]rule{
 	RunnerHeartbeat:        {ownRunner},
 	RunnerReport:           {ownRunner},
 	RunnerProvidersReport:  {ownRunner},
+	RunPullRequestsLease:   {integration(ScopeRunsPR)},
+	RunPullRequestsAck:     {integration(ScopeRunsPR)},
 	RunnerMappingSet:       {role(domain.RoleEngineer)},
 	DispatchSettingsRead:   {role(domain.RoleViewer)},
 	DispatchSettingsUpdate: {role(domain.RoleLead)},

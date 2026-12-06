@@ -19,7 +19,11 @@ const maxRepoMapBytes = 1 << 20
 
 // RepoMap maps repositories to Zentri project IDs. Lookups ignore case, as
 // GitHub does for repository names.
-type RepoMap struct{ projects map[string]string }
+type RepoMap struct {
+	projects map[string]string
+	// repos lists each project's repositories, as the file spells them.
+	repos map[string][]Repo
+}
 
 // repoMapFile is the repo map's file format:
 //
@@ -72,7 +76,7 @@ func ParseRepoMap(b []byte) (RepoMap, error) {
 	if len(f.Repositories) == 0 {
 		return RepoMap{}, errors.New("repo map names no repositories")
 	}
-	m := RepoMap{projects: make(map[string]string, len(f.Repositories))}
+	m := RepoMap{projects: make(map[string]string, len(f.Repositories)), repos: map[string][]Repo{}}
 	for name, project := range f.Repositories {
 		repo, err := ParseRepo(name)
 		if err != nil {
@@ -87,6 +91,7 @@ func ParseRepoMap(b []byte) (RepoMap, error) {
 			return RepoMap{}, fmt.Errorf("repo map names %s twice, ignoring case", repo)
 		}
 		m.projects[key] = id.String()
+		m.repos[id.String()] = append(m.repos[id.String()], repo)
 	}
 	return m, nil
 }
@@ -95,6 +100,21 @@ func ParseRepoMap(b []byte) (RepoMap, error) {
 func (m RepoMap) Project(repo Repo) (string, bool) {
 	id, ok := m.projects[strings.ToLower(repo.String())]
 	return id, ok
+}
+
+// Repo returns the one repository mapped to projectID. A project that no
+// repository or several map to has none: the App cannot tell where its
+// pull request goes.
+func (m RepoMap) Repo(projectID string) (Repo, bool) {
+	id, err := uuid.Parse(projectID)
+	if err != nil {
+		return Repo{}, false
+	}
+	repos := m.repos[id.String()]
+	if len(repos) != 1 {
+		return Repo{}, false
+	}
+	return repos[0], true
 }
 
 // Len returns the number of mapped repositories.

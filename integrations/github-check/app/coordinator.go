@@ -27,10 +27,10 @@ var (
 	ErrCoordinatorUnavailable = errors.New("coordinator is unavailable")
 	// ErrCoordinatorRefused means the coordinator answered 4xx. The error
 	// carries its code and message.
-	ErrCoordinatorRefused = errors.New("coordinator refused the merge check")
-	// ErrCoordinatorBadResponse means a 200 reply was not a merge check
-	// result.
-	ErrCoordinatorBadResponse = errors.New("coordinator reply is not a merge check result")
+	ErrCoordinatorRefused = errors.New("coordinator refused the request")
+	// ErrCoordinatorBadResponse means a 200 reply was not what the call
+	// returns.
+	ErrCoordinatorBadResponse = errors.New("coordinator reply is not valid")
 )
 
 // MergeCheckRequest is the merge check's body (ADR-0008, 4.2).
@@ -92,28 +92,40 @@ func (c *CoordinatorClient) MergeCheck(ctx context.Context, projectID string, re
 	if req.Files == nil {
 		req.Files = []string{}
 	}
-	body, err := json.Marshal(req)
-	if err != nil {
+	var res MergeCheckResult
+	if err := c.post(ctx, c.base.JoinPath("v1", "projects", projectID, "merge-check"), req, &res); err != nil {
 		return MergeCheckResult{}, err
 	}
-	u := c.base.JoinPath("v1", "projects", projectID, "merge-check")
+	if res.Conclusion != Success && res.Conclusion != Failure {
+		return MergeCheckResult{}, fmt.Errorf("%w: conclusion is not success or failure", ErrCoordinatorBadResponse)
+	}
+	return res, nil
+}
+
+// post sends in as JSON and decodes a 200 reply into out, retrying only
+// while the coordinator is unavailable.
+func (c *CoordinatorClient) post(ctx context.Context, u *url.URL, in, out any) error {
+	body, err := json.Marshal(in)
+	if err != nil {
+		return err
+	}
 	for attempt := 0; ; attempt++ {
-		res, err := c.mergeCheckOnce(ctx, u, body)
+		err := c.postOnce(ctx, u, body, out)
 		if !errors.Is(err, ErrCoordinatorUnavailable) || attempt >= len(c.RetryDelays) {
-			return res, err
+			return err
 		}
 		select {
 		case <-ctx.Done():
-			return MergeCheckResult{}, fmt.Errorf("%w: %w", ErrCoordinatorUnavailable, ctx.Err())
+			return fmt.Errorf("%w: %w", ErrCoordinatorUnavailable, ctx.Err())
 		case <-time.After(c.RetryDelays[attempt]):
 		}
 	}
 }
 
-func (c *CoordinatorClient) mergeCheckOnce(ctx context.Context, u *url.URL, body []byte) (MergeCheckResult, error) {
+func (c *CoordinatorClient) postOnce(ctx context.Context, u *url.URL, body []byte, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(body))
 	if err != nil {
-		return MergeCheckResult{}, err
+		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token.Reveal())
 	req.Header.Set("Content-Type", "application/json")
@@ -122,14 +134,14 @@ func (c *CoordinatorClient) mergeCheckOnce(ctx context.Context, u *url.URL, body
 	resp, err := c.http.Do(req)
 	if err != nil {
 		// The error names the URL, which holds no secret.
-		return MergeCheckResult{}, fmt.Errorf("%w: %w", ErrCoordinatorUnavailable, err)
+		return fmt.Errorf("%w: %w", ErrCoordinatorUnavailable, err)
 	}
 	defer resp.Body.Close()
 	switch {
 	case resp.StatusCode == http.StatusOK:
 	case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxCoordinatorErrors))
-		return MergeCheckResult{}, fmt.Errorf("%w: status %d", ErrCoordinatorUnavailable, resp.StatusCode)
+		return fmt.Errorf("%w: status %d", ErrCoordinatorUnavailable, resp.StatusCode)
 	default:
 		var e struct {
 			Error struct {
@@ -138,15 +150,25 @@ func (c *CoordinatorClient) mergeCheckOnce(ctx context.Context, u *url.URL, body
 			} `json:"error"`
 		}
 		_ = json.NewDecoder(io.LimitReader(resp.Body, maxCoordinatorErrors)).Decode(&e)
-		return MergeCheckResult{}, fmt.Errorf("%w: status %d: %s: %s", ErrCoordinatorRefused, resp.StatusCode,
-			cleanLine(e.Error.Code, 64), cleanLine(e.Error.Message, 512))
+		return &RefusedError{Status: resp.StatusCode, Code: cleanLine(e.Error.Code, 64), Message: cleanLine(e.Error.Message, 512)}
 	}
-	var res MergeCheckResult
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxCoordinatorReply)).Decode(&res); err != nil {
-		return MergeCheckResult{}, fmt.Errorf("%w: %w", ErrCoordinatorBadResponse, err)
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxCoordinatorReply)).Decode(out); err != nil {
+		return fmt.Errorf("%w: %w", ErrCoordinatorBadResponse, err)
 	}
-	if res.Conclusion != Success && res.Conclusion != Failure {
-		return MergeCheckResult{}, fmt.Errorf("%w: conclusion is not success or failure", ErrCoordinatorBadResponse)
-	}
-	return res, nil
+	return nil
 }
+
+// RefusedError is a 4xx answer from the coordinator. It matches
+// ErrCoordinatorRefused.
+type RefusedError struct {
+	Status  int
+	Code    string
+	Message string
+}
+
+func (e *RefusedError) Error() string {
+	return fmt.Sprintf("%s: status %d: %s: %s", ErrCoordinatorRefused, e.Status, e.Code, e.Message)
+}
+
+// Is makes errors.Is(err, ErrCoordinatorRefused) hold.
+func (e *RefusedError) Is(target error) bool { return target == ErrCoordinatorRefused }
