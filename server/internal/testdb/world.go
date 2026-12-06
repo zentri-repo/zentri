@@ -41,6 +41,7 @@ import (
 	"zentri.dev/zentri/server/internal/stats"
 	"zentri.dev/zentri/server/internal/store"
 	"zentri.dev/zentri/server/internal/telemetry"
+	"zentri.dev/zentri/server/internal/triggers"
 )
 
 // Start is where every World's fake clock begins.
@@ -78,6 +79,9 @@ type World struct {
 	Channel  *Recorder
 	// Slack holds Slack links and the outbox, with the default retry base.
 	Slack *slack.Service
+	// Triggers registers through Intents and seals webhook keys with
+	// DataKey.
+	Triggers *triggers.Service
 
 	// Admin is the bootstrap admin of the default org.
 	Admin Caller
@@ -119,12 +123,17 @@ func (w *World) UseModels(t testing.TB, cfg intents.Config) {
 	w.Plans = plans.NewService(w.App, w.Clock, w.Intents, w.log)
 	w.Questions = questions.NewService(w.App, w.Clock, questions.Config{Intents: w.Intents, Notifier: w.Notifier}, w.log)
 	w.Decisions = decisions.NewService(w.App, w.Clock, decisions.Config{Intents: w.Intents, Notifier: w.Notifier}, w.log)
+	sealer, err := intents.NewSealer(DataKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Triggers = triggers.NewService(w.App, w.Clock, w.Intents, w.Projects, sealer, w.log)
 	w.api = api.New(api.Deps{
 		DB: w.App, Auth: w.Auth, Projects: w.Projects, Sessions: w.Sessions, Claims: w.Claims,
 		Notices: w.Notices, Intents: w.Intents, Plans: w.Plans, MergeCheck: w.MergeCheck,
 		Questions: w.Questions, Decisions: w.Decisions, PRD: w.PRD, Stats: w.Stats,
 		Router: w.Router, Metrics: w.Metrics, Log: w.log, Clock: w.Clock,
-		Slack: w.Slack, Report: report.NewService(w.App),
+		Slack: w.Slack, Report: report.NewService(w.App), Triggers: w.Triggers,
 	})
 }
 

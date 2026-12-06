@@ -588,6 +588,190 @@ Flags:
 | --- | --- | --- | --- |
 | `--json` | `bool` | `false` | print everything as one JSON object |
 
+## zt trigger
+
+Manage the project's triggers.
+
+A trigger registers an intent for you on a cron schedule, on a signed webhook delivery, or on a message in a Slack channel. The intent goes through the same duplicate check as zt start and waits as queued until the project's start policy lets it run; a duplicate of open work joins that work. Leads define triggers; anyone in the org may read them.
+
+```text
+zt trigger [command]
+```
+
+Aliases: `triggers`.
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
+
+### zt trigger create
+
+Define a trigger (leads only).
+
+Define a trigger. Exactly one of --schedule, --webhook and --slack-channel says what fires it.
+
+```text
+  --schedule "0 3 * * 1-5"   five-field cron, in UTC
+  --webhook                  a signed webhook; zt prints its URL and signing
+                             key once, for the sender's secret
+  --slack-channel C0123      a message in the channel, passed on by the bot
+```
+
+The intent's prompt is --prompt. A webhook or Slack message adds its text below the prompt, marked as text from outside Zentri. A webhook takes every event unless --event or --label narrows it. Pull requests from Zentri's own runs never fire a trigger.
+
+```text
+zt trigger create NAME --prompt TEXT (--schedule CRON | --webhook | --slack-channel ID) [flags]
+```
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--disabled` | `bool` | `false` | create the trigger turned off |
+| `--event` | `stringSlice` |  | webhook only: take only this EVENT or EVENT.ACTION (repeatable) |
+| `--label` | `stringSlice` |  | webhook only: take only events with this LABEL (repeatable) |
+| `--max-per-hour` | `int` | `0` | fire at most N times an hour (default: the server's) |
+| `--prompt` | `string` |  | the intent each firing registers |
+| `--schedule` | `string` |  | fire on this five-field cron EXPR, in UTC |
+| `--slack-channel` | `string` |  | fire on messages in this Slack channel ID |
+| `--webhook` | `bool` | `false` | fire on signed webhook deliveries |
+
+Inherited flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
+
+### zt trigger disable
+
+Turn a trigger off (leads only).
+
+```text
+zt trigger disable TRIGGER [flags]
+```
+
+Inherited flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
+
+### zt trigger enable
+
+Turn a trigger on (leads only).
+
+```text
+zt trigger enable TRIGGER [flags]
+```
+
+Inherited flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
+
+### zt trigger ls
+
+List the project's triggers.
+
+```text
+zt trigger ls [flags]
+```
+
+Aliases: `list`.
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--json` | `bool` | `false` | print the API's triggers as JSON |
+
+Inherited flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
+
+### zt trigger rm
+
+Delete a trigger (leads only).
+
+```text
+zt trigger rm TRIGGER [flags]
+```
+
+Aliases: `delete`.
+
+Inherited flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
+
+### zt trigger rotate-key
+
+Give a webhook trigger a new signing key (leads only).
+
+Give a webhook trigger a new signing key. The old key stops working at once, so set the new one as the sender's secret straight away.
+
+```text
+zt trigger rotate-key TRIGGER [flags]
+```
+
+Inherited flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
+
+### zt trigger set
+
+Change a trigger (leads only; you become its owner).
+
+Change a trigger's prompt, schedule, filters or hourly cap. Firings run as the trigger's owner, and the lead who changes a trigger becomes its owner.
+
+```text
+zt trigger set TRIGGER [flags]
+```
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--event` | `stringSlice` |  | webhook only: the EVENT filter; --event= clears it |
+| `--label` | `stringSlice` |  | webhook only: the LABEL filter; --label= clears it |
+| `--max-per-hour` | `int` | `0` | fire at most N times an hour |
+| `--prompt` | `string` |  | the intent each firing registers |
+| `--schedule` | `string` |  | the five-field cron EXPR, in UTC |
+
+Inherited flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
+
+### zt trigger show
+
+Show a trigger and its latest firings.
+
+```text
+zt trigger show TRIGGER [flags]
+```
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--json` | `bool` | `false` | print the API's trigger as JSON |
+
+Inherited flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
+
 ## zt upload
 
 Copy a file into a session's worktree for its agent to read.
