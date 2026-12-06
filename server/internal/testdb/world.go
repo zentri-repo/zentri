@@ -22,6 +22,7 @@ import (
 
 	"zentri.dev/zentri/server/internal/api"
 	"zentri.dev/zentri/server/internal/auth"
+	"zentri.dev/zentri/server/internal/automerge"
 	"zentri.dev/zentri/server/internal/claims"
 	"zentri.dev/zentri/server/internal/clock"
 	"zentri.dev/zentri/server/internal/decisions"
@@ -82,6 +83,9 @@ type World struct {
 	// Triggers registers through Intents and seals webhook keys with
 	// DataKey.
 	Triggers *triggers.Service
+	// Report and Automerge serve ADR-0020 and ADR-0022.
+	Report    *report.Service
+	Automerge *automerge.Service
 
 	// Admin is the bootstrap admin of the default org.
 	Admin Caller
@@ -127,13 +131,15 @@ func (w *World) UseModels(t testing.TB, cfg intents.Config) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	w.Report = report.NewService(w.App)
+	w.Automerge = automerge.NewService(w.App, w.Clock, w.MergeCheck, w.Report, w.Sessions)
 	w.Triggers = triggers.NewService(w.App, w.Clock, w.Intents, w.Projects, sealer, w.log)
 	w.api = api.New(api.Deps{
 		DB: w.App, Auth: w.Auth, Projects: w.Projects, Sessions: w.Sessions, Claims: w.Claims,
 		Notices: w.Notices, Intents: w.Intents, Plans: w.Plans, MergeCheck: w.MergeCheck,
 		Questions: w.Questions, Decisions: w.Decisions, PRD: w.PRD, Stats: w.Stats,
 		Router: w.Router, Metrics: w.Metrics, Log: w.log, Clock: w.Clock,
-		Slack: w.Slack, Report: report.NewService(w.App), Triggers: w.Triggers,
+		Slack: w.Slack, Report: w.Report, Triggers: w.Triggers, Automerge: w.Automerge,
 	})
 }
 

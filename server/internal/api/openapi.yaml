@@ -305,7 +305,7 @@ paths:
               required: [label, scope]
               properties:
                 label: { type: string, minLength: 1, maxLength: 100 }
-                scope: { type: string, enum: ["slack:act-as-verified-user", "checks:read", "metrics:read"] }
+                scope: { type: string, enum: ["slack:act-as-verified-user", "checks:read", "metrics:read", "budgets:report"] }
       responses:
         "201":
           description: The token. It is shown only in this response.
@@ -529,6 +529,138 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/projects/{project_id}/automerge:
+    get:
+      operationId: getAutomerge
+      tags: [checks]
+      summary: Read the project's auto-merge eligibility settings and budgets (viewer or above)
+      description: |
+        A project no lead has configured is off and has no budgets, and
+        `updated_at` and `updated_by` are null (ADR-0022).
+      parameters:
+        - $ref: "#/components/parameters/ProjectID"
+      responses:
+        "200":
+          description: The settings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AutomergeSettings" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+    patch:
+      operationId: updateAutomerge
+      tags: [checks]
+      summary: Turn auto-merge eligibility on or off, or replace the budgets (lead)
+      description: |
+        An absent field keeps its value. `budgets` replaces the whole list.
+        Each budget names a metric and exactly one of `max` and `min`. The
+        change is audited as `automerge.update`.
+      parameters:
+        - $ref: "#/components/parameters/ProjectID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AutomergeUpdate" }
+      responses:
+        "200":
+          description: The settings after the change.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AutomergeSettings" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/projects/{project_id}/automerge-check:
+    post:
+      operationId: runAutomergeCheck
+      tags: [checks]
+      summary: Decide whether a pull request may merge without a person (viewer or above, or an integration token with checks:read)
+      description: |
+        The body is the merge check's. The check runs the merge check, then
+        reads the branch session's pull request report and the budget
+        values reported for `head_sha`. It passes only when every rule
+        holds, and fails with a reason for each one that does not:
+
+        - `disabled`: a lead has not turned the check on. It still runs and
+          reports every other reason, so a team can watch it first.
+        - `merge_check`: the merge check fails.
+        - `session`: the branch is not one Zentri session's branch.
+        - `risk`: the report is labelled `risk: high`.
+        - `decision`: the session has a high-risk decision, in any status.
+        - `overlap`: the session got an overlap notice.
+        - `attention`: the report lists something to settle before merging.
+        - `protected_path`: a changed path is `zentri.budgets.yml` or under
+          `.github/`.
+        - `budget_missing`: no value of a budget's metric was reported for
+          `head_sha`.
+        - `budget_exceeded`: the worst reported value breaks the budget.
+
+        Every verdict is audited as `automerge.check`. Session tokens are
+        refused. Zentri never merges: GitHub's native auto-merge does, when
+        the team makes this check required (ADR-0022).
+      parameters:
+        - $ref: "#/components/parameters/ProjectID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MergeCheckInput" }
+      responses:
+        "200":
+          description: The verdict. A failure is still a 200.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AutomergeVerdict" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413":
+          description: The body is over 1 MiB.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/projects/{project_id}/budget-results:
+    post:
+      operationId: reportBudgetResults
+      tags: [checks]
+      summary: Report metric values for a commit (an integration token with budgets:report)
+      description: |
+        CI reports what it measured, for example bundle size or p95 latency.
+        Every value is kept. The eligibility check reads the worst value of
+        each metric for the commit, so a later, better report cannot hide a
+        failing one. A commit holds at most 1,000 values; past that the
+        call answers 429 `budget_results_full`. Each report is audited as
+        `budget.report`, with the metric names only.
+      parameters:
+        - $ref: "#/components/parameters/ProjectID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BudgetReportInput" }
+      responses:
+        "202":
+          description: The values were stored.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accepted]
+                properties:
+                  accepted: { type: integer, minimum: 1, maximum: 100 }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "429": { $ref: "#/components/responses/TooMany" }
   /v1/sessions/{session_id}:
     get:
@@ -2570,6 +2702,78 @@ components:
         session_id: { type: [string, "null"], format: uuid, description: "The branch's session for unclaimed and decision, the holder for held, and the session running the matched intent for duplicate." }
         intent_id: { type: [string, "null"], format: uuid, description: "That session's intent, or the matched intent for duplicate." }
         decision_id: { type: string, format: uuid, description: "decision only: the high-risk decision that blocks the merge." }
+    Budget:
+      type: object
+      additionalProperties: false
+      required: [metric]
+      description: Exactly one of max and min.
+      properties:
+        metric: { type: string, pattern: "^[a-z0-9][a-z0-9_.-]{0,63}$" }
+        max: { type: number }
+        min: { type: number }
+    AutomergeSettings:
+      type: object
+      required: [enabled, budgets, updated_at, updated_by]
+      properties:
+        enabled: { type: boolean }
+        budgets: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/Budget" } }
+        updated_at: { type: [string, "null"], format: date-time }
+        updated_by: { type: [string, "null"], description: "The handle of the lead who changed them last." }
+    AutomergeUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        enabled: { type: boolean }
+        budgets: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/Budget" } }
+    AutomergeVerdict:
+      type: object
+      required: [conclusion, summary, session_id, merge_check, reasons, reasons_omitted, budgets]
+      properties:
+        conclusion: { type: string, enum: [success, failure], description: "failure exactly when reasons is not empty." }
+        summary: { type: string, maxLength: 60000, description: "Markdown for a check run or a job summary. It holds no agent or outside text." }
+        session_id: { type: [string, "null"], format: uuid }
+        merge_check: { type: string, enum: [success, failure] }
+        risk: { type: string, enum: [low, high], description: "The session report's label. Absent without a session." }
+        reasons:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            required: [rule, detail]
+            properties:
+              rule: { type: string, enum: [disabled, merge_check, session, risk, decision, overlap, attention, protected_path, budget_missing, budget_exceeded] }
+              detail: { type: string }
+              path: { type: string, description: "protected_path only." }
+              metric: { type: string, description: "budget_missing and budget_exceeded only." }
+        reasons_omitted: { type: integer, minimum: 0 }
+        budgets:
+          type: array
+          items:
+            type: object
+            required: [metric, value, pass]
+            properties:
+              metric: { type: string }
+              max: { type: number }
+              min: { type: number }
+              value: { type: [number, "null"], description: "The worst value reported for head_sha, or null." }
+              pass: { type: boolean }
+    BudgetReportInput:
+      type: object
+      additionalProperties: false
+      required: [head_sha, metrics]
+      properties:
+        head_sha: { type: string, pattern: "^([0-9a-f]{40}|[0-9a-f]{64})$" }
+        metrics:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, value]
+            properties:
+              name: { type: string, pattern: "^[a-z0-9][a-z0-9_.-]{0,63}$" }
+              value: { type: number }
     IntentRegisterInput:
       type: object
       additionalProperties: false

@@ -524,6 +524,15 @@ want_in_summary check-ana "Zentri merge check passed."
 want_in_summary check-ana "is session \`$ana_session\` of ana"
 show_summary check-ana
 
+# The auto-merge eligibility check (ADR-0022) shares check.sh. It is off
+# until a lead turns it on, so it fails even where the merge check passes.
+echo "--- 3. the auto-merge eligibility check on ana's branch"
+ZENTRI_CHECK=automerge check check-ana-automerge 1 "$ana_branch" "$ana_wt"
+want_code 1 check-ana-automerge
+want_in_summary check-ana-automerge "## Zentri auto-merge eligibility"
+want_in_summary check-ana-automerge "Zentri: not eligible for auto-merge."
+want_in_summary check-ana-automerge "**disabled**"
+
 echo "--- 3. the check on ben's branch $ben_branch"
 check check-ben 2 "$ben_branch" "$ben_wt"
 want_code 1 check-ben

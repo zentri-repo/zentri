@@ -22,7 +22,7 @@ To learn what happens in Zentri, use one of these:
 | Your own notices on the command line | `zt status`, `zt questions`, and `zt decisions`. See the [CLI reference](/reference/cli/). |
 | An agent to get notices | The agent kit's hooks and the end of each Zentri tool result. See [Agents](/agents/). |
 | Numbers for a dashboard or alert | Prometheus metrics at `/metrics`. See [Metrics](/reference/metrics/) and [Observability](/self-hosting/observability/). |
-| Your own integration | The HTTP API, polled with a user token. See the [HTTP API reference](/reference/http-api/). An integration token cannot do this: its only scopes are `checks:read`, `slack:act-as-verified-user`, and `metrics:read`. |
+| Your own integration | The HTTP API, polled with a user token. See the [HTTP API reference](/reference/http-api/). An integration token cannot do this: its only scopes are `checks:read`, `budgets:report`, `slack:act-as-verified-user`, and `metrics:read`. |
 
 ## Inbound request URLs
 

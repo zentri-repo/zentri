@@ -23,6 +23,7 @@ import (
 	"zentri.dev/zentri/server/internal/api"
 	"zentri.dev/zentri/server/internal/audit"
 	"zentri.dev/zentri/server/internal/auth"
+	"zentri.dev/zentri/server/internal/automerge"
 	"zentri.dev/zentri/server/internal/claims"
 	"zentri.dev/zentri/server/internal/clock"
 	"zentri.dev/zentri/server/internal/decisions"
@@ -237,6 +238,7 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 		log.Error("license: load", "error", err)
 	}
 
+	mergeSvc, reportSvc := mergecheck.NewService(pool, clk), report.NewService(pool)
 	srv := &http.Server{
 		Addr: cfg.addr,
 		Handler: api.New(api.Deps{
@@ -249,9 +251,10 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 			Intents:  intentSvc,
 			Plans:    plans.NewService(pool, clk, intentSvc, log),
 			// The merge check reads and writes nothing (ADR-0008).
-			MergeCheck: mergecheck.NewService(pool, clk),
+			MergeCheck: mergeSvc,
 			// The report reads and writes nothing either (ADR-0020).
-			Report:    report.NewService(pool),
+			Report:    reportSvc,
+			Automerge: automerge.NewService(pool, clk, mergeSvc, reportSvc, sessionSvc),
 			Questions: questionSvc,
 			Decisions: decisionSvc,
 			PRD:       prd.NewService(pool, clk),

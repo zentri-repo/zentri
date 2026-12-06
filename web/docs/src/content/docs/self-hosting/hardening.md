@@ -70,8 +70,9 @@ A user token has the scope of its user's role. A session token has only the scop
 | Scope | Allows |
 | --- | --- |
 | `slack:act-as-verified-user` | The Slack bot acts as a linked Slack user. |
-| `checks:read` | The merge check. |
+| `checks:read` | The merge check and the auto-merge eligibility check. |
 | `metrics:read` | `GET /metrics`. |
+| `budgets:report` | CI reports metric values for the eligibility check's budgets. |
 
 An admin creates an integration token with `POST /v1/integration-tokens`. The response shows the token once. Admins list tokens with `GET /v1/tokens` and revoke one with `POST /v1/tokens/{token_id}/revoke`. The [HTTP API reference](/reference/http-api/) lists each route.
 

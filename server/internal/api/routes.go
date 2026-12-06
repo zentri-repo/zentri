@@ -51,6 +51,10 @@ var routes = []Route{
 	{Method: "GET", Pattern: "/v1/projects/{project_id}/sessions", OperationID: "listSessions", Action: auth.SessionsList, h: listSessions},
 	{Method: "GET", Pattern: "/v1/projects/{project_id}/claims", OperationID: "listProjectClaims", Action: auth.ProjectClaimsList, h: listProjectClaims},
 	{Method: "POST", Pattern: "/v1/projects/{project_id}/merge-check", OperationID: "runMergeCheck", Action: auth.MergeCheckRun, h: runMergeCheck},
+	{Method: "GET", Pattern: "/v1/projects/{project_id}/automerge", OperationID: "getAutomerge", Action: auth.AutomergeRead, h: getAutomerge},
+	{Method: "PATCH", Pattern: "/v1/projects/{project_id}/automerge", OperationID: "updateAutomerge", Action: auth.AutomergeUpdate, h: updateAutomerge},
+	{Method: "POST", Pattern: "/v1/projects/{project_id}/automerge-check", OperationID: "runAutomergeCheck", Action: auth.AutomergeCheck, h: runAutomergeCheck},
+	{Method: "POST", Pattern: "/v1/projects/{project_id}/budget-results", OperationID: "reportBudgetResults", Action: auth.BudgetsReport, h: reportBudgetResults},
 
 	{Method: "GET", Pattern: "/v1/sessions/{session_id}", OperationID: "getSession", Action: auth.SessionsRead, h: getSession},
 	{Method: "POST", Pattern: "/v1/sessions/{session_id}/status", OperationID: "setSessionStatus", Action: auth.SessionsTransition, h: setSessionStatus},
