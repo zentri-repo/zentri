@@ -47,6 +47,32 @@ func PromptArgs(agent string) []string {
 	return nil
 }
 
+// HeadlessArgs are the arguments that make the agent run its prompt to the
+// end without a person, for a factory runner (ADR-0019). They go first,
+// before ModelArgs; the prompt goes last. The agent asks for no approval:
+// the OpenShell sandbox and its policy are the boundary.
+//
+//   - Claude Code: -p prints the answer and exits; bypassPermissions is
+//     --dangerously-skip-permissions (code.claude.com/docs/en/headless).
+//   - Codex: exec runs non-interactively, and
+//     --dangerously-bypass-approvals-and-sandbox drops its own approvals
+//     and sandbox (rust-v0.172.0, codex-rs/exec/src/cli.rs).
+//   - OpenCode: run takes the message as its last arguments, and --auto
+//     approves what no rule denies (v2.4.2, cli/help/run.txt).
+//
+// Any other agent, such as the stub, gets none.
+func HeadlessArgs(agent string) []string {
+	switch agent {
+	case Claude:
+		return []string{"-p", "--permission-mode", "bypassPermissions"}
+	case Codex:
+		return []string{"exec", "--dangerously-bypass-approvals-and-sandbox"}
+	case OpenCode:
+		return []string{"run", "--standalone", "--auto"}
+	}
+	return nil
+}
+
 // modelName is the model names the model router accepts (ADR-0011). It
 // admits no leading dash, so a name never reads as a flag.
 var modelName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}$`)

@@ -251,17 +251,20 @@ func TestDispatchLeaseRunFinish(t *testing.T) {
 		t.Fatalf("dispatch after heartbeat: %s", got.Dispatch)
 	}
 
-	if res := f.finish(t, l.SessionID, map[string]any{"outcome": "done", "branch": "main"}); res.Status != http.StatusBadRequest {
-		t.Fatalf("branch outside zentri/: %d", res.Status)
+	own := "zentri/run-" + l.SessionID.String()[28:]
+	for _, b := range []string{"main", "zentri/rotate-keys", "zentri/run-0123abcd", own + "/x", "zentri/Run-" + l.SessionID.String()[28:]} {
+		if res := f.finish(t, l.SessionID, map[string]any{"outcome": "done", "branch": b}); res.Status != http.StatusBadRequest {
+			t.Fatalf("branch %q, not the session's own (T86): %d", b, res.Status)
+		}
 	}
-	res = f.finish(t, l.SessionID, map[string]any{"outcome": "done", "branch": "zentri/rotate-keys"})
+	res = f.finish(t, l.SessionID, map[string]any{"outcome": "done", "branch": own})
 	if res.Status != http.StatusOK {
 		t.Fatalf("finish: %d %s", res.Status, res.Body)
 	}
 	if got := f.intent(t, in.ID); got.Status != domain.IntentDone {
 		t.Fatalf("intent after finish: %s", got.Status)
 	}
-	if n := f.notices(t, domain.NoticeRunFinished); len(n) != 1 || n[0]["branch"] != "zentri/rotate-keys" || n[0]["outcome"] != "done" {
+	if n := f.notices(t, domain.NoticeRunFinished); len(n) != 1 || n[0]["branch"] != own || n[0]["outcome"] != "done" {
 		t.Fatalf("run_finished notices %v", n)
 	}
 	if res := f.heartbeat(t, l.SessionID); res.Status != http.StatusNotFound {

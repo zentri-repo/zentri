@@ -144,3 +144,64 @@ func checkEnforced(t *testing.T, agent, policy string) {
 		t.Errorf("%s: %d endpoints but %d enforce lines", agent, endpoints, enforced)
 	}
 }
+
+func TestRenderFetchOnlyDropsPush(t *testing.T) {
+	v := values()
+	v.Git = &GitRemote{Host: "github.com", Port: 443, Path: "/acme/widgets.git", FetchOnly: true}
+	for _, agent := range Agents() {
+		out, err := Render(agent, v)
+		if err != nil {
+			t.Fatalf("Render(%s): %v", agent, err)
+		}
+		s := string(out)
+		if strings.Contains(s, "git-receive-pack") {
+			t.Errorf("%s: a fetch-only policy lets git push:\n%s", agent, s)
+		}
+		for _, want := range []string{`path: "/acme/widgets.git/info/refs*"`, `path: "/acme/widgets.git/git-upload-pack"`} {
+			if !strings.Contains(s, want) {
+				t.Errorf("%s: fetch-only policy lacks %q", agent, want)
+			}
+		}
+		checkEnforced(t, agent, s)
+	}
+}
+
+func TestRenderPush(t *testing.T) {
+	out, err := RenderPush(GitRemote{Host: "github.com", Port: 443, Path: "/acme/widgets.git"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(out)
+	for _, want := range []string{
+		`host: "github.com"`,
+		`path: "/acme/widgets.git/info/refs*"`,
+		`path: "/acme/widgets.git/git-receive-pack"`,
+		"- path: /usr/bin/git",
+		"compatibility: hard_requirement",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("push policy lacks %q", want)
+		}
+	}
+	// It reaches the remote only: no coordinator, no vendor, no fetch.
+	for _, banned := range []string{"@", "zentri_coordinator", "/usr/local/bin", "git-upload-pack", "anthropic"} {
+		if strings.Contains(s, banned) {
+			t.Errorf("push policy contains %q:\n%s", banned, s)
+		}
+	}
+	if strings.Count(s, "- host:") != 1 {
+		t.Errorf("push policy has more than one endpoint:\n%s", s)
+	}
+	checkEnforced(t, "push", s)
+
+	for _, g := range []GitRemote{
+		{Host: "github.com", Port: 443, Path: "/acme/widgets.git", FetchOnly: true},
+		{Host: "GitHub.com", Port: 443, Path: "/acme/widgets.git"},
+		{Host: "github.com", Port: 443, Path: "/acme/*"},
+		{Host: "github.com", Port: 0, Path: "/acme/widgets.git"},
+	} {
+		if _, err := RenderPush(g); err == nil {
+			t.Errorf("RenderPush(%+v) succeeded", g)
+		}
+	}
+}

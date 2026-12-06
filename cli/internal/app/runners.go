@@ -131,7 +131,7 @@ provider.`,
 	}
 	mapCmd.Flags().BoolVar(&clearMap, "clear", false, "remove your mapping for the agent")
 
-	cmd.AddCommand(register, ls, retire, mapCmd, newRunnerSettingsCmd(d))
+	cmd.AddCommand(register, ls, retire, mapCmd, newRunnerSettingsCmd(d), newRunnerRunCmd(d))
 	return cmd
 }
 

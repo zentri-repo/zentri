@@ -94,6 +94,7 @@ func newSandboxRunEnv(t *testing.T) sandboxRunEnv {
 		Ready:      filepath.Join(up, "ready"),
 		HomeBundle: filepath.Join(dir, "sandbox", ".zentri-home.bundle"),
 		HomeStatus: filepath.Join(dir, "sandbox", ".zentri-home.status"),
+		PushStatus: filepath.Join(dir, "sandbox", ".zentri-push.status"),
 		Zentri:     filepath.Join(e.tools, "zentri"),
 		Git:        gitBin,
 		Tmux:       filepath.Join(e.tools, "tmux"),

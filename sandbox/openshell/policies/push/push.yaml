@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# OpenShell v0.1.10 policy for the push sandbox of a factory runner
+# (ADR-0019, section 3.4). The runner starts it after the agent's sandbox
+# has exited, with the project's git provider attached, to run
+# `zentri sandbox push`. That command pushes the session's branch, and
+# nothing else, to the remote. No agent runs here.
+#
+# This is a template. zentri renders it with the git remote's host, port and
+# repository path. It allows git to discover refs and to push; it cannot
+# fetch, and it reaches nothing else, the coordinator included. Egress not
+# listed here is denied.
+version: 1
+
+filesystem_policy:
+  include_workdir: false
+  read_only: [/usr, /lib, /etc, /opt]
+  read_write: [/sandbox, /tmp]
+
+landlock:
+  compatibility: hard_requirement
+
+process:
+  run_as_user: "1000"
+  run_as_group: "1000"
+
+network_policies:
+  git_remote:
+    name: git-remote
+    endpoints:
+      - host: "@GIT_HOST@"
+        port: @GIT_PORT@
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: GET, path: "@GIT_PATH@/info/refs*"}
+          - allow: {method: POST, path: "@GIT_PATH@/git-receive-pack"}
+    binaries:
+      - path: /usr/bin/git

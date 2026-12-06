@@ -45,6 +45,10 @@ type fakeCall struct {
 //     sandbox's SandboxHomeBundle.
 //   - status is what exec of git status prints; without it, git status
 //     prints nothing.
+//   - push.status is the result that a push sandbox (one that runs
+//     zentri sandbox push) leaves at SandboxPushStatus. Such a sandbox is
+//     Completed as soon as it is created, or in the phase that push.phase
+//     names; without push.status it leaves nothing.
 //
 // download hands over a symlink or a directory in the sandbox as one, the
 // worst that a real download could do with what an agent left.
@@ -120,6 +124,22 @@ func fakeRun(dir, sub string, args []string) error {
 		}
 		fmt.Fprintln(os.Stderr, "Created sandbox", name)
 		fmt.Printf("{\"name\":%q,\"phase\":\"Ready\"}\n", name)
+		argv := rest[slices.Index(rest, "--")+1:]
+		if len(argv) > 2 && argv[1] == "sandbox" && argv[2] == "push" {
+			if b, err := os.ReadFile(filepath.Join(dir, "push.status")); err == nil {
+				if err := os.MkdirAll(filepath.Dir(sandboxFile(SandboxPushStatus)), 0o700); err != nil {
+					return err
+				}
+				if err := os.WriteFile(sandboxFile(SandboxPushStatus), b, 0o600); err != nil {
+					return err
+				}
+			}
+			phase := []byte("Completed")
+			if b, err := os.ReadFile(filepath.Join(dir, "push.phase")); err == nil {
+				phase = b
+			}
+			return os.WriteFile(state, phase, 0o600)
+		}
 		return os.WriteFile(state, []byte("Ready"), 0o600)
 	case "get":
 		fmt.Printf("{\"name\":%q,\"phase\":%q,\"exit_code\":null}\n", name, strings.TrimSpace(string(phase)))

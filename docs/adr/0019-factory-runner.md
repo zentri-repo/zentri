@@ -1,6 +1,6 @@
 # 0019. The factory runner: queued work runs on a team's runner, with credentials named and never held
 
-- Status: Accepted. Slice D1 (the coordinator, API, and CLI) is built; the runner process (D2) and the GitHub App pull requests (D3) are not ([ROADMAP](../plan/ROADMAP.md#m9-the-software-factory), [As built](#d1-as-built)).
+- Status: Accepted. Slices D1 (the coordinator, API, and CLI) and D2 (the runner process) are built; the GitHub App pull requests (D3) are not ([ROADMAP](../plan/ROADMAP.md#m9-the-software-factory), [D1 as built](#d1-as-built), [D2 as built](#d2-as-built)).
 - Date: 2026-12-02
 - Deciders: owner (chose the direction on 2026-12-02: service providers allowed with a lead's opt-in, a human start gate by default, auto-start only for triggers a lead defines)
 
@@ -106,7 +106,20 @@ Built on 2026-12-05. Migration `00019` adds runners, their mappings, the project
 3. **The CLI never prints the runner token.** `zt runner register` takes `--token-file` and writes the token to a new file with mode `0600`. It refuses an existing file, and removes the file when registration fails.
 4. **One lease call per runner.** A second lease call while one waits gets 409 `lease_in_progress` (T82).
 5. **No Slack Dispatch button yet.** The bot does not show one; dispatch is by CLI or API.
-6. **Not built in D1.** The `zentri runner` process, which runs the leased intent in OpenShell with a headless agent and pushes the branch (D2), and the GitHub App opening the pull request with slice A's report (D3). Until D2, the sandbox egress and push limits of sections 3.4 and T84 to T86 are not in place on any runner, and the finish call only checks that the reported branch is under `zentri/`.
+6. **Not built in D1.** The `zentri runner` process, which runs the leased intent in OpenShell with a headless agent and pushes the branch (D2), and the GitHub App opening the pull request with slice A's report (D3). Until D2, the sandbox egress and push limits of sections 3.4 and T84 to T86 are not in place on any runner, and the finish call only checks that the reported branch is under `zentri/`. [D2 as built](#d2-as-built) adds both.
+
+## D2 as built
+
+Built on 2026-12-06. `zentri runner run --config FILE` is the runner process. Its JSON config names the coordinator, the runner ID, a `token_file` that only its owner may read, a local clone per project, and the provider names on the host's OpenShell gateway, which it reports at start. It leases one run at a time, heartbeats every 60 s, and stops the agent at the lease's `deadline_at`. It reports `done` with the pushed branch; `needs_human` when the agent committed nothing, the run reached its deadline, or the project has no git provider; and `failed` when it refuses the lease, the branch cannot come home, the push fails, or the runner shuts down mid-run. A run the coordinator no longer knows (404 on a heartbeat) is stopped and not reported; its worktree stays. After a reported push the runner removes the run's worktree and branch.
+
+### Deviations
+
+1. **`--detach`, not `--no-keep`** (section 4.2). The runner starts the agent's sandbox as interactive sessions do, and always deletes it once the branch is home; it keeps it only when that fails, for a person to look at.
+2. **A separate push sandbox** (sections 3.4 and 5.1). The agent's sandbox gets the run's model provider and a policy that lets `git` fetch from origin but never push (`git-receive-pack` is dropped). After the agent exits, the runner bundles only `refs/heads/<the session's branch>` and pushes it from a second sandbox, `<name>-push`, that has only the project's git provider and a policy (`policies/push/push.yaml`) allowing nothing but `git-receive-pack` to origin. The agent never holds the git credential and never picks what is pushed. `zentri sandbox push` refuses a force push and any remote but an `https` origin with no user part. The push sandbox is always deleted.
+3. **Headless flags**, checked against each CLI on 2026-12-06: `claude -p --permission-mode bypassPermissions`, `codex exec --dangerously-bypass-approvals-and-sandbox`, `opencode run --standalone --auto`. The route's model is passed as for interactive sessions, and the prompt goes in as a file, never in argv. The bypass flags are safe only because OpenShell is the boundary.
+4. **Providers come from the config file**, not from asking the gateway.
+5. **Finish takes only the session's own branch** (T86): `zentri/<slug>-<last 8 characters of the session ID>`, lower case. Any other branch gets 400.
+6. **Not built in D2.** D3's pull request, and a runner guide and Helm option for the runner host. The runner has run only against the fake `openshell` and CI's stub gateway, not a real runner host.
 
 ## Consequences
 
