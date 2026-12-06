@@ -36,6 +36,7 @@ type sandboxLayout struct {
 	Ready             string // uploaded last
 	HomeBundle        string // what Stop downloads
 	HomeStatus        string // what Uncommitted downloads once the agent has exited
+	PushStatus        string // what the runner downloads after a push
 	Zentri, Git, Tmux string
 	ReadyWait, Poll   time.Duration
 }
@@ -49,6 +50,7 @@ func systemSandboxLayout() sandboxLayout {
 		Ready:      launcher.SandboxReady,
 		HomeBundle: launcher.SandboxHomeBundle,
 		HomeStatus: launcher.SandboxHomeStatus,
+		PushStatus: launcher.SandboxPushStatus,
 		Zentri:     launcher.SandboxZentri,
 		Git:        launcher.SandboxGit,
 		Tmux:       launcher.SandboxTmux,
@@ -63,7 +65,7 @@ func newSandboxCmd(d Deps) *cobra.Command {
 		Short:  "Commands for the openshell launcher and its images",
 		Hidden: true,
 	}
-	cmd.AddCommand(newSandboxRunCmd(d, systemSandboxLayout()), newSandboxImageCmd(d))
+	cmd.AddCommand(newSandboxRunCmd(d, systemSandboxLayout()), newSandboxPushCmd(d, systemSandboxLayout()), newSandboxImageCmd(d))
 	return cmd
 }
 

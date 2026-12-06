@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Checks the OpenShell policy templates in sandbox/openshell/policies.
-# Each template is rendered twice, with and without the git remote rule,
-# the same way sandbox/openshell/policies/policies.go renders it. The check
+# Each agent template is rendered twice, with and without the git remote
+# rule, the same way sandbox/openshell/policies/policies.go renders it. The
+# push template, push/push.yaml, is rendered once, with its git remote. The check
 # fails when a rendered policy has a network endpoint without
 # `enforcement: enforce`, or a placeholder left unfilled. When the openshell
 # CLI is on PATH, or OPENSHELL_BIN names it, each rendered policy also goes
@@ -81,13 +82,17 @@ if [[ ${#templates[@]} -eq 0 ]]; then
 	exit 1
 fi
 
-for t in "${templates[@]}"; do
+for t in "${templates[@]}" "$dir/push/push.yaml"; do
 	name="$(basename "$t" .yaml)"
+	modes=(yes no)
+	if [[ "$t" == "$dir/push/push.yaml" ]]; then
+		modes=(yes)
+	fi
 	if ! head -n 5 "$t" | grep -q 'SPDX-License-Identifier: Apache-2.0'; then
 		echo "$t: missing SPDX-License-Identifier in the first 5 lines" >&2
 		fail=1
 	fi
-	for git in yes no; do
+	for git in "${modes[@]}"; do
 		out="$tmp/$name-git-$git.yaml"
 		render "$t" "$out" "$git"
 		if left="$(grep -n '@[A-Z_]*@' "$out")"; then

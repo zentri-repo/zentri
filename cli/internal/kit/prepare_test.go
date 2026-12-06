@@ -367,3 +367,16 @@ func TestPrepareAppliesTheRoutedModel(t *testing.T) {
 		})
 	}
 }
+
+func TestHeadlessArgs(t *testing.T) {
+	for agent, want := range map[string][]string{
+		Claude:              {"-p", "--permission-mode", "bypassPermissions"},
+		Codex:               {"exec", "--dangerously-bypass-approvals-and-sandbox"},
+		OpenCode:            {"run", "--standalone", "--auto"},
+		"zentri-stub-agent": nil,
+	} {
+		if got := HeadlessArgs(agent); !slices.Equal(got, want) {
+			t.Errorf("HeadlessArgs(%s) = %q, want %q", agent, got, want)
+		}
+	}
+}

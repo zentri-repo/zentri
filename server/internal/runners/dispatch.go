@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -424,11 +425,19 @@ const (
 // FinishInput is what a runner reports when a run ends.
 type FinishInput struct {
 	Outcome Outcome `json:"outcome"`
-	// Branch is the branch the runner pushed, under zentri/.
+	// Branch is the branch the runner pushed: the session's own,
+	// zentri/<slug>-<last 8 of the session ID> (T86).
 	Branch *string `json:"branch"`
 }
 
-var branchName = regexp.MustCompile(`^zentri/[A-Za-z0-9._/-]{1,200}$`)
+var branchName = regexp.MustCompile(`^zentri/[a-z0-9-]{1,200}-[0-9a-f]{8}$`)
+
+// sessionBranch reports whether branch is the one a runner made for
+// sessionID.
+func sessionBranch(branch string, sessionID uuid.UUID) bool {
+	id := sessionID.String()
+	return branchName.MatchString(branch) && strings.HasSuffix(branch, "-"+id[len(id)-8:])
+}
 
 // Finish ends r's run of sessionID. done ends the intent done, failed ends
 // it abandoned, and needs_human puts it back in the queue undispatched,
@@ -446,8 +455,8 @@ func (s *Service) Finish(ctx context.Context, r Runner, sessionID uuid.UUID, in 
 	default:
 		return sessions.Session{}, apperr.Invalid("outcome must be done, failed, or needs_human")
 	}
-	if in.Branch != nil && !branchName.MatchString(*in.Branch) {
-		return sessions.Session{}, apperr.Invalid("branch must be under zentri/")
+	if in.Branch != nil && !sessionBranch(*in.Branch, sessionID) {
+		return sessions.Session{}, apperr.Invalid("branch must be the session's own: zentri/<slug>-<last 8 characters of the session ID>")
 	}
 	var out sessions.Session
 	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {

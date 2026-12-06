@@ -645,6 +645,39 @@ Retire a runner and revoke its token (admins only).
 zt runner retire RUNNER [flags]
 ```
 
+### zt runner run
+
+Run this host's factory runner: lease dispatched intents and run them in OpenShell.
+
+Run the factory runner on this host until it is stopped (SIGINT or SIGTERM).
+
+The runner leases dispatched intents one at a time and runs each agent headless in an OpenShell sandbox with the run's provider attached and a policy that lets git fetch but never push. When the agent exits, the runner brings the branch home and pushes it from a second sandbox that holds only the project's git provider, then reports the run done, failed or needs_human. A run under way when the runner stops is reported failed.
+
+--config is a JSON file:
+
+```text
+  {
+    "server": "https://zentri.example.com",
+    "runner_id": "<the ID zt runner register printed>",
+    "token_file": "/etc/zentri/runner.token",
+    "projects": {"acme": "/srv/clones/acme"},
+    "providers": ["anthropic", "github"],
+    "agent_commands": {"claude": ["/opt/claude/bin/claude"]}
+  }
+```
+
+projects maps a project's name or ID to its clone on this host; providers are the names on this host's OpenShell gateway. token_file must be readable by its owner only.
+
+```text
+zt runner run --config FILE [flags]
+```
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--config` | `string` |  | the runner's config FILE |
+
 ### zt runner settings
 
 Show the project's runner settings.

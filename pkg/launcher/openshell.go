@@ -89,6 +89,9 @@ type OpenShell struct {
 	Providers      []string  // OpenShell providers to attach; default $ZENTRI_OPENSHELL_PROVIDERS, comma-separated
 	Stdin          io.Reader // for Attach
 	Stdout, Stderr io.Writer // for Attach and notes; default os.Std*
+	// FetchOnly lets the agent's git fetch from origin but not push to it.
+	// A factory runner sets it and pushes with Push instead.
+	FetchOnly bool
 }
 
 var (
@@ -315,6 +318,7 @@ func (o *OpenShell) stage(ctx context.Context, dir, top string, h Handle, kit st
 func (o *OpenShell) policy(ctx context.Context, top, kit string, coord hostPort) ([]byte, error) {
 	v := policies.Values{CoordinatorHost: coord.host, CoordinatorPort: coord.port}
 	if v.Git = o.gitRemote(ctx, top); v.Git != nil {
+		v.Git.FetchOnly = o.FetchOnly
 		b, err := policies.Render(kit, v)
 		if err == nil {
 			return b, nil

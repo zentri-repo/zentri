@@ -2500,7 +2500,7 @@ paths:
               required: [outcome]
               properties:
                 outcome: { type: string, enum: [done, failed, needs_human] }
-                branch: { type: [string, "null"], pattern: "^zentri/[A-Za-z0-9._/-]{1,200}$" }
+                branch: { type: [string, "null"], pattern: "^zentri/[a-z0-9-]{1,200}-[0-9a-f]{8}$", description: "The session's own branch, ending in the last 8 characters of its ID." }
       responses:
         "200":
           description: The ended session.

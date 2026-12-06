@@ -24,6 +24,12 @@ import (
 //go:embed *.yaml
 var templates embed.FS
 
+// pushTemplate is the push sandbox's policy (RenderPush). It sits in its
+// own directory, so Agents does not list it.
+//
+//go:embed push/push.yaml
+var pushTemplate []byte
+
 // Values is what Render fills in.
 type Values struct {
 	// CoordinatorHost and CoordinatorPort are the coordinator as the
@@ -41,7 +47,14 @@ type GitRemote struct {
 	Host string
 	Port int
 	Path string
+	// FetchOnly drops the push rule, so git may fetch but not push. A
+	// factory runner's agent gets it: the runner pushes the session's
+	// branch from a push sandbox of its own (ADR-0019, section 3.4).
+	FetchOnly bool
 }
+
+// receivePack is the end of the rule line that lets git push.
+const receivePack = `/git-receive-pack"}`
 
 var (
 	hostPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
@@ -91,23 +104,70 @@ func Render(agent string, v Values) ([]byte, error) {
 		"@COORDINATOR_PORT@", strconv.Itoa(v.CoordinatorPort),
 	}
 	if v.Git != nil {
-		if err := checkHostPort("git remote", v.Git.Host, v.Git.Port); err != nil {
+		r, err := gitReplacements(*v.Git)
+		if err != nil {
 			return nil, err
 		}
-		if !gitPathPattern.MatchString(v.Git.Path) || strings.Contains(v.Git.Path, "/../") || strings.HasSuffix(v.Git.Path, "/..") {
-			return nil, fmt.Errorf("git remote path %q is not a plain repository path such as /org/repo.git", v.Git.Path)
-		}
-		repl = append(repl, "@GIT_HOST@", v.Git.Host, "@GIT_PORT@", strconv.Itoa(v.Git.Port), "@GIT_PATH@", v.Git.Path)
+		repl = append(repl, r...)
 	}
 	body, err := gitBlock(tmpl, v.Git != nil)
 	if err != nil {
 		return nil, fmt.Errorf("policy %s: %w", agent, err)
 	}
+	if v.Git != nil && v.Git.FetchOnly {
+		if body, err = dropReceivePack(body); err != nil {
+			return nil, fmt.Errorf("policy %s: %w", agent, err)
+		}
+	}
+	return fill("policy "+agent, body, repl)
+}
+
+// RenderPush returns the push sandbox's policy for git remote g: git may
+// discover refs on g and push to it, and reach nothing else.
+func RenderPush(g GitRemote) ([]byte, error) {
+	if g.FetchOnly {
+		return nil, errors.New("the push policy cannot be fetch-only")
+	}
+	repl, err := gitReplacements(g)
+	if err != nil {
+		return nil, err
+	}
+	return fill("push policy", pushTemplate, repl)
+}
+
+func gitReplacements(g GitRemote) ([]string, error) {
+	if err := checkHostPort("git remote", g.Host, g.Port); err != nil {
+		return nil, err
+	}
+	if !gitPathPattern.MatchString(g.Path) || strings.Contains(g.Path, "/../") || strings.HasSuffix(g.Path, "/..") {
+		return nil, fmt.Errorf("git remote path %q is not a plain repository path such as /org/repo.git", g.Path)
+	}
+	return []string{"@GIT_HOST@", g.Host, "@GIT_PORT@", strconv.Itoa(g.Port), "@GIT_PATH@", g.Path}, nil
+}
+
+func fill(what string, body []byte, repl []string) ([]byte, error) {
 	out := []byte(strings.NewReplacer(repl...).Replace(string(body)))
 	if left := placeholder.Find(out); left != nil {
-		return nil, fmt.Errorf("policy %s: placeholder %s is not filled in", agent, left)
+		return nil, fmt.Errorf("%s: placeholder %s is not filled in", what, left)
 	}
 	return out, nil
+}
+
+// dropReceivePack removes the one rule line that lets git push.
+func dropReceivePack(body []byte) ([]byte, error) {
+	var out bytes.Buffer
+	n := 0
+	for line := range bytes.Lines(body) {
+		if strings.HasSuffix(strings.TrimSpace(string(line)), receivePack) {
+			n++
+			continue
+		}
+		out.Write(line)
+	}
+	if n != 1 {
+		return nil, fmt.Errorf("want one git-receive-pack rule, found %d", n)
+	}
+	return out.Bytes(), nil
 }
 
 // gitBlock keeps or drops the lines between the git markers, and always
