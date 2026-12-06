@@ -72,17 +72,37 @@ func (s *Service) stale(lastHeartbeat, now time.Time) bool {
 	return since.Before(now.Add(-AbandonAfter))
 }
 
+// staleSession is stale for a session: a runner session also goes stale
+// after RunnerAbandonAfter of silence, or at its deadline.
+func (s *Service) staleSession(sess Session, now time.Time) bool {
+	if sess.Run == nil {
+		return s.stale(sess.LastHeartbeatAt, now)
+	}
+	if !now.Before(sess.Run.DeadlineAt) {
+		return true
+	}
+	since := sess.LastHeartbeatAt
+	if since.Before(s.startedAt) {
+		since = s.startedAt
+	}
+	return since.Before(now.Add(-RunnerAbandonAfter))
+}
+
 // findStale lists up to sweepBatch live sessions that are stale at now.
+// Every silence counts from the start at the earliest, so a cutoff before
+// the start matches nothing; a deadline always counts.
 func (s *Service) findStale(ctx context.Context, now time.Time) ([]uuid.UUID, error) {
-	cutoff := now.Add(-AbandonAfter)
-	if !s.startedAt.Before(cutoff) {
-		// Every silence counts from the start at the earliest, so none is
-		// long enough yet.
-		return nil, nil
+	floor := func(d time.Duration) time.Time {
+		cutoff := now.Add(-d)
+		if !s.startedAt.Before(cutoff) {
+			return time.Time{}
+		}
+		return cutoff
 	}
 	rows, err := s.db.Query(ctx, `
-		SELECT id FROM sessions WHERE ended_at IS NULL AND last_heartbeat_at < $1
-		ORDER BY last_heartbeat_at LIMIT $2`, cutoff, sweepBatch)
+		SELECT id FROM sessions WHERE ended_at IS NULL AND (last_heartbeat_at < $1
+		  OR (runner_id IS NOT NULL AND (last_heartbeat_at < $2 OR deadline_at <= $3)))
+		ORDER BY last_heartbeat_at LIMIT $4`, floor(AbandonAfter), floor(RunnerAbandonAfter), now, sweepBatch)
 	if err != nil {
 		return nil, fmt.Errorf("sessions: find stale: %w", err)
 	}
@@ -104,7 +124,7 @@ func (s *Service) abandon(ctx context.Context, id uuid.UUID) (bool, error) {
 		if err != nil {
 			return err
 		}
-		if sess.Status.Terminal() || !s.stale(sess.LastHeartbeatAt, now) {
+		if sess.Status.Terminal() || !s.staleSession(sess, now) {
 			return nil
 		}
 		var l audit.Log

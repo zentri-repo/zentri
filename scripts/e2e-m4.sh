@@ -71,7 +71,7 @@ trap cleanup EXIT
 fail() {
   echo "FAIL: $*" >&2
   # Tokens in the server log are redacted, except the one bootstrap line.
-  "${compose[@]}" logs --no-color server 2>&1 | sed -E 's/zt_([usai])_[0-9A-Za-z]{43}/zt_\1_[REDACTED]/g' | tail -n 80 >&2 || true
+  "${compose[@]}" logs --no-color server 2>&1 | sed -E 's/zt_([usair])_[0-9A-Za-z]{43}/zt_\1_[REDACTED]/g' | tail -n 80 >&2 || true
   exit 1
 }
 
@@ -604,9 +604,9 @@ for secret in "$check_token" "$gh_token" "$admin" "$ana_token" "$ben_token"; do
   leaks=$(grep -rslF -- "$secret" "$tmp/out" "$tmp/gh/requests.log" "$tmp/ana/tmux" "$tmp/ben/tmux" || true)
   [[ -z $leaks ]] || fail "a token reached curl's argv, check.sh's output or summary, or the agent's files: $leaks"
 done
-leaks=$(grep -rslE 'zt_[usai]_[0-9A-Za-z]{20,}|ztinv_|ghs_[0-9a-f]{36}' "$tmp/out" "$tmp/gh/requests.log" || true)
+leaks=$(grep -rslE 'zt_[usair]_[0-9A-Za-z]{20,}|ztinv_|ghs_[0-9a-f]{36}' "$tmp/out" "$tmp/gh/requests.log" || true)
 [[ -z $leaks ]] || fail "a token reached the output: $leaks"
-[[ $("${compose[@]}" logs --no-color server | grep -cE 'zt_[usai]_[0-9A-Za-z]{43}') == 1 ]] ||
+[[ $("${compose[@]}" logs --no-color server | grep -cE 'zt_[usair]_[0-9A-Za-z]{43}') == 1 ]] ||
   fail "the server log holds a token besides the bootstrap line"
 echo "check.sh passes tokens to curl only in header files; no token in curl's argv, the job output, the summary, or the server log"
 

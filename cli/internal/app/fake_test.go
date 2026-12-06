@@ -49,7 +49,7 @@ const (
 )
 
 // leak matches the start of any Zentri secret.
-var leak = regexp.MustCompile(`zt_[usai]_|ztinv_`)
+var leak = regexp.MustCompile(`zt_[usair]_|ztinv_`)
 
 type call struct {
 	Method, Path, Query, Auth string

@@ -23,6 +23,7 @@ const (
 	SessionTokenTTL     = 8 * time.Hour
 	SessionTokenMaxAge  = 24 * time.Hour
 	IntegrationTokenTTL = 365 * 24 * time.Hour
+	RunnerTokenTTL      = 365 * 24 * time.Hour
 	InviteTTL           = 15 * time.Minute
 	// lastUsedEvery throttles last_used_at writes, so a busy token does not
 	// write its row on every request.
@@ -38,6 +39,7 @@ type TokenInfo struct {
 	UserID        *uuid.UUID       `json:"user_id,omitempty"`
 	SessionID     *uuid.UUID       `json:"session_id,omitempty"`
 	ProjectID     *uuid.UUID       `json:"project_id,omitempty"`
+	RunnerID      *uuid.UUID       `json:"runner_id,omitempty"`
 	Scopes        []string         `json:"scopes"`
 	CreatedAt     time.Time        `json:"created_at"`
 	ExpiresAt     *time.Time       `json:"expires_at,omitempty"`
@@ -46,13 +48,13 @@ type TokenInfo struct {
 }
 
 //nolint:gosec // Column names, not a credential.
-const tokenColumns = `id, kind, display_prefix, label, user_id, session_id, project_id, scopes,
+const tokenColumns = `id, kind, display_prefix, label, user_id, session_id, project_id, runner_id, scopes,
 	created_at, expires_at, last_used_at, revoked_at`
 
 func scanToken(row pgx.Row) (TokenInfo, error) {
 	var t TokenInfo
 	var kind string
-	err := row.Scan(&t.ID, &kind, &t.DisplayPrefix, &t.Label, &t.UserID, &t.SessionID, &t.ProjectID,
+	err := row.Scan(&t.ID, &kind, &t.DisplayPrefix, &t.Label, &t.UserID, &t.SessionID, &t.ProjectID, &t.RunnerID,
 		&t.Scopes, &t.CreatedAt, &t.ExpiresAt, &t.LastUsedAt, &t.RevokedAt)
 	t.Kind = domain.TokenKind(kind)
 	return t, err
@@ -66,6 +68,7 @@ type newToken struct {
 	userID    *uuid.UUID
 	sessionID *uuid.UUID
 	projectID *uuid.UUID
+	runnerID  *uuid.UUID
 	scopes    []string
 	expiresAt *time.Time
 }
@@ -81,11 +84,11 @@ func insertToken(ctx context.Context, q store.Querier, l *audit.Log, actor audit
 
 func insertTokenSecret(ctx context.Context, q store.Querier, l *audit.Log, actor audit.Actor, now time.Time, in newToken, sec Secret) (Secret, TokenInfo, error) {
 	info, err := scanToken(q.QueryRow(ctx, `
-		INSERT INTO tokens (id, org_id, kind, hash, display_prefix, label, user_id, session_id, project_id, scopes, created_at, expires_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+		INSERT INTO tokens (id, org_id, kind, hash, display_prefix, label, user_id, session_id, project_id, runner_id, scopes, created_at, expires_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 		RETURNING `+tokenColumns,
 		store.NewID(), in.orgID, string(in.kind), sec.Hash, sec.DisplayPrefix, in.label,
-		in.userID, in.sessionID, in.projectID, in.scopes, now, in.expiresAt))
+		in.userID, in.sessionID, in.projectID, in.runnerID, in.scopes, now, in.expiresAt))
 	if store.UniqueViolation(err, "tokens_hash_key") {
 		return Secret{}, TokenInfo{}, apperr.Conflict("token_exists", "that token is already registered")
 	}
@@ -112,17 +115,17 @@ func (s *Service) Authenticate(ctx context.Context, bearer string) (Principal, e
 
 	var p Principal
 	var storedKind string
-	var userID, sessionID, projectID *uuid.UUID
+	var userID, sessionID, projectID, runnerID *uuid.UUID
 	var expiresAt, lastUsedAt, revokedAt, sessionEnded *time.Time
 	var role, handle *string
 	err := s.db.QueryRow(ctx, `
-		SELECT t.id, t.kind, t.org_id, t.user_id, t.session_id, t.project_id, t.scopes,
+		SELECT t.id, t.kind, t.org_id, t.user_id, t.session_id, t.project_id, t.runner_id, t.scopes,
 		       t.expires_at, t.last_used_at, t.revoked_at, u.role, u.handle, s.ended_at
 		FROM tokens t
 		LEFT JOIN users u ON u.id = t.user_id
 		LEFT JOIN sessions s ON s.id = t.session_id
 		WHERE t.hash = $1`, hash).Scan(
-		&p.TokenID, &storedKind, &p.OrgID, &userID, &sessionID, &projectID, &p.Scopes,
+		&p.TokenID, &storedKind, &p.OrgID, &userID, &sessionID, &projectID, &runnerID, &p.Scopes,
 		&expiresAt, &lastUsedAt, &revokedAt, &role, &handle, &sessionEnded)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Principal{}, apperr.Unauthenticated()
@@ -147,6 +150,9 @@ func (s *Service) Authenticate(ctx context.Context, bearer string) (Principal, e
 	}
 	if projectID != nil {
 		p.ProjectID = *projectID
+	}
+	if runnerID != nil {
+		p.RunnerID = *runnerID
 	}
 	if handle != nil {
 		p.Handle = *handle
@@ -284,6 +290,21 @@ func IssueSessionToken(ctx context.Context, tx pgx.Tx, l *audit.Log, actor audit
 	})
 }
 
+// IssueRunnerToken mints a runner's token inside tx (ADR-0019). It is
+// owned by no user and bound to one runner.
+func IssueRunnerToken(ctx context.Context, tx pgx.Tx, l *audit.Log, actor audit.Actor, now time.Time,
+	orgID, runnerID uuid.UUID, label string) (Secret, TokenInfo, error) {
+	exp := now.Add(RunnerTokenTTL)
+	sec, err := NewToken(domain.TokenRunner)
+	if err != nil {
+		return Secret{}, TokenInfo{}, err
+	}
+	return insertTokenSecret(ctx, tx, l, actor, now, newToken{
+		orgID: orgID, kind: domain.TokenRunner, label: label, runnerID: &runnerID,
+		scopes: []string{}, expiresAt: &exp,
+	}, sec)
+}
+
 // RevokeSessionTokens revokes every live token of a session inside the
 // transaction that ends it.
 func RevokeSessionTokens(ctx context.Context, tx pgx.Tx, l *audit.Log, actor audit.Actor, now time.Time, sessionID, projectID uuid.UUID) error {
@@ -315,6 +336,35 @@ func RevokeSessionTokens(ctx context.Context, tx pgx.Tx, l *audit.Log, actor aud
 		l.Add(audit.Entry{At: now, Actor: actor, Action: "token.revoke", ProjectID: &projectID,
 			TargetKind: "token", TargetID: r.id.String(),
 			Detail: map[string]any{"kind": string(domain.TokenSession), "prefix": r.prefix, "reason": "session_end"}})
+	}
+	return nil
+}
+
+// RevokeRunnerTokens revokes every live token of a runner inside tx, when
+// an admin retires it (ADR-0019).
+func RevokeRunnerTokens(ctx context.Context, tx pgx.Tx, l *audit.Log, actor audit.Actor, now time.Time, runnerID uuid.UUID) error {
+	rows, err := tx.Query(ctx, `
+		UPDATE tokens SET revoked_at = $2
+		WHERE runner_id = $1 AND revoked_at IS NULL
+		RETURNING id, display_prefix`, runnerID, now)
+	if err != nil {
+		return fmt.Errorf("auth: revoke runner tokens: %w", err)
+	}
+	type revoked struct {
+		id     uuid.UUID
+		prefix string
+	}
+	done, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (revoked, error) {
+		var v revoked
+		return v, r.Scan(&v.id, &v.prefix)
+	})
+	if err != nil {
+		return fmt.Errorf("auth: revoke runner tokens: %w", err)
+	}
+	for _, r := range done {
+		l.Add(audit.Entry{At: now, Actor: actor, Action: "token.revoke",
+			TargetKind: "token", TargetID: r.id.String(),
+			Detail: map[string]any{"kind": string(domain.TokenRunner), "prefix": r.prefix, "reason": "runner_retired"}})
 	}
 	return nil
 }

@@ -28,7 +28,7 @@ export GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
 
 log "pwd=$PWD"
 log "args=$*"
-if env | grep -qE '(zt_[usai]_|ztinv_)[A-Za-z0-9_-]{8}'; then log token_in_env=yes; else log token_in_env=no; fi
+if env | grep -qE '(zt_[usair]_|ztinv_)[A-Za-z0-9_-]{8}'; then log token_in_env=yes; else log token_in_env=no; fi
 
 # The clone's path is /sandbox/<name> with no character that JSON escapes.
 file=$PWD/stub.txt

@@ -4,9 +4,9 @@ package telemetry
 
 import "regexp"
 
-// secretPattern matches Zentri bearer tokens (zt_u_, zt_s_, zt_a_, zt_i_) and
+// secretPattern matches Zentri bearer tokens (zt_u_, zt_s_, zt_a_, zt_i_, zt_r_) and
 // invite codes (ztinv_), per ADR-0003 and threat T8.
-var secretPattern = regexp.MustCompile(`(zt_[usai]_|ztinv_)[0-9A-Za-z]+`)
+var secretPattern = regexp.MustCompile(`(zt_[usair]_|ztinv_)[0-9A-Za-z]+`)
 
 // Redacted replaces the secret part of a token.
 const Redacted = "[REDACTED]"

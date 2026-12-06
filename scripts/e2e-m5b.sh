@@ -92,7 +92,7 @@ trap cleanup EXIT
 fail() {
   echo "FAIL: $*" >&2
   # Tokens in the server log are redacted, except the one bootstrap line.
-  "${compose[@]}" logs --no-color server 2>&1 | sed -E 's/zt_([usai])_[0-9A-Za-z]{43}/zt_\1_[REDACTED]/g' | tail -n 60 >&2 || true
+  "${compose[@]}" logs --no-color server 2>&1 | sed -E 's/zt_([usair])_[0-9A-Za-z]{43}/zt_\1_[REDACTED]/g' | tail -n 60 >&2 || true
   if [[ -f $tmp/slack/bot.log ]]; then
     echo "--- the bot's log" >&2
     tail -n 40 "$tmp/slack/bot.log" >&2
@@ -660,7 +660,7 @@ for secret in "$bot_token" "$signing_secret" "$zentri_token" "$admin" "$ben_toke
 done
 if calls | grep -qF -- "$bot_token"; then fail "the bot token reached a Slack call's arguments"; fi
 calls | jq -e '[.calls[] | select(.method != "response_url") | .authorized] | all' >/dev/null || fail "the bot called Slack without its token"
-[[ $("${compose[@]}" logs --no-color server | grep -cE 'zt_[usai]_[0-9A-Za-z]{43}') == 1 ]] ||
+[[ $("${compose[@]}" logs --no-color server | grep -cE 'zt_[usair]_[0-9A-Za-z]{43}') == 1 ]] ||
   fail "the server log holds a token besides the bootstrap line"
 echo "no token, signing secret or link code in the bot's log, the server's log, or the CLI's output beyond zt slack link"
 

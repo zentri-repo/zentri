@@ -107,14 +107,14 @@ trap cleanup EXIT
 fail() {
   echo "FAIL: $*" >&2
   # Tokens in the server log are redacted, except the one bootstrap line.
-  "${compose[@]}" logs --no-color server 2>&1 | sed -E 's/zt_([usai])_[0-9A-Za-z]{43}/zt_\1_[REDACTED]/g' | tail -n 60 >&2 || true
+  "${compose[@]}" logs --no-color server 2>&1 | sed -E 's/zt_([usair])_[0-9A-Za-z]{43}/zt_\1_[REDACTED]/g' | tail -n 60 >&2 || true
   if [[ -f $tmp/gateway/gateway.log ]]; then
     echo "--- gateway log" >&2
     tail -n 40 "$tmp/gateway/gateway.log" >&2 || true
   fi
   if [[ -n $sandbox ]]; then
     echo "--- sandbox log" >&2
-    "$openshell" logs "$sandbox" -n 60 2>&1 | sed -E 's/zt_([usai])_[0-9A-Za-z]{43}/zt_\1_[REDACTED]/g' >&2 || true
+    "$openshell" logs "$sandbox" -n 60 2>&1 | sed -E 's/zt_([usair])_[0-9A-Za-z]{43}/zt_\1_[REDACTED]/g' >&2 || true
   fi
   exit 1
 }

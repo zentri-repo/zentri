@@ -80,6 +80,20 @@ var routes = []Route{
 	{Method: "POST", Pattern: "/v1/hooks/{trigger_id}", OperationID: "deliverWebhook", h: deliverWebhook},
 	{Method: "POST", Pattern: "/v1/integrations/slack/trigger-messages", OperationID: "postSlackTriggerMessage", Action: auth.SlackTriggerMessage, h: postSlackTriggerMessage},
 
+	// The factory runner (ADR-0019). A runner acts only on its own
+	// {runner_id}, on its zt_r_ token.
+	{Method: "POST", Pattern: "/v1/runners", OperationID: "createRunner", Action: auth.RunnersCreate, h: createRunner},
+	{Method: "GET", Pattern: "/v1/runners", OperationID: "listRunners", Action: auth.RunnersList, h: listRunners},
+	{Method: "DELETE", Pattern: "/v1/runners/{runner_id}", OperationID: "retireRunner", Action: auth.RunnersDelete, h: retireRunner},
+	{Method: "PUT", Pattern: "/v1/runners/{runner_id}/providers", OperationID: "reportRunnerProviders", Action: auth.RunnerProvidersReport, h: reportRunnerProviders},
+	{Method: "PUT", Pattern: "/v1/runners/{runner_id}/mappings/{agent}", OperationID: "setRunnerMapping", Action: auth.RunnerMappingSet, h: setRunnerMapping},
+	{Method: "POST", Pattern: "/v1/runners/{runner_id}/lease", OperationID: "leaseRun", Action: auth.RunnerLease, h: leaseRun},
+	{Method: "POST", Pattern: "/v1/runners/{runner_id}/runs/{session_id}/heartbeat", OperationID: "heartbeatRun", Action: auth.RunnerHeartbeat, h: heartbeatRun},
+	{Method: "POST", Pattern: "/v1/runners/{runner_id}/runs/{session_id}/finish", OperationID: "finishRun", Action: auth.RunnerReport, h: finishRun},
+	{Method: "POST", Pattern: "/v1/intents/{intent_id}/dispatch", OperationID: "dispatchIntent", Action: auth.IntentsDispatch, h: dispatchIntent},
+	{Method: "GET", Pattern: "/v1/projects/{project_id}/dispatch", OperationID: "getDispatchSettings", Action: auth.DispatchSettingsRead, h: getDispatchSettings},
+	{Method: "PATCH", Pattern: "/v1/projects/{project_id}/dispatch", OperationID: "updateDispatchSettings", Action: auth.DispatchSettingsUpdate, h: updateDispatchSettings},
+
 	{Method: "POST", Pattern: "/v1/projects/{project_id}/intents/check", OperationID: "checkIntent", Action: auth.IntentsCheck, h: checkIntent},
 	{Method: "POST", Pattern: "/v1/projects/{project_id}/intents", OperationID: "registerIntent", Action: auth.IntentsCreate, h: registerIntent},
 	{Method: "GET", Pattern: "/v1/projects/{project_id}/intents", OperationID: "listIntents", Action: auth.IntentsList, h: listIntents},
