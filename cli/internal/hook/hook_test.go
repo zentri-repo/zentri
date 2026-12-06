@@ -800,11 +800,16 @@ func writeFile(t *testing.T, path, body string) {
 }
 
 // gitFixture is a fixture whose worktree is a git repository with
-// src/keep.go, src/edit.go and src/move.go committed.
+// src/keep.go, src/edit.go and src/move.go committed. Its hooks run real
+// git, which a loaded CI runner can keep past the fast 400 ms deadlines,
+// and a killed git looks like an empty result. So the deadlines that bound
+// git are generous here; a test about a deadline sets its own.
 func gitFixture(t *testing.T) *fixture {
 	t.Helper()
 	isolateGit(t)
 	f := newFixture(t)
+	f.tim.Quick = 10 * time.Second
+	f.tim.Commit = 10 * time.Second
 	for _, n := range []string{"keep", "edit", "move"} {
 		writeFile(t, filepath.Join(f.wt, "src", n+".go"), "package src // "+n+"\n")
 	}
@@ -868,7 +873,6 @@ func TestPostShellClaimsInBatchesTheAPIAccepts(t *testing.T) {
 	for i := range client.MaxClaimPaths*2 + 1 {
 		writeFile(t, filepath.Join(f.wt, "gen", fmt.Sprintf("f%04d.txt", i)), "x")
 	}
-	f.tim.Quick = 5 * time.Second
 	f.run(ClaudeCode, PostShell, `{}`)
 	var sizes []int
 	for _, c := range f.coord.calls() {
