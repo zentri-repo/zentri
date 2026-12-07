@@ -14,6 +14,7 @@ import (
 	"zentri.dev/zentri/server/internal/claims"
 	"zentri.dev/zentri/server/internal/decisions"
 	"zentri.dev/zentri/server/internal/intents"
+	"zentri.dev/zentri/server/internal/kb"
 	"zentri.dev/zentri/server/internal/notices"
 	"zentri.dev/zentri/server/internal/plans"
 	"zentri.dev/zentri/server/internal/prd"
@@ -42,7 +43,9 @@ type Deps struct {
 	Questions *questions.Service
 	Decisions *decisions.Service
 	PRD       *prd.Service
-	Log       *slog.Logger
+	// Context serves zentri_search_context (ADR-0024).
+	Context *kb.Service
+	Log     *slog.Logger
 	// MaxBodyBytes bounds a request body. Zero keeps the SDK's default.
 	MaxBodyBytes int64
 }

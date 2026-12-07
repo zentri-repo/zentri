@@ -352,7 +352,7 @@ ana_token=$(cat "$(agent_env ana ZENTRI_SESSION_TOKEN_FILE)")
 mcp_open ana
 tools=$(rpc 2 tools/list '{}')
 names=$(jq -r '[.result.tools[].name] | sort | join(" ")' <<<"$tools")
-for t in zentri_ask zentri_search_decisions zentri_propose_decision zentri_update_prd; do
+for t in zentri_ask zentri_search_decisions zentri_search_context zentri_propose_decision zentri_update_prd; do
   grep -qw -- "$t" <<<"$names" || fail "tools/list has no $t: $names"
 done
 if grep -qiE 'approve|review' <<<"$names"; then fail "an agent has a tool that reviews decisions: $names"; fi
@@ -371,7 +371,7 @@ q1_id=$(jq -r .question_id <<<"$asked")
 again=$(result_json "$(ok 4 zentri_ask "{\"question_id\":\"$q1_id\"}")")
 jq -e --arg id "$q1_id" '.status == "pending" and .question_id == $id' <<<"$again" >/dev/null || fail "the check before an answer: $again"
 shim_stop
-echo "13 tools, $tools_bytes bytes of tool JSON, none reviews; zentri_ask returned pending to ana in $ask_ms ms"
+echo "14 tools, $tools_bytes bytes of tool JSON, none reviews; zentri_ask returned pending to ana in $ask_ms ms"
 
 echo "--- 1. ana lists and answers it with the CLI"
 zt_as ana list-ana questions --json
@@ -419,6 +419,31 @@ zt_as ben list-ben questions --mine --json
 want_code 0 list-ben
 jq -e '.questions == []' "$tmp/out/list-ben.out" >/dev/null || fail "ben was asked anyway: $(out list-ben)"
 echo "ben's agent got ana's answer from reuse at similarity $similarity, and ben has no open question"
+
+# --- 2b. the knowledge base (ADR-0024) -----------------------------------------------
+
+echo "--- 2b. ana adds a runbook with zt context add; ben's agent finds it and her answer"
+printf '# Invoice exports\n\nExports run nightly. Rerun one with make invoice-export.\n' >"$tmp/runbook.md"
+zt_as ana ctx-add context add "$tmp/runbook.md" --title "Invoice export runbook" --json
+want_code 0 ctx-add
+doc_id=$(jq -r .id "$tmp/out/ctx-add.out")
+[[ $doc_id =~ $uuid_re ]] || fail "zt context add: $(out ctx-add)"
+jq -e '.author.handle == "ana" and .redacted == false and .embedded' "$tmp/out/ctx-add.out" >/dev/null ||
+  fail "the added document: $(out ctx-add)"
+mcp_open ben
+kb=$(result_json "$(ok 3 zentri_search_context '{"query":"invoice export","limit":10}')")
+jq -e --arg d "$doc_id" --arg q "$q1_id" '
+    ([.results[] | select(.kind == "document" and .id == $d and .author.handle == "ana")] | length == 1) and
+    ([.results[] | select(.kind == "question" and .id == $q and .snippet == "EUR" and .author == null)] | length == 1)' \
+  <<<"$kb" >/dev/null || fail "ben's knowledge base search: $kb"
+shim_stop
+zt_as ben ctx-rm-ben context rm "${doc_id: -8}" --yes
+want_code 1 ctx-rm-ben
+want_out ctx-rm-ben "author or a lead"
+zt_as ana ctx-search context search "invoice export" --kind document
+want_code 0 ctx-search
+want_out ctx-search "by @ana"
+echo "ben's agent found ana's runbook, with her as its author, and her answered question; ben cannot remove her runbook"
 
 # --- 3. a high-risk decision waits for a lead ------------------------------------------
 

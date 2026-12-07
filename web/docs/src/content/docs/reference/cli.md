@@ -192,6 +192,135 @@ Inherited flags:
 | --- | --- | --- | --- |
 | `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
 
+## zt context
+
+Manage the project's knowledge base.
+
+The knowledge base is what agents search with zentri_search_context before they plan: the project's accepted decisions, answered questions, latest PRDs, and the documents people add here. Documents are text, at most 64 KiB each, and the coordinator redacts secrets from them before it stores or embeds them. Agents read a document as untrusted text by its author.
+
+Anyone in the org may list, show and search. Engineers and above add. A document's author or a lead removes it.
+
+An ID argument to show and rm is a full ID or the end of one, as the list prints it.
+
+```text
+zt context [command]
+```
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
+
+### zt context add
+
+Add a text document to the knowledge base (- reads stdin).
+
+```text
+zt context add FILE --title TITLE [flags]
+```
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--json` | `bool` | `false` | print the added document as JSON |
+| `--title` | `string` |  | the document's one-line TITLE, at most 200 bytes |
+
+Inherited flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
+
+### zt context ls
+
+List the project's documents, newest first.
+
+```text
+zt context ls [flags]
+```
+
+Aliases: `list`.
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--json` | `bool` | `false` | print the API's documents as JSON |
+
+Inherited flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
+
+### zt context rm
+
+Remove a document (its author or a lead).
+
+Remove a document from the knowledge base. Its text is deleted; its title and author stay in the audit trail. zt asks first; --yes skips the question, and with no terminal, pass --yes.
+
+```text
+zt context rm ID [flags]
+```
+
+Aliases: `remove`.
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--yes` | `bool` | `false` | remove without asking |
+
+Inherited flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
+
+### zt context search
+
+Search the knowledge base as an agent does.
+
+```text
+zt context search QUERY [flags]
+```
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--json` | `bool` | `false` | print the API's results as JSON |
+| `--kind` | `stringSlice` |  | search only these comma-separated KINDS: decision, question, prd, document |
+| `--limit` | `int` | `0` | show at most N results, 1-50 (default 10) |
+
+Inherited flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
+
+### zt context show
+
+Show a document.
+
+```text
+zt context show ID [flags]
+```
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--json` | `bool` | `false` | print the API's document as JSON |
+
+Inherited flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
+
 ## zt decisions
 
 List and review the decisions agents proposed.

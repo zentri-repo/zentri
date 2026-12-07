@@ -37,7 +37,7 @@ func TestRevisions(t *testing.T) {
 		t.Fatalf("register: %v %+v", err, r)
 	}
 	agent := w.Caller(t, r.Token)
-	svc := prd.NewService(w.App, w.Clock)
+	svc := prd.NewService(w.App, w.Clock, w.Intents, nil)
 
 	first, err := svc.Update(ctx, agent.P, r.Session.ID, prd.Input{Title: "CSV export", Body: "# Goal\nExport reports."})
 	if err != nil {
@@ -101,7 +101,7 @@ func TestConcurrentWritersOneWins(t *testing.T) {
 		t.Fatalf("register: %v %+v", err, r)
 	}
 	agent := w.Caller(t, r.Token)
-	svc := prd.NewService(w.App, w.Clock)
+	svc := prd.NewService(w.App, w.Clock, w.Intents, nil)
 	const writers = 8
 	errs := make([]error, writers)
 	var wg sync.WaitGroup

@@ -19,6 +19,7 @@ import (
 	"zentri.dev/zentri/server/internal/auth"
 	"zentri.dev/zentri/server/internal/claims"
 	"zentri.dev/zentri/server/internal/domain"
+	"zentri.dev/zentri/server/internal/kb"
 	"zentri.dev/zentri/server/internal/oneline"
 	"zentri.dev/zentri/server/internal/plans"
 	"zentri.dev/zentri/server/internal/questions"
@@ -110,7 +111,7 @@ func TestToolsList(t *testing.T) {
 	slices.Sort(names)
 	want := []string{"zentri_ask", "zentri_check_inbox", "zentri_claim_file", "zentri_context", "zentri_get_session_diff",
 		"zentri_heartbeat", "zentri_list_active_sessions", "zentri_post_note", "zentri_propose_decision",
-		"zentri_release_file", "zentri_search_decisions", "zentri_submit_plan", "zentri_update_prd"}
+		"zentri_release_file", "zentri_search_context", "zentri_search_decisions", "zentri_submit_plan", "zentri_update_prd"}
 	if !slices.Equal(names, want) {
 		t.Errorf("tools = %v, want %v", names, want)
 	}
@@ -120,9 +121,10 @@ func TestToolsList(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("tools/list result: %d bytes", len(b))
-	// Nine tools took 4.8 KiB. The four of ADR-0009 add about 2.9 KiB.
-	if len(b) > 8<<10 {
-		t.Errorf("tools/list result is %d bytes, over the 8 KiB budget", len(b))
+	// Nine tools took 4.8 KiB. The four of ADR-0009 add about 2.9 KiB, and
+	// zentri_search_context of ADR-0024 about 0.7 KiB.
+	if len(b) > 9<<10 {
+		t.Errorf("tools/list result is %d bytes, over the 9 KiB budget", len(b))
 	}
 }
 
@@ -157,6 +159,11 @@ func TestSchemasRefuseBadArguments(t *testing.T) {
 		{"zentri_ask", map[string]any{"question_id": "not-a-uuid"}},
 		{"zentri_search_decisions", map[string]any{"limit": maxSearchResults + 1}},
 		{"zentri_search_decisions", map[string]any{"status": []string{"maybe"}}},
+		{"zentri_search_context", map[string]any{}},
+		{"zentri_search_context", map[string]any{"query": ""}},
+		{"zentri_search_context", map[string]any{"query": "q", "kinds": []string{"chat"}}},
+		{"zentri_search_context", map[string]any{"query": "q", "limit": maxSearchResults + 1}},
+		{"zentri_search_context", map[string]any{"query": strings.Repeat("q", kb.MaxQueryBytes+1)}},
 		{"zentri_propose_decision", map[string]any{"title": "T", "context": "C", "decision": "D"}},
 		{"zentri_propose_decision", map[string]any{"title": "T", "context": "C", "decision": "D", "consequences": "E", "risk": "medium"}},
 		{"zentri_update_prd", map[string]any{"title": "T", "body": "B"}},

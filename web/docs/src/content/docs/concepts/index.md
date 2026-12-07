@@ -32,6 +32,7 @@ A task becomes an **intent**. An intent that passes dedup starts a **session**, 
 | [Sessions and forks](/concepts/sessions-and-forks/) | What a session is, its states, how it ends, and when a fork happens |
 | [Questions and decisions](/concepts/questions-and-decisions/) | How an agent asks a person instead of guessing, and how decisions are reviewed |
 | [PRDs and ADRs](/concepts/prds-and-adrs/) | How an agent keeps the task's requirements and records its design choices |
+| [Knowledge base](/concepts/knowledge-base/) | How an agent searches what the project already settled before it plans |
 | [Roles and skill levels](/concepts/roles-and-skill-levels/) | Who may do what, and how a skill level changes how questions read |
 | [Sandboxing](/concepts/sandboxing/) | The `local-dev` and `openshell` launchers, and what a sandbox lets an agent reach |
 | [Model routing](/concepts/model-routing/) | How a project that pays per token sends each task to a cheap or a frontier model |

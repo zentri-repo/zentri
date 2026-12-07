@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -22,6 +23,7 @@ import (
 	"zentri.dev/zentri/server/internal/audit"
 	"zentri.dev/zentri/server/internal/auth"
 	"zentri.dev/zentri/server/internal/clock"
+	"zentri.dev/zentri/server/internal/intents"
 	"zentri.dev/zentri/server/internal/secretscan"
 	"zentri.dev/zentri/server/internal/store"
 )
@@ -65,13 +67,20 @@ type Input struct {
 
 // Service writes and reads PRD revisions.
 type Service struct {
-	db    store.DB
-	clock clock.Clock
+	db      store.DB
+	clock   clock.Clock
+	intents *intents.Service
+	log     *slog.Logger
 }
 
-// NewService returns a PRD service.
-func NewService(db store.DB, c clock.Clock) *Service {
-	return &Service{db: db, clock: c}
+// NewService returns a PRD service. It embeds each revision with in's model,
+// so zentri_search_context ranks PRDs by meaning (ADR-0024); a nil in
+// stores none. A nil log discards.
+func NewService(db store.DB, c clock.Clock, in *intents.Service, log *slog.Logger) *Service {
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	return &Service{db: db, clock: c, intents: in, log: log}
 }
 
 func unprocessable(format string, a ...any) error {
@@ -124,6 +133,17 @@ func (s *Service) Update(ctx context.Context, caller auth.Principal, sessionID u
 		return PRD{}, apperr.Unprocessable("the session has no intent, so there is no PRD to write; start the work with zt start")
 	}
 
+	// The embedding runs before the transaction, on redacted text. A failure
+	// only costs ranking by meaning, so the revision is stored without one.
+	var vec, model *string
+	if s.intents != nil {
+		if v, m, err := s.intents.EmbedText(ctx, title+"\n"+body); err != nil {
+			s.log.WarnContext(ctx, "prd: embedding failed; trigram search only", "session_id", sessionID, "err", err)
+		} else {
+			vec, model = &v, &m
+		}
+	}
+
 	id := store.NewID()
 	err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
 		now := s.clock.Now()
@@ -142,9 +162,10 @@ func (s *Service) Update(ctx context.Context, caller auth.Principal, sessionID u
 		}
 		revision := latest + 1
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO prd_revisions (id, project_id, intent_id, revision, title, body, session_id, author_id, redacted, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-			id, projectID, *intentID, revision, title, body, sessionID, authorID, len(redacted) > 0, now); err != nil {
+			INSERT INTO prd_revisions (id, project_id, intent_id, revision, title, body, session_id, author_id, redacted,
+			                           embedding, embedding_model, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text::vector, $11, $12)`,
+			id, projectID, *intentID, revision, title, body, sessionID, authorID, len(redacted) > 0, vec, model, now); err != nil {
 			return fmt.Errorf("prd: insert: %w", err)
 		}
 		detail := map[string]any{"session_id": sessionID.String(), "intent_id": intentID.String(), "revision": revision}

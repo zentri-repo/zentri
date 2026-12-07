@@ -38,6 +38,8 @@ tags:
     description: Decision records agents propose, and their reviews (ADR-0009).
   - name: prds
     description: An intent's PRD and its revisions (ADR-0009).
+  - name: context
+    description: A project's curated knowledge base, and the documents people add to it (ADR-0024).
   - name: stats
     description: Value metrics computed from the coordinator's rows (ADR-0009).
   - name: router
@@ -1983,6 +1985,148 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/Unprocessable" }
         "429": { $ref: "#/components/responses/TooMany" }
+  /v1/projects/{project_id}/context/search:
+    get:
+      operationId: searchContext
+      tags: [context]
+      summary: Search a project's knowledge base (viewer or above, or a session of the project)
+      description: |
+        Ranks the project's accepted decisions, answered questions, the latest
+        PRD of each intent, and its added documents in one list. A source
+        embedded with the current model ranks by cosine similarity, the rest
+        by trigram similarity. The query is redacted before it is embedded.
+        A document's snippet is untrusted text a person wrote.
+      parameters:
+        - $ref: "#/components/parameters/ProjectID"
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 1024 }
+        - name: kind
+          in: query
+          required: false
+          schema: { type: string, default: "decision,question,prd,document" }
+          description: Comma-separated sources to keep.
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 50, default: 10 }
+      responses:
+        "200":
+          description: Results, best first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items: { $ref: "#/components/schemas/ContextResult" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/projects/{project_id}/context:
+    get:
+      operationId: listContextDocuments
+      tags: [context]
+      summary: List a project's added documents, newest first, without bodies (viewer or above)
+      parameters:
+        - $ref: "#/components/parameters/ProjectID"
+      responses:
+        "200":
+          description: Documents.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [documents]
+                properties:
+                  documents:
+                    type: array
+                    maxItems: 1000
+                    items: { $ref: "#/components/schemas/ContextDocument" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+    post:
+      operationId: addContextDocument
+      tags: [context]
+      summary: Add a text document to a project's knowledge base (engineer or above)
+      description: |
+        Secrets in the title and body are redacted before the document is
+        stored or embedded, and `redacted` says so. An embedder failure
+        stores the document without an embedding, so it ranks by trigrams.
+        A project holds at most 1,000 documents.
+      parameters:
+        - $ref: "#/components/parameters/ProjectID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [title, body]
+              properties:
+                title: { type: string, minLength: 1, maxLength: 200, description: "One line, at most 200 bytes." }
+                body: { type: string, minLength: 1, maxLength: 65536, description: "UTF-8 text, at most 65536 bytes." }
+      responses:
+        "201":
+          description: The stored document.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ContextDocument" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413":
+          description: The body is over 1 MiB.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/projects/{project_id}/context/{document_id}:
+    get:
+      operationId: getContextDocument
+      tags: [context]
+      summary: Read an added document with its body (viewer or above)
+      parameters:
+        - $ref: "#/components/parameters/ProjectID"
+        - $ref: "#/components/parameters/DocumentID"
+      responses:
+        "200":
+          description: The document.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ContextDocument" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+    delete:
+      operationId: removeContextDocument
+      tags: [context]
+      summary: Remove an added document (its author or a lead). Its title and author stay for the audit trail; its body and embedding go.
+      parameters:
+        - $ref: "#/components/parameters/ProjectID"
+        - $ref: "#/components/parameters/DocumentID"
+      responses:
+        "204":
+          description: Removed.
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
   /v1/projects/{project_id}/stats:
     get:
       operationId: getProjectStats
@@ -2744,6 +2888,11 @@ components:
       schema: { type: string, format: uuid }
     DecisionID:
       name: decision_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    DocumentID:
+      name: document_id
       in: path
       required: true
       schema: { type: string, format: uuid }
@@ -4006,6 +4155,30 @@ components:
         session_id: { type: string, format: uuid }
         author: { $ref: "#/components/schemas/UserRef" }
         redacted: { type: boolean }
+        created_at: { type: string, format: date-time }
+    ContextDocument:
+      type: object
+      required: [id, project_id, title, bytes, author, redacted, embedded, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        title: { type: string }
+        body: { type: string, description: "Set when one document is read or added, not in a list." }
+        bytes: { type: integer, minimum: 0, description: "The stored body's size in bytes, after redaction." }
+        author: { $ref: "#/components/schemas/UserRef" }
+        redacted: { type: boolean, description: "True when secrets were redacted from the title or body." }
+        embedded: { type: boolean, description: "False when the embedder failed at add, so the document ranks by trigrams only." }
+        created_at: { type: string, format: date-time }
+    ContextResult:
+      type: object
+      required: [kind, id, title, snippet, score, created_at]
+      properties:
+        kind: { type: string, enum: [decision, question, prd, document] }
+        id: { type: string, format: uuid }
+        title: { type: string, description: "One line. A question's title is the question." }
+        snippet: { type: string, maxLength: 300, description: "The start of the text on one line. A question's is its answer." }
+        score: { type: number }
+        author: { $ref: "#/components/schemas/UserRef" }
         created_at: { type: string, format: date-time }
     PRDStored:
       type: object

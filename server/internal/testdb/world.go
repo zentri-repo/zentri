@@ -28,6 +28,7 @@ import (
 	"zentri.dev/zentri/server/internal/decisions"
 	"zentri.dev/zentri/server/internal/domain"
 	"zentri.dev/zentri/server/internal/intents"
+	"zentri.dev/zentri/server/internal/kb"
 	"zentri.dev/zentri/server/internal/mergecheck"
 	"zentri.dev/zentri/server/internal/notices"
 	"zentri.dev/zentri/server/internal/notify"
@@ -69,10 +70,12 @@ type World struct {
 	MergeCheck *mergecheck.Service
 	// Questions and Decisions use Intents and hand their notices to
 	// Channel. Questions has no phraser, so every question uses the
-	// template. PRD and Stats read and write the World's database.
+	// template. PRD and Context embed with Intents. Stats reads and writes
+	// the World's database.
 	Questions *questions.Service
 	Decisions *decisions.Service
 	PRD       *prd.Service
+	Context   *kb.Service
 	Stats     *stats.Service
 	// Router has no model for the tiebreak. Intents routes through it.
 	Router *router.Service
@@ -130,6 +133,8 @@ func (w *World) UseModels(t testing.TB, cfg intents.Config) {
 	w.Plans = plans.NewService(w.App, w.Clock, w.Intents, w.log)
 	w.Questions = questions.NewService(w.App, w.Clock, questions.Config{Intents: w.Intents, Notifier: w.Notifier}, w.log)
 	w.Decisions = decisions.NewService(w.App, w.Clock, decisions.Config{Intents: w.Intents, Notifier: w.Notifier}, w.log)
+	w.PRD = prd.NewService(w.App, w.Clock, w.Intents, w.log)
+	w.Context = kb.NewService(w.App, w.Clock, w.Intents, w.log)
 	sealer, err := intents.NewSealer(DataKey)
 	if err != nil {
 		t.Fatal(err)
@@ -142,7 +147,7 @@ func (w *World) UseModels(t testing.TB, cfg intents.Config) {
 	w.api = api.New(api.Deps{
 		DB: w.App, Auth: w.Auth, Projects: w.Projects, Sessions: w.Sessions, Claims: w.Claims,
 		Notices: w.Notices, Intents: w.Intents, Plans: w.Plans, MergeCheck: w.MergeCheck,
-		Questions: w.Questions, Decisions: w.Decisions, PRD: w.PRD, Stats: w.Stats,
+		Questions: w.Questions, Decisions: w.Decisions, PRD: w.PRD, Context: w.Context, Stats: w.Stats,
 		Router: w.Router, Metrics: w.Metrics, Log: w.log, Clock: w.Clock,
 		Slack: w.Slack, Report: w.Report, Triggers: w.Triggers, Automerge: w.Automerge,
 		Runners: w.Runners,
@@ -201,7 +206,6 @@ func NewWorld(t testing.TB) *World {
 	w.Sessions = sessions.NewService(db.App, w.Clock, w.Claims, w.Metrics, log)
 	w.Notices = notices.NewService(db.App, w.Clock)
 	w.MergeCheck = mergecheck.NewService(db.App, w.Clock)
-	w.PRD = prd.NewService(db.App, w.Clock)
 	w.Stats = stats.NewService(db.App, w.Clock)
 	w.Router = router.NewService(db.App, w.Clock, nil)
 	w.Slack = slack.NewService(db.App, w.Clock, w.Metrics, nil, slack.DefaultRetryBase)

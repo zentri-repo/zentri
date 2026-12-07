@@ -28,6 +28,7 @@ import (
 	"zentri.dev/zentri/server/internal/clock"
 	"zentri.dev/zentri/server/internal/decisions"
 	"zentri.dev/zentri/server/internal/intents"
+	"zentri.dev/zentri/server/internal/kb"
 	"zentri.dev/zentri/server/internal/license"
 	"zentri.dev/zentri/server/internal/mergecheck"
 	"zentri.dev/zentri/server/internal/notices"
@@ -262,7 +263,8 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 			Automerge: automerge.NewService(pool, clk, mergeSvc, reportSvc, sessionSvc),
 			Questions: questionSvc,
 			Decisions: decisionSvc,
-			PRD:       prd.NewService(pool, clk),
+			PRD:       prd.NewService(pool, clk, intentSvc, log),
+			Context:   kb.NewService(pool, clk, intentSvc, log),
 			Stats:     stats.NewService(pool, clk),
 			Router:    routerSvc,
 			Metrics:   metrics,
