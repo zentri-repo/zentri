@@ -606,6 +606,8 @@ type ProjectStats struct {
 	Questions           QuestionCounts `json:"questions"`
 	Decisions           DecisionCounts `json:"decisions"`
 	Routing             RoutingCounts  `json:"routing"`
+	// RetrosOpened counts the retro runs queued in the window (ADR-0023).
+	RetrosOpened int `json:"retros_opened"`
 	// Skills are the window's sessions by skill version (ADR-0023).
 	Skills []SkillCounts `json:"skills"`
 }

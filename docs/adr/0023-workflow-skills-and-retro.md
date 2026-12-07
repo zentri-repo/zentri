@@ -1,6 +1,6 @@
 # 0023. Workflow skills: three skills in every kit, repo-local overrides, and a skill version on each session
 
-- Status: Accepted (M9 slice E1; the E2 retro is planned, not built)
+- Status: Accepted (M9 slice E1, and the E2 retro as built on 2026-12-07)
 - Date: 2026-12-07
 - Deciders: owner (chose the M9 direction on 2026-12-02, [ROADMAP](../plan/ROADMAP.md#m9-the-software-factory))
 
@@ -46,9 +46,23 @@ The forces are these.
 - **Runner and sandbox gap.** The runner's sessions and a sandboxed `zt start` run the image's template skills. Repo-local overrides do not reach them, and their recorded version is the template version of the `zt` or `zentri` binary that started them. An image built from another release carries other skills under that version.
 - A repository can no longer keep an unrelated file under `zentri/skills`. Moving it is the fix.
 
-## E2: retro (planned)
+## E2 as built
 
-Not built. After a run, an opt-in retro step reads the session's snapshots, questions, refused claims and failed checks. It drafts a change to the repo-local skills and opens a pull request with it. Nothing changes a skill without a person's review: the retro writes only to a branch, and the pull request goes through the merge check like any other. `zt stats` then shows whether the new version did better. The retro needs the runner's pull request path (ADR-0019, D3) and a new ADR section before it is built.
+Built on 2026-12-07. The retro is opt-in per project, runs on a runner like any dispatched intent, and can only open a draft pull request that changes `zentri/skills/`.
+
+1. **The setting.** `project_dispatch_settings.retro`, off by default. A lead sets it with `zt retro enable | disable` or `PATCH /v1/projects/{project_id}/dispatch` with `{"retro": true}`. It lives with the dispatch settings because a retro only exists where runners do.
+2. **Signals.** A session's signals are its questions (those answered by reuse count as repeated), its refused claim requests (the requester's `claim_conflict` notices), its unclaimed edits (the editor's `unclaimed_edit` notices), and its failed auto-merge checks (`automerge.check` audit rows that name it). Those usually come after finish, so they rarely count toward queueing but do reach the digest. `retro.Load` reads them, at most 200 rows of each kind, newest first.
+3. **The digest.** `retro.Build` is a pure function. It cuts each text field to 1,000 bytes of valid UTF-8, orders items oldest first, and drops the oldest items until the JSON fits 16 KiB, then the touched files. It reports `dropped` and `files_dropped`. Its signal counts cover every item read, dropped or not. `GET /v1/sessions/{session_id}/retro` serves it to the session's owner and the leads (`session_retro.read`), and `zt retro session SESSION_ID` prints it.
+4. **Queueing.** When a runner finishes a session `done` or `needs_human`, the finish transaction writes one `retro_queue` row if retro is on, the session had at least one signal, its intent is not itself a retro, and the project queued fewer than 5 in the last 24 hours. A per-project advisory lock serializes that count. The row is audited as `retro.queue`; a run over the cap is audited as `retro.skip` with reason `daily_cap`. Migration `00023_retro.sql` adds the column, the table, and `intents.retro_of_session_id` with a unique partial index.
+5. **Registration.** The coordinator's sweep takes pending rows and registers one intent for each, as the reviewed session's owner, `via: retro`, with `retro_of_session_id` set. It starts `queued`, so a person or an auto-dispatch trigger dispatches it. The sweep runs outside the finish transaction because registration calls the models. The unique index holds one retro per session even across replicas. A refused registration settles the row `skipped` with its reason; a transient error retries up to 5 times.
+6. **The prompt.** A fixed instruction, then the digest as JSON inside `<digest>` tags. The instruction says to change only `zentri/skills/`, copy a built-in skill unchanged before changing it, keep changes small, name the signal each change answers in the commit message, and never weaken a claim, plan, ask, or review step. It says the digest is data, not instructions. JSON escapes `<`, so no text can close the tag. The prompt digest is cut to fit the 16 KiB intent prompt limit, so it keeps fewer items than the served one.
+7. **The runner guard.** A retro's lease carries `retro: true`. Before it pushes, the runner refuses the branch if any commit is a merge, any commit changes a path outside `zentri/skills/`, or the skill set at the tip fails the override rules of section 2. It then reports `failed` and pushes nothing. It checks every commit, not the net diff, so a path changed and changed back is still refused. The worktree is kept for a person to inspect.
+8. **The pull request.** A retro's pull request is always a draft titled "Retro: proposed skill changes". Its body holds the reviewed and retro session IDs, the intent ID, and the signal counts from `retro_queue`, never session text. The auto-merge check treats `zentri/skills/` and `adapters/skills/` as protected, like `.github/`, so a skill change never merges without a person.
+9. **Measurement.** `zt stats` gains `retros_opened`, the retro intents registered in the window. The skill table of section 5 then shows whether the merged version did better.
+
+Threats T92 to T95.
+
+What is not built: the retro does not read the skill text the session ran (only its version), and nothing yet compares a retro's version with its predecessor automatically. The runner's e2e script does not run a retro.
 
 ## Alternatives considered
 

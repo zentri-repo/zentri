@@ -128,12 +128,15 @@ func TestValidateMetrics(t *testing.T) {
 }
 
 func TestProtectedPath(t *testing.T) {
-	for _, p := range []string{"zentri.budgets.yml", "ZENTRI.budgets.yml", "./zentri.budgets.yml", ".github/workflows/ci.yml", `.github\CODEOWNERS`, ".GitHub/x"} {
+	for _, p := range []string{"zentri.budgets.yml", "ZENTRI.budgets.yml", "./zentri.budgets.yml", ".github/workflows/ci.yml", `.github\CODEOWNERS`, ".GitHub/x",
+		"zentri/skills/zentri-plan/SKILL.md", "./Zentri/Skills/x/SKILL.md", `zentri\skills\a\SKILL.md`, "zentri/skills",
+		"adapters/skills/zentri-review/SKILL.md", "adapters/skills"} {
 		if !ProtectedPath(p) {
 			t.Errorf("%q not protected", p)
 		}
 	}
-	for _, p := range []string{"docs/zentri.budgets.yml", "github/x", "src/.github.go"} {
+	for _, p := range []string{"docs/zentri.budgets.yml", "github/x", "src/.github.go",
+		"zentri/skillset/x", "docs/zentri/skills/x", "adapters/skill.go", "zentri/kit.go"} {
 		if ProtectedPath(p) {
 			t.Errorf("%q protected", p)
 		}

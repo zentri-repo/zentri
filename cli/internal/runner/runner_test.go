@@ -87,8 +87,11 @@ func (f *fakeAPI) FinishRun(_ context.Context, _, sid, outcome string, branch *s
 
 // fakeSandbox makes a real worktree, and commits as the agent on Stop.
 type fakeSandbox struct {
-	t        *testing.T
-	commits  int  // the agent's commits
+	t       *testing.T
+	commits int // the agent's commits
+	// edits are more agent commits, each writing its files (path to
+	// content; "" deletes the path).
+	edits    []map[string]string
 	alive    int  // Alive says true this many times
 	keepUp   bool // Alive always says true
 	stopErr  error
@@ -129,6 +132,24 @@ func (s *fakeSandbox) Stop(_ context.Context, h launcher.Handle) error {
 		run(s.t, h.Worktree, "commit", "-q", "--allow-empty", "-m", fmt.Sprint("agent ", i))
 	}
 	s.commits = 0
+	for i, files := range s.edits {
+		for p, data := range files {
+			full := filepath.Join(h.Worktree, filepath.FromSlash(p))
+			if data == "" {
+				run(s.t, h.Worktree, "rm", "-q", p)
+				continue
+			}
+			if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+				s.t.Fatal(err)
+			}
+			if err := os.WriteFile(full, []byte(data), 0o644); err != nil {
+				s.t.Fatal(err)
+			}
+			run(s.t, h.Worktree, "add", p)
+		}
+		run(s.t, h.Worktree, "commit", "-q", "-m", fmt.Sprint("edit ", i))
+	}
+	s.edits = nil
 	return s.stopErr
 }
 

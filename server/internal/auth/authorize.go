@@ -49,6 +49,7 @@ const (
 	SnapshotsCreate   Action = "snapshots.create"
 	SessionDiffRead   Action = "session_diff.read"
 	SessionReportRead Action = "session_report.read"
+	SessionRetroRead  Action = "session_retro.read"
 
 	IntentsCheck           Action = "intents.check"
 	IntentsCreate          Action = "intents.create"
@@ -205,6 +206,9 @@ var rules = map[Action][]rule{
 	// session does not read it. The session itself may, to preview its
 	// pull request body (ADR-0020).
 	SessionReportRead: {role(domain.RoleViewer), ownSession("")},
+	// The retro digest quotes the session's questions and answers, so
+	// only its owner and the leads read it (ADR-0023, E2).
+	SessionRetroRead: {resourceOwner, role(domain.RoleLead)},
 
 	// A requester may check and register, but the intents service registers
 	// a requester's intent only as queued (ADR-0006).

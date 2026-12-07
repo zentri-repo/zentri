@@ -88,6 +88,9 @@ type Stats struct {
 	Questions           Questions    `json:"questions"`
 	Decisions           Decisions    `json:"decisions"`
 	Routing             Routing      `json:"routing"`
+	// RetrosOpened counts the retro intents registered in the window
+	// (ADR-0023, E2).
+	RetrosOpened int `json:"retros_opened"`
 	// Skills holds one row per skill version, most sessions first, then
 	// by version. It is empty, never null, when no session started.
 	Skills []SkillStats `json:"skills"`
@@ -150,6 +153,8 @@ func (s *Service) Project(ctx context.Context, projectID uuid.UUID, days int) (S
 		   WHERE r.project_id = $1 AND r.skipped IS NULL AND r.tier = 'frontier' AND r.created_at > w.since AND r.created_at <= w.until),
 		  (SELECT count(*) FROM session_routes r, w
 		   WHERE r.project_id = $1 AND r.skipped IS NOT NULL AND r.created_at > w.since AND r.created_at <= w.until),
+		  (SELECT count(*) FROM intents i, w
+		   WHERE i.project_id = $1 AND i.retro_of_session_id IS NOT NULL AND i.created_at > w.since AND i.created_at <= w.until),
 		  (SELECT coalesce(json_agg(json_build_object('version', g.version, 'sessions', g.sessions,
 		            'repeat_questions', g.repeat_questions, 'refused_claims', g.refused_claims)
 		          ORDER BY g.sessions DESC, g.version), '[]'::json)
@@ -173,7 +178,7 @@ func (s *Service) Project(ctx context.Context, projectID uuid.UUID, days int) (S
 		&st.TimeToAnswer.Count, &st.TimeToAnswer.MedianSeconds, &st.TimeToAnswer.P90Seconds,
 		&st.Questions.Open, &st.Questions.Answered, &st.Questions.Expired,
 		&st.Decisions.Pending, &st.Decisions.Approved, &st.Decisions.Rejected, &st.Decisions.AutoAccepted,
-		&st.Routing.Cheap, &st.Routing.Frontier, &st.Routing.Skipped, &skills)
+		&st.Routing.Cheap, &st.Routing.Frontier, &st.Routing.Skipped, &st.RetrosOpened, &skills)
 	if err != nil {
 		return Stats{}, fmt.Errorf("stats: %w", err)
 	}

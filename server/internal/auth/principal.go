@@ -94,6 +94,10 @@ const (
 	// ViaTrigger is a trigger registering an intent as its owner (ADR-0021).
 	// It never passes Authorize, and its intents are always queued.
 	ViaTrigger
+	// ViaRetro is the coordinator registering a retro intent as the owner
+	// of the session it reviews (ADR-0023, E2). It never passes Authorize,
+	// and its intents are always queued.
+	ViaRetro
 )
 
 // String is the name request logs carry: empty for a direct caller.
@@ -103,6 +107,8 @@ func (v Via) String() string {
 		return "slack"
 	case ViaTrigger:
 		return "trigger"
+	case ViaRetro:
+		return "retro"
 	}
 	return ""
 }

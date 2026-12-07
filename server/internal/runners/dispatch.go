@@ -212,6 +212,9 @@ type Lease struct {
 	DeadlineAt   time.Time           `json:"deadline_at"`
 	// Route is the router's choice for the run; its auth is always api_key.
 	Route *router.Route `json:"route,omitempty"`
+	// Retro marks a retro run (ADR-0023, E2). The runner then pushes only
+	// a change confined to zentri/skills/ whose skills pass the check.
+	Retro bool `json:"retro"`
 }
 
 // Lease hands r the oldest dispatched intent it can run, waiting up to wait
@@ -269,8 +272,10 @@ func (s *Service) leaseOnce(ctx context.Context, r Runner) (*Lease, error) {
 		}
 		var id, projectID uuid.UUID
 		var agent, provider, kind string
+		var isRetro bool
 		err = tx.QueryRow(ctx, `
-			SELECT i.id, i.project_id, i.user_id, i.dispatch_agent, i.dispatch_provider, i.dispatch_provider_kind
+			SELECT i.id, i.project_id, i.user_id, i.dispatch_agent, i.dispatch_provider, i.dispatch_provider_kind,
+			       i.retro_of_session_id IS NOT NULL
 			FROM intents i JOIN runner_projects rp ON rp.project_id = i.project_id AND rp.runner_id = $1
 			WHERE i.dispatch = 'approved' AND i.dispatch_expires_at > $2
 			  AND i.dispatch_agent = ANY($3) AND i.dispatch_provider = ANY($4)
@@ -279,7 +284,7 @@ func (s *Service) leaseOnce(ctx context.Context, r Runner) (*Lease, error) {
 			         AND s.ended_at IS NULL) < $5
 			ORDER BY i.dispatched_at, i.id LIMIT 1
 			FOR UPDATE OF i SKIP LOCKED`, r.ID, now, agents, providers, ConcurrentRuns).
-			Scan(&id, &projectID, &owner, &agent, &provider, &kind)
+			Scan(&id, &projectID, &owner, &agent, &provider, &kind, &isRetro)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -331,7 +336,7 @@ func (s *Service) leaseOnce(ctx context.Context, r Runner) (*Lease, error) {
 		}
 		out = &Lease{SessionID: created.Session.ID, IntentID: id, ProjectID: projectID, ProjectName: name,
 			Token: created.Token, Agent: domain.AgentKind(agent), ProviderName: provider,
-			ProviderKind: domain.ProviderKind(kind), GitProvider: git, DeadlineAt: deadline}
+			ProviderKind: domain.ProviderKind(kind), GitProvider: git, DeadlineAt: deadline, Retro: isRetro}
 		return l.Flush(ctx, tx)
 	})
 	if err != nil || out == nil {
@@ -444,7 +449,8 @@ func sessionBranch(branch string, sessionID uuid.UUID) bool {
 // Finish ends r's run of sessionID. done ends the intent done, failed ends
 // it abandoned, and needs_human puts it back in the queue undispatched,
 // for a person. The owner gets run_finished. A done or needs_human run with
-// a branch queues its pull request for the GitHub App (D3).
+// a branch queues its pull request for the GitHub App (D3). A done or
+// needs_human run of a project with retro on may queue a retro (ADR-0023).
 func (s *Service) Finish(ctx context.Context, r Runner, sessionID uuid.UUID, in FinishInput) (sessions.Session, error) {
 	var to domain.SessionStatus
 	requeue := false
@@ -480,6 +486,13 @@ func (s *Service) Finish(ctx context.Context, r Runner, sessionID uuid.UUID, in 
 			return err
 		}
 		detail := map[string]any{"session_id": sessionID.String(), "outcome": string(in.Outcome)}
+		var retroOf *uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT retro_of_session_id FROM intents WHERE id = $1`, intentID).Scan(&retroOf); err != nil {
+			return fmt.Errorf("runners: retro of: %w", err)
+		}
+		if retroOf != nil {
+			detail["retro_of_session_id"] = retroOf.String()
+		}
 		payload := map[string]any{"intent_id": intentID.String(), "session_id": sessionID.String(),
 			"project_id": projectID.String(), "outcome": string(in.Outcome)}
 		if in.Branch != nil {
@@ -492,6 +505,11 @@ func (s *Service) Finish(ctx context.Context, r Runner, sessionID uuid.UUID, in 
 		}
 		if in.Branch != nil && in.Outcome != OutcomeFailed {
 			if err := queuePullRequest(ctx, tx, now, sessionID, intentID, projectID, *in.Branch, in.Outcome); err != nil {
+				return err
+			}
+		}
+		if in.Outcome != OutcomeFailed {
+			if _, err := queueRetro(ctx, tx, &l, actor, now, sessionID, intentID, projectID, in.Outcome); err != nil {
 				return err
 			}
 		}
@@ -543,7 +561,8 @@ func (s *Service) SweepOnce(ctx context.Context) (int, error) {
 	return n, err
 }
 
-// Run sweeps every interval until ctx ends.
+// Run sweeps every interval until ctx ends: it expires approvals and
+// registers queued retros.
 func (s *Service) Run(ctx context.Context, interval time.Duration) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
@@ -558,6 +577,13 @@ func (s *Service) Run(ctx context.Context, interval time.Duration) {
 			}
 			if n > 0 {
 				s.log.Info("runners: sweep", "expired_dispatches", n)
+			}
+			r, err := s.DrainRetros(ctx)
+			if err != nil && ctx.Err() == nil {
+				s.log.Error("runners: retros", "error", err)
+			}
+			if r > 0 {
+				s.log.Info("runners: sweep", "retros_registered", r)
 			}
 		}
 	}

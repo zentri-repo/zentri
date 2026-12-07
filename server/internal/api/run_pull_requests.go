@@ -54,6 +54,14 @@ func leaseRunPullRequests(c *call) (int, any, error) {
 	for _, l := range leased {
 		// A failure here leaves the row leased; it comes back when the
 		// lease runs out.
+		if l.RetroOfSessionID != nil {
+			counts, err := c.s.d.Runners.RetroSignals(c.r.Context(), *l.RetroOfSessionID)
+			if err != nil {
+				return 0, nil, err
+			}
+			out.PullRequests = append(out.PullRequests, retroPR(l, counts))
+			continue
+		}
 		s, err := c.s.d.Sessions.Get(c.r.Context(), l.SessionID)
 		if err != nil {
 			return 0, nil, err

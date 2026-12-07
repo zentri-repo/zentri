@@ -393,6 +393,17 @@ func (c *Client) SessionReport(ctx context.Context, id string) (SessionReport, e
 	return out, c.do(ctx, http.MethodGet, "/v1/sessions/"+url.PathEscape(id)+"/report", nil, nil, &out)
 }
 
+// RetroDigest is the digest a retro of a session reads (ADR-0023, E2).
+// The CLI prints it as the server sends it.
+type RetroDigest = map[string]any
+
+// SessionRetro reads the retro digest of one session. Only the session's
+// owner and the leads may.
+func (c *Client) SessionRetro(ctx context.Context, id string) (RetroDigest, error) {
+	var out RetroDigest
+	return out, c.do(ctx, http.MethodGet, "/v1/sessions/"+url.PathEscape(id)+"/retro", nil, nil, &out)
+}
+
 // SetSessionStatus moves a session through its state machine.
 func (c *Client) SetSessionStatus(ctx context.Context, id, status string) (Session, error) {
 	var out Session

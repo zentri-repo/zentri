@@ -210,6 +210,7 @@ func TestAuthorizationEveryRoute(t *testing.T) {
 		"listProjectClaims":      "1 1 1 1 1 1 1 1 0 0 0",
 		"runMergeCheck":          "1 1 1 1 1 1 0 0 0 1 0",
 		"getSession":             "1 1 1 1 1 1 1 1 0 0 0",
+		"getSessionRetro":        "1 1 1 0 0 0 0 0 0 0 0",
 		"setSessionStatus":       "1 0 1 0 0 0 1 0 0 0 0",
 		"heartbeatSession":       "0 0 1 0 0 0 1 0 0 0 0",
 		"refreshSessionToken":    "0 0 0 0 0 0 1 1 1 0 0",

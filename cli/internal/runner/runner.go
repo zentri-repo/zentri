@@ -218,6 +218,13 @@ func (r *Runner) run(ctx context.Context, l *client.Lease) {
 		return
 	}
 
+	if l.Retro {
+		if err := r.checkRetro(bg, h, start); err != nil {
+			r.finish(bg, sid, skills, client.OutcomeFailed, nil, fmt.Errorf("retro: %w; nothing was pushed, and the commits stay on %s in %s", err, h.Branch, h.Worktree))
+			return
+		}
+	}
+
 	kitName, err := launcher.SandboxKit(spec.AgentCommand[0])
 	if err != nil {
 		r.finish(bg, sid, skills, client.OutcomeFailed, nil, err)

@@ -177,6 +177,10 @@ type RegisterInput struct {
 	// then picks the resolution itself, with TriggerResolution, and ignores
 	// Resolution and AcceptDefault. It never comes from a request body.
 	TriggerID *uuid.UUID `json:"-"`
+	// RetroOfSessionID marks a retro of that session, registered by the
+	// coordinator (ADR-0023, E2). It resolves as a trigger does. It never
+	// comes from a request body.
+	RetroOfSessionID *uuid.UUID `json:"-"`
 }
 
 // RegisterResult is the outcome of a registration. When Registered is false
@@ -428,7 +432,7 @@ func (s *Service) Register(ctx context.Context, caller auth.Principal, project p
 		}
 		out.Check = check
 		res, why := resolve(check, in)
-		if in.TriggerID != nil {
+		if in.TriggerID != nil || in.RetroOfSessionID != nil {
 			res, why = TriggerResolution(check)
 		}
 		if why != "" {
@@ -437,7 +441,7 @@ func (s *Service) Register(ctx context.Context, caller auth.Principal, project p
 		}
 		id := store.NewID()
 		row := intentRow{status: statusFor(res, caller), class: check.Classification, forkOf: p.forkRoot,
-			trigger: in.TriggerID}
+			trigger: in.TriggerID, retroOf: in.RetroOfSessionID}
 		if res != domain.ResolutionNone {
 			row.resolution, row.matched = &res, &top.IntentID
 			if res == domain.ResolutionFork {
@@ -536,8 +540,8 @@ func TriggerResolution(check CheckResult) (domain.Resolution, string) {
 
 // statusFor maps a resolution to the new intent's state. Only an active
 // intent runs an agent. A requester never gets one (ADR-0006), and neither
-// does a linked Slack user, whatever their role (ADR-0010 section 3.5), or a
-// trigger (ADR-0021).
+// does a linked Slack user, whatever their role (ADR-0010 section 3.5), a
+// trigger (ADR-0021), or a retro (ADR-0023).
 func statusFor(r domain.Resolution, caller auth.Principal) domain.IntentStatus {
 	run := domain.IntentActive
 	if !caller.Role.AtLeast(domain.RoleEngineer) || caller.Via != auth.ViaDirect {
@@ -563,6 +567,7 @@ type intentRow struct {
 	matched    *uuid.UUID
 	forkOf     *uuid.UUID
 	trigger    *uuid.UUID
+	retroOf    *uuid.UUID
 }
 
 func insert(ctx context.Context, tx pgx.Tx, l *audit.Log, caller auth.Principal, now time.Time, id uuid.UUID,
@@ -583,11 +588,11 @@ func insert(ctx context.Context, tx pgx.Tx, l *audit.Log, caller auth.Principal,
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO intents (id, project_id, user_id, status, class, resolution, matched_intent_id, fork_of,
 			ticket_ref, touched_areas, normalized_text, summary, embedding, embedding_model, raw_prompt,
-			extractor, degraded_steps, created_at, ended_at, trigger_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::text::vector, $14, $15, $16, $17, $18, $19, $20)`,
+			extractor, degraded_steps, created_at, ended_at, trigger_id, retro_of_session_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::text::vector, $14, $15, $16, $17, $18, $19, $20, $21)`,
 		id, p.project.ID, caller.UserID, string(row.status), string(row.class), res, row.matched, row.forkOf,
 		p.ex.TicketRef, p.ex.TouchedAreas, p.ex.NormalizedText, p.ex.Summary, p.vec, model, sealed,
-		p.ex.Extractor, p.degraded, now, ended, row.trigger); err != nil {
+		p.ex.Extractor, p.degraded, now, ended, row.trigger, row.retroOf); err != nil {
 		return fmt.Errorf("intents: insert: %w", err)
 	}
 	detail := map[string]any{
@@ -609,6 +614,9 @@ func insert(ctx context.Context, tx pgx.Tx, l *audit.Log, caller auth.Principal,
 	}
 	if row.trigger != nil {
 		detail["trigger_id"] = row.trigger.String()
+	}
+	if row.retroOf != nil {
+		detail["retro_of_session_id"] = row.retroOf.String()
 	}
 	l.Add(audit.Entry{At: now, Actor: caller.Actor(), Action: "intent.register", ProjectID: &p.project.ID,
 		TargetKind: "intent", TargetID: id.String(), Detail: detail})
