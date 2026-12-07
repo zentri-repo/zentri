@@ -3,11 +3,16 @@
 package runner
 
 import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"zentri.dev/zentri/cli/internal/client"
+	"zentri.dev/zentri/pkg/launcher"
 )
 
 const goodSkill = "---\nname: zentri-plan\ndescription: Plan before the first edit, and say which question it answers.\n---\n\nSubmit the plan first.\n"
@@ -72,5 +77,48 @@ func TestRunNonRetroPushesAnyPath(t *testing.T) {
 	e.run(t)
 	if f := e.finished(t); f.outcome != client.OutcomeDone || f.branch == nil {
 		t.Fatalf("finish = %+v", f)
+	}
+}
+
+// An orphan history has a root commit, which diff-tree lists only with
+// --root. The guard refuses a branch that does not grow from start.
+func TestRetroGuardRefusesAnOrphanBranch(t *testing.T) {
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"}, args...)...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	write := func(name, data string) {
+		t.Helper()
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("init", "-q", "-b", "main")
+	write("README.md", "base\n")
+	git("add", "-A")
+	git("commit", "-q", "-m", "base")
+	start := git("rev-parse", "HEAD")
+
+	git("checkout", "-q", "--orphan", "zentri/retro")
+	git("rm", "-q", "-r", "--cached", ".")
+	write("Makefile", "x:\n")
+	write("zentri/skills/zentri-plan/SKILL.md", goodSkill)
+	git("add", "-A")
+	git("commit", "-q", "-m", "orphan")
+
+	r := &Runner{Git: "git"}
+	err := r.checkRetro(context.Background(), launcher.Handle{Worktree: dir, Branch: "zentri/retro"}, start)
+	if err == nil || !strings.Contains(err.Error(), "must descend from") {
+		t.Fatalf("checkRetro = %v, want a refusal of the orphan branch", err)
 	}
 }

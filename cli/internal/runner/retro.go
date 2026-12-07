@@ -18,6 +18,11 @@ import (
 // agent's instruction says the same; this holds whatever the agent did.
 func (r *Runner) checkRetro(ctx context.Context, h launcher.Handle, start string) error {
 	tip := "refs/heads/" + h.Branch
+	// The branch must grow from start. An orphan history would list its
+	// root commit, whose files diff-tree prints only with --root.
+	if err := exec.CommandContext(ctx, r.Git, "-C", h.Worktree, "merge-base", "--is-ancestor", start, tip).Run(); err != nil { //nolint:gosec // G204: git, and no shell.
+		return fmt.Errorf("a retro's branch must descend from %s", short(start))
+	}
 	merges, err := r.git(ctx, h.Worktree, "rev-list", "--merges", start+".."+tip)
 	if err != nil {
 		return err
@@ -35,7 +40,7 @@ func (r *Runner) checkRetro(ctx context.Context, h launcher.Handle, start string
 	for _, c := range strings.Fields(commits) {
 		// Raw output: a trimmed name could turn " zentri/skills/x" into a
 		// path under the prefix.
-		cmd := exec.CommandContext(ctx, r.Git, "-C", h.Worktree, "diff-tree", "-r", "-z", "--no-renames", //nolint:gosec // G204: git, and no shell.
+		cmd := exec.CommandContext(ctx, r.Git, "-C", h.Worktree, "diff-tree", "--root", "-r", "-z", "--no-renames", //nolint:gosec // G204: git, and no shell.
 			"--no-commit-id", "--name-only", c)
 		out, err := cmd.Output()
 		if err != nil {
