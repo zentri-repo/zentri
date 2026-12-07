@@ -409,11 +409,17 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [edits_fail_open]
+              minProperties: 1
+              description: Name at least one setting. A setting left out keeps its value.
               properties:
                 edits_fail_open:
                   type: boolean
                   description: Let agents' edits go ahead when the coordinator cannot be reached. Off, they are refused.
+                context_budget_bytes:
+                  type: integer
+                  minimum: 0
+                  maximum: 1048576
+                  description: Bytes of knowledge-base results each session may receive. 0 keeps agents out of the knowledge base.
       responses:
         "200":
           description: The project.
@@ -1131,6 +1137,34 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/SessionReport" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/sessions/{session_id}/context-usage:
+    get:
+      operationId: getSessionContextUsage
+      tags: [context]
+      summary: Read what went into a session from the knowledge base (viewer or above, or the session itself)
+      description: |
+        The session's context budget, the bytes of search results it has
+        received, and each item it received, newest serve first. Bytes are
+        counted as the encoded result the session received, and an item
+        served again adds to its row. At most 200 items are listed;
+        `unlisted_serves` counts serves after that, whose bytes are in
+        `used_bytes`. Titles are read from each item's source in the
+        session's project, so a removed document keeps its title and an item
+        outside the project shows none. A peer session cannot read it
+        (ADR-0024, F2).
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+      responses:
+        "200":
+          description: The session's usage.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ContextUsage" }
         "400": { $ref: "#/components/responses/Invalid" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -1996,6 +2030,11 @@ paths:
         embedded with the current model ranks by cosine similarity, the rest
         by trigram similarity. The query is redacted before it is embedded.
         A document's snippet is untrusted text a person wrote.
+
+        A session token's search is charged to the session's context budget,
+        as `zentri_search_context` is, and the answer adds `more`, `budget`
+        and, when the budget held results back, `note`. A spent budget is a
+        200 with no results and a note, not an error.
       parameters:
         - $ref: "#/components/parameters/ProjectID"
         - name: q
@@ -2023,6 +2062,9 @@ paths:
                   results:
                     type: array
                     items: { $ref: "#/components/schemas/ContextResult" }
+                  more: { type: boolean, description: "A session's search only. The search found more than the budget let through." }
+                  budget: { $ref: "#/components/schemas/ContextBudget" }
+                  note: { type: string, description: "A session's search only. Why the budget held results back." }
         "400": { $ref: "#/components/responses/Invalid" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -3201,7 +3243,7 @@ components:
           description: Set when a linked Slack user acts through the bot (ADR-0010).
     Project:
       type: object
-      required: [id, org_id, name, case_insensitive_paths, edits_fail_open, created_at]
+      required: [id, org_id, name, case_insensitive_paths, edits_fail_open, context_budget_bytes, created_at]
       properties:
         id: { type: string, format: uuid }
         org_id: { type: string, format: uuid }
@@ -3210,6 +3252,11 @@ components:
         edits_fail_open:
           type: boolean
           description: Whether agents' edits go ahead when the coordinator cannot be reached.
+        context_budget_bytes:
+          type: integer
+          minimum: 0
+          maximum: 1048576
+          description: Bytes of knowledge-base results each session may receive. The default is 65536.
         created_at: { type: string, format: date-time }
     Session:
       type: object
@@ -4180,6 +4227,35 @@ components:
         score: { type: number }
         author: { $ref: "#/components/schemas/UserRef" }
         created_at: { type: string, format: date-time }
+    ContextBudget:
+      type: object
+      required: [limit_bytes, used_bytes]
+      properties:
+        limit_bytes: { type: integer, minimum: 0, description: "The project's current context budget." }
+        used_bytes: { type: integer, minimum: 0, description: "Bytes of results the session has received. It may pass limit_bytes after a lead lowers the budget." }
+    ContextUsage:
+      type: object
+      required: [session_id, limit_bytes, used_bytes, items, unlisted_serves]
+      properties:
+        session_id: { type: string, format: uuid }
+        limit_bytes: { type: integer, minimum: 0 }
+        used_bytes: { type: integer, minimum: 0 }
+        items:
+          type: array
+          maxItems: 200
+          items: { $ref: "#/components/schemas/ContextServedItem" }
+        unlisted_serves: { type: integer, minimum: 0 }
+    ContextServedItem:
+      type: object
+      required: [kind, id, title, bytes, times, first_served_at, last_served_at]
+      properties:
+        kind: { type: string, enum: [decision, question, prd, document] }
+        id: { type: string, format: uuid }
+        title: { type: string, maxLength: 480, description: "One line, at most 120 runes. Empty when the source is not in the project." }
+        bytes: { type: integer, minimum: 1, description: "Bytes of this item the session received, over every serve." }
+        times: { type: integer, minimum: 1 }
+        first_served_at: { type: string, format: date-time }
+        last_served_at: { type: string, format: date-time }
     PRDStored:
       type: object
       required: [prd]

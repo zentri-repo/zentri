@@ -244,6 +244,9 @@ func TestAuthorizationEveryRoute(t *testing.T) {
 		"createSnapshot":         "0 0 0 0 0 0 1 0 0 0 0",
 		"getSessionDiff":         "1 1 1 1 1 1 1 1 0 0 0",
 		"getSessionReport":       "1 1 1 1 1 1 1 0 0 0 0",
+		// What went into a session reads like its report: people in the
+		// org and the session itself, never a peer (ADR-0024, F2).
+		"getSessionContextUsage": "1 1 1 1 1 1 1 0 0 0 0",
 		"checkIntent":            "1 1 1 1 1 0 0 0 0 0 0",
 		"registerIntent":         "1 1 1 1 1 0 0 0 0 0 0",
 		"listIntents":            "1 1 1 1 1 1 1 1 0 0 0",
@@ -449,6 +452,7 @@ func TestSessionTokenCannotTouchOtherSession(t *testing.T) {
 		{"POST", "/v1/sessions/" + sid + "/notices/ack", map[string]any{"ids": []uuid.UUID{uuid.Must(uuid.NewV7())}}},
 		{"POST", "/v1/sessions/" + sid + "/status", map[string]any{"status": "done"}},
 		{"POST", "/v1/sessions/" + sid + "/heartbeat", nil},
+		{"GET", "/v1/sessions/" + sid + "/context-usage", nil},
 	} {
 		if res := c.w.Do(t, tc.method, tc.path, c.peer.Token, tc.body); res.Status != http.StatusForbidden {
 			t.Errorf("peer %s %s: status %d %s, want 403", tc.method, tc.path, res.Status, res.Body)

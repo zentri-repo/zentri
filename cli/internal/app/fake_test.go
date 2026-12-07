@@ -65,6 +65,8 @@ type fakeAPI struct {
 	notices []map[string]any
 	// sessionNotices are every session's unacked notices.
 	sessionNotices []map[string]any
+	// contextUsage replaces the empty usage every session reports.
+	contextUsage map[string]any
 }
 
 func newFakeAPI(t *testing.T) *fakeAPI {
@@ -105,6 +107,15 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		writeReply(w, 200, map[string]any{"notices": append([]map[string]any{}, f.sessionNotices...)})
+	})
+	f.handle("GET /v1/sessions/{id}/context-usage", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.contextUsage != nil {
+			writeReply(w, 200, f.contextUsage)
+			return
+		}
+		writeReply(w, 200, map[string]any{"session_id": r.PathValue("id"), "limit_bytes": 65536, "used_bytes": 0, "items": []any{}, "unlisted_serves": 0})
 	})
 	f.handle("GET /v1/me/notices", func(w http.ResponseWriter, _ *http.Request) {
 		f.mu.Lock()

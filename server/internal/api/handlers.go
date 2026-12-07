@@ -321,23 +321,16 @@ func getProject(c *call) (int, any, error) {
 	return http.StatusOK, p, nil
 }
 
-type projectUpdate struct {
-	EditsFailOpen *bool `json:"edits_fail_open"`
-}
-
 func updateProject(c *call) (int, any, error) {
 	id, _, err := c.project()
 	if err != nil {
 		return 0, nil, err
 	}
-	var in projectUpdate
+	var in projects.Update
 	if err := c.decode(&in); err != nil {
 		return 0, nil, err
 	}
-	if in.EditsFailOpen == nil {
-		return 0, nil, apperr.Invalid("edits_fail_open is required")
-	}
-	p, err := c.s.d.Projects.SetEditsFailOpen(c.r.Context(), c.p.Actor(), id, *in.EditsFailOpen)
+	p, err := c.s.d.Projects.Update(c.r.Context(), c.p.Actor(), id, in)
 	if err != nil {
 		return 0, nil, err
 	}

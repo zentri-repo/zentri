@@ -5,6 +5,8 @@ package api
 import (
 	"net/http"
 
+	"github.com/google/uuid"
+
 	"zentri.dev/zentri/server/internal/kb"
 )
 
@@ -25,11 +27,34 @@ func searchContext(c *call) (int, any, error) {
 	if sq.Limit, err = queryInt(q.Get("limit"), "limit"); err != nil {
 		return 0, nil, err
 	}
+	// A session's search is charged to its budget, as over MCP, so the REST
+	// route is no way around it.
+	if c.p.SessionID != uuid.Nil {
+		out, err := c.s.d.Context.SearchFor(c.r.Context(), kb.Reader{SessionID: c.p.SessionID, OrgID: c.p.OrgID, ProjectID: id}, sq, 0)
+		if err != nil {
+			return 0, nil, err
+		}
+		return http.StatusOK, out, nil
+	}
 	list, err := c.s.d.Context.Search(c.r.Context(), id, sq)
 	if err != nil {
 		return 0, nil, err
 	}
 	return http.StatusOK, map[string]any{"results": list}, nil
+}
+
+// getSessionContextUsage returns what went into the session from the
+// knowledge base: its budget and the items it received (ADR-0024, F2).
+func getSessionContextUsage(c *call) (int, any, error) {
+	s, _, err := c.session()
+	if err != nil {
+		return 0, nil, err
+	}
+	out, err := c.s.d.Context.Usage(c.r.Context(), kb.Reader{SessionID: s.ID, OrgID: s.Resource().OrgID, ProjectID: s.ProjectID})
+	if err != nil {
+		return 0, nil, err
+	}
+	return http.StatusOK, out, nil
 }
 
 func listContextDocuments(c *call) (int, any, error) {

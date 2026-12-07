@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 
@@ -94,8 +95,14 @@ type sessionStatus struct {
 	Alive  bool            `json:"alive"`
 	// Notices are the session's notices its agent has not acknowledged.
 	Notices []client.Notice `json:"notices"`
-	Error   string          `json:"error,omitempty"`
+	// Context is what went into the session from the knowledge base.
+	Context *client.ContextUsage `json:"context,omitempty"`
+	Error   string               `json:"error,omitempty"`
 }
+
+// statusItems is how many served items zt status lists for each session
+// when it lists them all. Naming a session lists every item.
+const statusItems = 5
 
 type statusReport struct {
 	Server string    `json:"server"`
@@ -151,6 +158,11 @@ func (d Deps) status(ctx context.Context, arg string, asJSON bool) error {
 			} else if ns != nil {
 				st.Notices = ns
 			}
+			if u, err := c.api.SessionContextUsage(ctx, r.SessionID); err != nil {
+				st.Error = err.Error()
+			} else {
+				st.Context = &u
+			}
 		}
 		if l, err := d.launcherFor(r.Launcher); err != nil {
 			st.Error = err.Error()
@@ -197,6 +209,13 @@ func (d Deps) status(ctx context.Context, arg string, asJSON bool) error {
 		}
 		if s.Error != "" {
 			fmt.Fprintf(w, "    error: %s\n", s.Error)
+		}
+		if s.Context != nil {
+			shown := statusItems
+			if arg != "" {
+				shown = len(s.Context.Items)
+			}
+			writeUsage(w, *s.Context, shown)
 		}
 		for _, n := range s.Notices {
 			count := ""
@@ -480,4 +499,29 @@ func (d Deps) end(ctx context.Context, c connection, store local.Store, l launch
 		fmt.Fprintf(d.Stdout, "zt brought the branch home from sandbox %s and deleted the sandbox.\n", rec.Launcher.Name)
 	}
 	return nil
+}
+
+// writeUsage prints a session's context budget and up to shown of the
+// items it received, newest first.
+func writeUsage(w io.Writer, u client.ContextUsage, shown int) {
+	n := len(u.Items)
+	served := fmt.Sprintf("%d items", n)
+	if u.UnlistedServes > 0 {
+		served = fmt.Sprintf("%d items and %d more serves not listed", n, u.UnlistedServes)
+	}
+	fmt.Fprintf(w, "    context: %d of %d bytes used, %s\n", u.UsedBytes, u.LimitBytes, served)
+	if u.LimitBytes > 0 && u.UsedBytes >= u.LimitBytes {
+		fmt.Fprintln(w, "    context budget spent; a lead raises it with zt context budget set")
+	}
+	for i, it := range u.Items {
+		if i == shown {
+			fmt.Fprintf(w, "      and %d more; zt status SESSION lists them all\n", n-shown)
+			break
+		}
+		title := truncate(it.Title, 60)
+		if title == "" {
+			title = "(not in the project)"
+		}
+		fmt.Fprintf(w, "      %-8s %s  %6d B  %s\n", client.Clean(it.Kind), short(it.ID), it.Bytes, title)
+	}
 }

@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -25,10 +26,11 @@ import (
 )
 
 // recEmbedder is the hash embedder. It keeps every text it was sent, and
-// fails while down is set.
+// fails while down is set. Searches may call it at once.
 type recEmbedder struct {
 	intents.Hash
 	down atomic.Bool
+	mu   sync.Mutex
 	sent []string
 }
 
@@ -36,8 +38,17 @@ func (e *recEmbedder) Embed(ctx context.Context, texts []string) ([][]float32, e
 	if e.down.Load() {
 		return nil, errors.New("embedder down")
 	}
+	e.mu.Lock()
 	e.sent = append(e.sent, texts...)
+	e.mu.Unlock()
 	return e.Hash.Embed(ctx, texts)
+}
+
+// texts is a copy of what the embedder was sent.
+func (e *recEmbedder) texts() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]string(nil), e.sent...)
 }
 
 type fixture struct {
@@ -100,7 +111,7 @@ func TestAddRedactsBeforeStoringAndEmbedding(t *testing.T) {
 		AND detail::text NOT LIKE '%'||$2||'%' AND detail::text NOT LIKE '%make deploy%'`, d.ID.String(), token); n != 1 {
 		t.Fatalf("%d clean context.add audit rows, want 1", n)
 	}
-	for _, s := range f.emb.sent {
+	for _, s := range f.emb.texts() {
 		if strings.Contains(s, token) {
 			t.Fatalf("the embedder was sent the credential: %q", s)
 		}
@@ -109,7 +120,7 @@ func TestAddRedactsBeforeStoringAndEmbedding(t *testing.T) {
 	if _, err := f.svc.Search(ctx, f.project.ID, kb.SearchQuery{Q: "deploy " + token}); err != nil {
 		t.Fatal(err)
 	}
-	for _, s := range f.emb.sent {
+	for _, s := range f.emb.texts() {
 		if strings.Contains(s, token) {
 			t.Fatalf("the embedder was sent the query's credential: %q", s)
 		}

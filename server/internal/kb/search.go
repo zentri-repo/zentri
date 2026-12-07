@@ -62,6 +62,16 @@ var searchSQL = `
 // are not comparable, so a result list mixes them only while a project
 // changes models or the embedder fails.
 func (s *Service) Search(ctx context.Context, projectID uuid.UUID, sq SearchQuery) ([]Result, error) {
+	kinds, err := sq.check()
+	if err != nil {
+		return nil, err
+	}
+	return s.search(ctx, projectID, sq, kinds)
+}
+
+// check validates sq, sets its default limit, and returns its kinds
+// without repeats.
+func (sq *SearchQuery) check() ([]string, error) {
 	if len(sq.Q) > MaxQueryBytes || !text(sq.Q) {
 		return nil, apperr.Invalid(fmt.Sprintf("q must be 1 to %d bytes of text", MaxQueryBytes))
 	}
@@ -83,7 +93,10 @@ func (s *Service) Search(ctx context.Context, projectID uuid.UUID, sq SearchQuer
 			kinds = append(kinds, string(k))
 		}
 	}
+	return kinds, nil
+}
 
+func (s *Service) search(ctx context.Context, projectID uuid.UUID, sq SearchQuery, kinds []string) ([]Result, error) {
 	// The query may reach a hosted embedder, so it is scanned like every
 	// stored field. Stored text is redacted the same way, so trigrams still
 	// match.

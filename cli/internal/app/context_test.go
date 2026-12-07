@@ -165,3 +165,60 @@ func TestContextSearchSendsKindsAndPrintsAuthors(t *testing.T) {
 		t.Fatalf("bad kind: err = %v", err)
 	}
 }
+
+func TestParseSizeTakesBytesAndBinarySuffixes(t *testing.T) {
+	for in, want := range map[string]int64{"0": 0, "65536": 65536, "64KiB": 65536, "1 MiB": 1 << 20, "1048576": 1 << 20} {
+		if got, err := parseSize(in); err != nil || got != want {
+			t.Errorf("parseSize(%q) = %d, %v; want %d", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"", "-1", "2MiB", "1048577", "64KB", "64k", "1.5MiB", "lots"} {
+		if _, err := parseSize(in); err == nil {
+			t.Errorf("parseSize(%q) took it", in)
+		}
+	}
+}
+
+func TestContextBudgetShowsAndSets(t *testing.T) {
+	h := newHarness(t)
+	h.login()
+	out, _, err := h.run("context", "budget")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The fake's projects carry no budget, so show prints what it reads.
+	if !strings.Contains(out, "web's context budget is 0") {
+		t.Fatalf("budget = %q", out)
+	}
+	h.api.handle("PATCH /v1/projects/{id}", func(w http.ResponseWriter, r *http.Request) {
+		writeReply(w, 200, map[string]any{"id": r.PathValue("id"), "name": "web", "context_budget_bytes": 16384})
+	})
+	out, _, err = h.run("context", "budget", "set", "16KiB")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "Each session in web may receive 16 KiB") {
+		t.Fatalf("set = %q", out)
+	}
+	calls := h.api.find("PATCH", "/v1/projects/"+projectID)
+	if len(calls) != 1 || calls[0].Body["context_budget_bytes"] != float64(16384) || len(calls[0].Body) != 1 {
+		t.Fatalf("PATCH calls = %+v", calls)
+	}
+}
+
+func TestContextBudgetSetRefusesBeforeSendingAndNamesTheRole(t *testing.T) {
+	h := newHarness(t)
+	h.login()
+	if _, _, err := h.run("context", "budget", "set", "2MiB"); err == nil || !strings.Contains(err.Error(), "0 to 1048576") {
+		t.Fatalf("err = %v", err)
+	}
+	if n := len(h.api.find("PATCH", "/v1/projects/"+projectID)); n != 0 {
+		t.Fatalf("sent %d PATCH calls for a bad size", n)
+	}
+	h.api.handle("PATCH /v1/projects/{id}", func(w http.ResponseWriter, _ *http.Request) {
+		apiError(w, 403, "forbidden", "forbidden")
+	})
+	if _, _, err := h.run("context", "budget", "set", "0"); err == nil || !strings.Contains(err.Error(), "lead or admin") {
+		t.Fatalf("err = %v", err)
+	}
+}

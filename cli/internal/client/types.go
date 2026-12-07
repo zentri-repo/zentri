@@ -111,6 +111,15 @@ type Project struct {
 	// EditsFailOpen lets an agent edit while the coordinator cannot be
 	// reached. By default such an edit is denied.
 	EditsFailOpen bool `json:"edits_fail_open"`
+	// ContextBudgetBytes is how many bytes of knowledge-base results each
+	// of the project's sessions may receive (ADR-0024, F2).
+	ContextBudgetBytes int64 `json:"context_budget_bytes"`
+}
+
+// ProjectUpdate changes a project's settings. A nil field keeps its value.
+type ProjectUpdate struct {
+	EditsFailOpen      *bool  `json:"edits_fail_open,omitempty"`
+	ContextBudgetBytes *int64 `json:"context_budget_bytes,omitempty"`
 }
 
 // MaxClaimPaths is the most paths one claim request may carry.

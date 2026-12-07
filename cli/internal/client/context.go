@@ -105,3 +105,47 @@ func (c *Client) SearchContext(ctx context.Context, projectID string, f ContextQ
 	}
 	return out.Results, c.do(ctx, http.MethodGet, contextPath(projectID)+"/search", q, nil, &out)
 }
+
+// MaxContextBudget is the largest context budget a project may set.
+const MaxContextBudget = 1 << 20
+
+// ContextBudget is what a session may receive from the knowledge base and
+// has received, in bytes.
+type ContextBudget struct {
+	LimitBytes int64 `json:"limit_bytes"`
+	UsedBytes  int64 `json:"used_bytes"`
+}
+
+// ContextServedItem is one item a session received, every serve summed.
+type ContextServedItem struct {
+	Kind          string    `json:"kind"`
+	ID            string    `json:"id"`
+	Title         string    `json:"title"`
+	Bytes         int64     `json:"bytes"`
+	Times         int       `json:"times"`
+	FirstServedAt time.Time `json:"first_served_at"`
+	LastServedAt  time.Time `json:"last_served_at"`
+}
+
+// ContextUsage is what went into a session from the knowledge base, newest
+// serve first. UnlistedServes counts serves after Items reached its cap.
+type ContextUsage struct {
+	SessionID string `json:"session_id"`
+	ContextBudget
+	Items          []ContextServedItem `json:"items"`
+	UnlistedServes int                 `json:"unlisted_serves"`
+}
+
+// SessionContextUsage reads what went into a session from the knowledge
+// base. The session's owner, people in its org, and the session itself
+// may.
+func (c *Client) SessionContextUsage(ctx context.Context, sessionID string) (ContextUsage, error) {
+	var out ContextUsage
+	return out, c.do(ctx, http.MethodGet, "/v1/sessions/"+url.PathEscape(sessionID)+"/context-usage", nil, nil, &out)
+}
+
+// UpdateProject changes a project's settings. Only a lead or admin may.
+func (c *Client) UpdateProject(ctx context.Context, projectID string, u ProjectUpdate) (Project, error) {
+	var out Project
+	return out, c.do(ctx, http.MethodPatch, "/v1/projects/"+url.PathEscape(projectID), nil, u, &out)
+}

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"unicode/utf8"
@@ -106,8 +107,134 @@ and with no terminal, pass --yes.`,
 	sf.IntVar(&q.Limit, "limit", 0, fmt.Sprintf("show at most `N` results, 1-%d (default 10)", client.MaxContextList))
 	sf.BoolVar(&searchJSON, "json", false, "print the API's results as JSON")
 
-	cmd.AddCommand(add, ls, show, rm, search)
+	cmd.AddCommand(add, ls, show, rm, search, newContextBudgetCmd(d, &project))
 	return cmd
+}
+
+func newContextBudgetCmd(d Deps, project *string) *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "budget",
+		Short: "Show or set how much of the knowledge base each session may receive",
+		Long: fmt.Sprintf(`Each session may receive a set number of bytes of knowledge-base results
+from zentri_search_context. Once a session has received its budget, a
+search tells the agent the budget is spent instead of answering, and zt
+status shows what went in. The budget is the project's, and a change
+applies to running sessions at their next search.
+
+The default is 64 KiB. A lead sets it from 0 to %d bytes; 0 keeps agents
+out of the knowledge base. People searching with zt context search are not
+charged.`, client.MaxContextBudget),
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return d.showContextBudget(cmd.Context(), *project, asJSON)
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the project as JSON")
+	show := &cobra.Command{
+		Use:   "show",
+		Short: "Show the project's context budget",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return d.showContextBudget(cmd.Context(), *project, asJSON)
+		},
+	}
+	show.Flags().BoolVar(&asJSON, "json", false, "print the project as JSON")
+	set := &cobra.Command{
+		Use:   "set SIZE",
+		Short: "Set the project's context budget (lead or admin)",
+		Long: `SIZE is bytes, or a number with a KiB or MiB suffix: 65536, 64KiB, 1MiB.
+0 keeps agents out of the knowledge base.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return d.setContextBudget(cmd.Context(), *project, args[0], asJSON)
+		},
+	}
+	set.Flags().BoolVar(&asJSON, "json", false, "print the project as JSON")
+	cmd.AddCommand(show, set)
+	return cmd
+}
+
+// parseSize reads a byte count with an optional KiB or MiB suffix.
+func parseSize(arg string) (int64, error) {
+	s := strings.TrimSpace(arg)
+	mult := int64(1)
+	for _, u := range []struct {
+		suffix string
+		mult   int64
+	}{{"KiB", 1 << 10}, {"MiB", 1 << 20}} {
+		if n, ok := strings.CutSuffix(s, u.suffix); ok {
+			s, mult = strings.TrimSpace(n), u.mult
+			break
+		}
+	}
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || n < 0 || n > client.MaxContextBudget/mult {
+		return 0, fmt.Errorf("SIZE %q is not 0 to %d bytes; write bytes or a KiB or MiB size, like 64KiB", client.Clean(arg), client.MaxContextBudget)
+	}
+	return n * mult, nil
+}
+
+// bytesText prints n bytes the way people set them.
+func bytesText(n int64) string {
+	switch {
+	case n >= 1<<20 && n%(1<<20) == 0:
+		return fmt.Sprintf("%d MiB", n>>20)
+	case n >= 1<<10 && n%(1<<10) == 0:
+		return fmt.Sprintf("%d KiB", n>>10)
+	}
+	return fmt.Sprintf("%d bytes", n)
+}
+
+func (d Deps) showContextBudget(ctx context.Context, project string, asJSON bool) error {
+	c, err := d.connect()
+	if err != nil {
+		return err
+	}
+	p, err := d.project(ctx, c, project)
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		return writeJSON(d.Stdout, p)
+	}
+	writeBudget(d.Stdout, p)
+	return nil
+}
+
+func writeBudget(w io.Writer, p client.Project) {
+	if p.ContextBudgetBytes == 0 {
+		fmt.Fprintf(w, "%s's context budget is 0: agents may not search its knowledge base.\n", client.Clean(p.Name))
+		return
+	}
+	fmt.Fprintf(w, "Each session in %s may receive %s of knowledge-base results.\n", client.Clean(p.Name), bytesText(p.ContextBudgetBytes))
+}
+
+func (d Deps) setContextBudget(ctx context.Context, project, arg string, asJSON bool) error {
+	n, err := parseSize(arg)
+	if err != nil {
+		return err
+	}
+	c, err := d.connect()
+	if err != nil {
+		return err
+	}
+	p, err := d.project(ctx, c, project)
+	if err != nil {
+		return err
+	}
+	p, err = c.api.UpdateProject(ctx, p.ID, client.ProjectUpdate{ContextBudgetBytes: &n})
+	if client.HasStatus(err, http.StatusForbidden) {
+		return fmt.Errorf("only a lead or admin may set the context budget: %w", err)
+	}
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		return writeJSON(d.Stdout, p)
+	}
+	writeBudget(d.Stdout, p)
+	return nil
 }
 
 // readDocument reads a document's text from file, or stdin for "-", and

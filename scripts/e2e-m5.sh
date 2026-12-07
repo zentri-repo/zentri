@@ -13,7 +13,10 @@
 #    MCP and gets a pending handle at once. ana answers it with zt questions
 #    answer, and the agent's next check reads her answer.
 # 2. ben, an engineer, starts a session. His agent asks the same question in
-#    other words and gets ana's answer from reuse, with nobody asked.
+#    other words and gets ana's answer from reuse, with nobody asked. His
+#    agent finds ana's runbook in the knowledge base. ana sets a 2 KiB
+#    context budget; his agent searches until it is told the budget is
+#    spent, and zt status names what went into his session.
 # 3. ana's agent proposes a decision as low risk. The coordinator raises it
 #    to high, and the merge check fails her branch. Her session token, ana as
 #    the proposer, and ben as an engineer cannot approve it. lea, a lead,
@@ -444,6 +447,39 @@ zt_as ana ctx-search context search "invoice export" --kind document
 want_code 0 ctx-search
 want_out ctx-search "by @ana"
 echo "ben's agent found ana's runbook, with her as its author, and her answered question; ben cannot remove her runbook"
+
+echo "--- 2c. ana sets a small context budget; ben's agent searches until it is spent, and zt status shows what went in"
+zt_as ben budget-ben context budget set 2KiB
+want_code 1 budget-ben
+want_out budget-ben "lead or admin"
+zt_as ana budget-set context budget set 2KiB
+want_code 0 budget-set
+want_out budget-set "may receive 2 KiB"
+mcp_open ben
+spent=""
+for i in $(seq 1 12); do
+  kb=$(result_json "$(ok $((i + 1)) zentri_search_context '{"query":"invoice export","limit":10}')")
+  jq -e '.budget.limit_bytes == 2048 and (.results | type) == "array"' <<<"$kb" >/dev/null || fail "search $i has no budget: $kb"
+  if jq -e '.results == [] and ((.note // "") | contains("budget is spent"))' <<<"$kb" >/dev/null; then
+    spent=$i
+    break
+  fi
+done
+shim_stop
+[[ -n $spent ]] || fail "ben's agent searched 12 times without spending a 2 KiB budget: $kb"
+jq -e '.budget.used_bytes <= 2048 and (.note | contains("zt context budget set"))' <<<"$kb" >/dev/null || fail "the spent search: $kb"
+zt_as ben status-ben status "$ben_session" --json
+want_code 0 status-ben
+jq -e --arg d "$doc_id" '.sessions[0].context as $c | $c.limit_bytes == 2048 and $c.used_bytes > 0 and
+    ([$c.items[] | select(.kind == "document" and .id == $d and .title == "Invoice export runbook" and .times >= 1)] | length == 1)' \
+  "$tmp/out/status-ben.out" >/dev/null || fail "zt status --json: $(out status-ben)"
+zt_as ben status-ben-text status "$ben_session"
+want_code 0 status-ben-text
+want_out status-ben-text "of 2048 bytes used"
+want_out status-ben-text "Invoice export runbook"
+zt_as ana budget-reset context budget set 64KiB
+want_code 0 budget-reset
+echo "ben cannot set the budget; his agent spent ana's 2 KiB budget in $spent searches and was told so; zt status names the runbook"
 
 # --- 3. a high-risk decision waits for a lead ------------------------------------------
 
