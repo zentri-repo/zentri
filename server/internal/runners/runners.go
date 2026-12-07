@@ -365,8 +365,11 @@ type Settings struct {
 	GitProvider     *string          `json:"git_provider"`
 	ServiceProvider *ServiceProvider `json:"service_provider"`
 	AutoDispatch    *AutoDispatch    `json:"auto_dispatch"`
-	UpdatedAt       *time.Time       `json:"updated_at"`
-	UpdatedBy       *string          `json:"updated_by"`
+	// Retro queues a retro run after each finished run with a signal
+	// (ADR-0023, E2). Off by default.
+	Retro     bool       `json:"retro"`
+	UpdatedAt *time.Time `json:"updated_at"`
+	UpdatedBy *string    `json:"updated_by"`
 }
 
 // ServiceProvider is the project's own provider, per agent, used when the
@@ -391,6 +394,7 @@ type SettingsUpdate struct {
 	GitProvider     json.RawMessage `json:"git_provider"`
 	ServiceProvider json.RawMessage `json:"service_provider"`
 	AutoDispatch    json.RawMessage `json:"auto_dispatch"`
+	Retro           *bool           `json:"retro"`
 }
 
 // Settings returns a project's dispatch settings.
@@ -409,9 +413,9 @@ func settings(ctx context.Context, q store.Querier, projectID uuid.UUID) (Settin
 	var by string
 	err := q.QueryRow(ctx, `
 		SELECT d.git_provider, d.service_providers, d.service_daily_cap, d.service_expires_at,
-		       d.auto_triggers, d.auto_agent, d.auto_expires_at, d.updated_at, u.handle
+		       d.auto_triggers, d.auto_agent, d.auto_expires_at, d.retro, d.updated_at, u.handle
 		FROM project_dispatch_settings d JOIN users u ON u.id = d.updated_by
-		WHERE d.project_id = $1`, projectID).Scan(&out.GitProvider, &svc, &dailyCap, &svcExp, &triggers, &agent, &autoExp, &at, &by)
+		WHERE d.project_id = $1`, projectID).Scan(&out.GitProvider, &svc, &dailyCap, &svcExp, &triggers, &agent, &autoExp, &out.Retro, &at, &by)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Settings{}, nil
 	}
@@ -491,6 +495,10 @@ func (s *Service) UpdateSettings(ctx context.Context, caller auth.Principal, p p
 			}
 			detail["auto_dispatch"] = cur.AutoDispatch
 		}
+		if u.Retro != nil {
+			cur.Retro = *u.Retro
+			detail["retro"] = cur.Retro
+		}
 		svc, dailyCap, svcExp := []byte("{}"), (*int)(nil), (*time.Time)(nil)
 		if sp := cur.ServiceProvider; sp != nil {
 			if svc, err = json.Marshal(sp.Providers); err != nil {
@@ -505,14 +513,14 @@ func (s *Service) UpdateSettings(ctx context.Context, caller auth.Principal, p p
 		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO project_dispatch_settings (project_id, git_provider, service_providers, service_daily_cap,
-			  service_expires_at, auto_triggers, auto_agent, auto_expires_at, updated_by, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+			  service_expires_at, auto_triggers, auto_agent, auto_expires_at, retro, updated_by, updated_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 			ON CONFLICT (project_id) DO UPDATE SET git_provider = EXCLUDED.git_provider,
 			  service_providers = EXCLUDED.service_providers, service_daily_cap = EXCLUDED.service_daily_cap,
 			  service_expires_at = EXCLUDED.service_expires_at, auto_triggers = EXCLUDED.auto_triggers,
-			  auto_agent = EXCLUDED.auto_agent, auto_expires_at = EXCLUDED.auto_expires_at,
+			  auto_agent = EXCLUDED.auto_agent, auto_expires_at = EXCLUDED.auto_expires_at, retro = EXCLUDED.retro,
 			  updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`,
-			p.ID, cur.GitProvider, svc, dailyCap, svcExp, triggers, agent, autoExp, caller.UserID, now); err != nil {
+			p.ID, cur.GitProvider, svc, dailyCap, svcExp, triggers, agent, autoExp, cur.Retro, caller.UserID, now); err != nil {
 			return fmt.Errorf("runners: update settings: %w", err)
 		}
 		var l audit.Log

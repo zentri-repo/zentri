@@ -166,6 +166,7 @@ func NewRoot(name string, d Deps) *cobra.Command {
 		newTriggerCmd(d),
 		newDispatchCmd(d),
 		newRunnerCmd(d),
+		newRetroCmd(d),
 		newAutomergeCmd(d),
 		newUploadCmd(d),
 		newMCPCmd(d),

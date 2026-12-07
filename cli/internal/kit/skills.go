@@ -29,7 +29,13 @@ const SkillsDir = "zentri/skills"
 // zentri/skills is not a regular file at <name>/SKILL.md, or a file fails
 // adapters.WithOverrides.
 func Skills(ctx context.Context, dir string) ([]adapters.File, error) {
-	overrides, err := readOverrides(ctx, dir)
+	return SkillsAt(ctx, dir, "HEAD")
+}
+
+// SkillsAt is Skills at commit rev. The runner checks a retro's branch
+// with it before pushing (ADR-0023, E2).
+func SkillsAt(ctx context.Context, dir, rev string) ([]adapters.File, error) {
+	overrides, err := readOverrides(ctx, dir, rev)
 	if err != nil {
 		return nil, err
 	}
@@ -40,9 +46,9 @@ func Skills(ctx context.Context, dir string) ([]adapters.File, error) {
 	return skills, nil
 }
 
-// readOverrides lists the blobs under HEAD:zentri/skills and reads each.
-func readOverrides(ctx context.Context, dir string) ([]adapters.File, error) {
-	spec := "HEAD:" + SkillsDir
+// readOverrides lists the blobs under rev:zentri/skills and reads each.
+func readOverrides(ctx context.Context, dir, rev string) ([]adapters.File, error) {
+	spec := rev + ":" + SkillsDir
 	// rev-parse --verify --quiet exits 1 with no output when the path is
 	// not in HEAD.
 	if _, err := gitBytes(ctx, dir, "rev-parse", "--verify", "--quiet", spec); err != nil {

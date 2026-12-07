@@ -137,11 +137,20 @@ func Worst(bs []Budget, ms []Metric) map[string]float64 {
 }
 
 // ProtectedPath reports whether a changed path can change how the check
-// itself is judged: the budgets file, or CI configuration that reports
-// the metrics. A pull request that touches one is never eligible.
+// itself is judged, or how agents work: the budgets file, CI configuration
+// that reports the metrics, or a skill (ADR-0023). A pull request that
+// touches one is never eligible, so a person reviews every skill change.
 func ProtectedPath(p string) bool {
 	k := strings.ToLower(strings.TrimPrefix(strings.ReplaceAll(p, `\`, "/"), "./"))
-	return k == BudgetsFile || k == ".github" || strings.HasPrefix(k, ".github/")
+	if k == BudgetsFile {
+		return true
+	}
+	for _, dir := range []string{".github", "zentri/skills", "adapters/skills"} {
+		if k == dir || strings.HasPrefix(k, dir+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // Session is what the check reads about the branch's session, from its

@@ -94,6 +94,7 @@ var expected = map[Action]string{
 	SnapshotsCreate:         ".......F......",
 	SessionDiffRead:         "FFFFFFFFF.....",
 	SessionReportRead:       "FFFFFFFF......",
+	SessionRetroRead:        "FFFF..........",
 	IntentsCheck:            "FFFFFF........",
 	IntentsCreate:           "FFFFFF........",
 	IntentsList:             "FFFFFFFSS.....",

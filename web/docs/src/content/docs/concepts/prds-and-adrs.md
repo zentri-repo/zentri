@@ -91,6 +91,16 @@ The MCP server tells every agent to ask with `zentri_ask` instead of guessing an
 | Codex with `local-dev`    | None. Copy them yourself.                                                 |
 | Another MCP client        | None. Copy the skill folders, or paste each `SKILL.md` without its `---` header. |
 
+### Retros propose skill changes
+
+A lead can turn on the retro loop for a project with `zt retro enable`. After a runner session ends `done` or `needs_human` with at least one signal, Zentri queues a retro intent. A signal is a question, a refused claim, an unclaimed edit, or a failed auto-merge check. The retro run reads a digest of the session and may change only `zentri/skills/`. The runner pushes nothing if it touches any other path or leaves a skill that fails the check. Its pull request is a draft, and the auto-merge check never passes a change to `zentri/skills/` or `adapters/skills/`, so a person reviews every skill change. A project queues at most 5 retros a day, and a retro never queues another ([ADR-0023](https://github.com/zentri-repo/zentri/blob/main/docs/adr/0023-workflow-skills-and-retro.md#e2-as-built)).
+
+```sh
+zt retro enable --project web     # leads only
+zt retro session 0b6f3c1e-8d2a-4e5f-9a7b-1c2d3e4f5a6b   # the digest, for its owner or a lead
+zt stats                          # "Retros opened", and the per-version skill table
+```
+
 ## Use it
 
 The agent saves a first revision with a call like this.

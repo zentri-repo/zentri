@@ -64,8 +64,11 @@ type DispatchSettings struct {
 	GitProvider     *string          `json:"git_provider"`
 	ServiceProvider *ServiceProvider `json:"service_provider"`
 	AutoDispatch    *AutoDispatch    `json:"auto_dispatch"`
-	UpdatedAt       *time.Time       `json:"updated_at"`
-	UpdatedBy       *string          `json:"updated_by"`
+	// Retro queues a retro after each done or needs_human run with a
+	// signal (ADR-0023, E2).
+	Retro     bool       `json:"retro"`
+	UpdatedAt *time.Time `json:"updated_at"`
+	UpdatedBy *string    `json:"updated_by"`
 }
 
 // ServiceProvider is the project's own provider per agent, for intents
@@ -154,6 +157,9 @@ type Lease struct {
 	GitProvider  *string   `json:"git_provider"`
 	DeadlineAt   time.Time `json:"deadline_at"`
 	Route        *Route    `json:"route,omitempty"`
+	// Retro marks a retro run: the runner pushes only a change confined to
+	// zentri/skills/ whose skills pass the check (ADR-0023, E2).
+	Retro bool `json:"retro"`
 }
 
 // Run outcomes that a runner reports with FinishRun.

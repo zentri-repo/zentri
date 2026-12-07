@@ -500,6 +500,70 @@ Inherited flags:
 | --- | --- | --- | --- |
 | `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
 
+## zt retro
+
+Turn the retro loop on or off, or read a session's retro digest.
+
+The retro loop is off until a lead turns it on. Then, after each runner run that ends done or needs_human with at least one signal (a question, a refused claim, an unclaimed edit, or a failed auto-merge check), the coordinator queues a retro run. It reads a digest of the session and proposes changes to zentri/skills/ in a draft pull request. A person reviews every change. A project queues at most 5 retros a day, and a retro never queues another.
+
+```text
+zt retro [command]
+```
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
+
+### zt retro disable
+
+Stop queueing retros for the project (leads only).
+
+```text
+zt retro disable [flags]
+```
+
+Inherited flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
+
+### zt retro enable
+
+Queue retros for the project (leads only).
+
+```text
+zt retro enable [flags]
+```
+
+Inherited flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
+
+### zt retro session
+
+Print the digest a retro of the session reads (its owner or a lead).
+
+```text
+zt retro session SESSION_ID [flags]
+```
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--json` | `bool` | `false` | print the API's digest as JSON |
+
+Inherited flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
+
 ## zt router
 
 Show or set the project's model router.

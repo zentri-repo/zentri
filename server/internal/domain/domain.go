@@ -321,6 +321,21 @@ const (
 // whose pushed branch gets a pull request.
 var RunPROutcomes = []RunOutcome{RunDone, RunNeedsHuman}
 
+// RetroStatus is the state of a retro_queue row (ADR-0023, E2): pending
+// until the sweep registers its retro intent, then queued, or skipped when
+// registration refused it.
+type RetroStatus string
+
+// Retro queue states.
+const (
+	RetroPending RetroStatus = "pending"
+	RetroQueued  RetroStatus = "queued"
+	RetroSkipped RetroStatus = "skipped"
+)
+
+// RetroStatuses mirrors retro_queue_status_check.
+var RetroStatuses = []RetroStatus{RetroPending, RetroQueued, RetroSkipped}
+
 // ProviderKind is whose provider a runner session uses: the intent owner's
 // own, or the project's service provider.
 type ProviderKind string

@@ -88,6 +88,8 @@ func (d Deps) stats(ctx context.Context, project string, days int, asJSON bool) 
 	r := s.Routing
 	metric("Model routing", fmt.Sprintf("%d cheap, %d frontier, %d on the agent's own model", r.Cheap, r.Frontier, r.Skipped),
 		"Sessions the model router routed while it was on. Only an API key session gets a routed model.")
+	metric("Retros opened", fmt.Sprint(s.RetrosOpened),
+		"Retro runs queued to propose skill changes after a run that hit a signal. Each one opens a draft pull request for a person to review.")
 	if len(s.Skills) == 0 {
 		return nil
 	}

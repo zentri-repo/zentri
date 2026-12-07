@@ -64,7 +64,10 @@ type PullRequest struct {
 	Branch    string    `json:"branch"`
 	Outcome   Outcome   `json:"outcome"`
 	CreatedAt time.Time `json:"created_at"`
-	due       time.Time
+	// RetroOfSessionID is set for a retro run's pull request: the session
+	// the retro reviewed (ADR-0023, E2).
+	RetroOfSessionID *uuid.UUID `json:"retro_of_session_id,omitempty"`
+	due              time.Time
 }
 
 // LeasePullRequests hands the App up to maxRows due rows of orgID for
@@ -101,7 +104,7 @@ func (s *Service) LeasePullRequests(ctx context.Context, orgID uuid.UUID, maxRow
 			FROM due
 			WHERE r.session_id = due.session_id
 			RETURNING r.session_id, r.lease_id, r.attempts, r.project_id, r.intent_id, r.branch, r.outcome,
-				r.created_at, r.next_attempt_at`,
+				r.created_at, r.next_attempt_at, (SELECT i.retro_of_session_id FROM intents i WHERE i.id = r.intent_id)`,
 			orgID, MaxPRAttempts, now, maxRows, now.Add(time.Duration(leaseSeconds)*time.Second))
 		if err != nil {
 			return fmt.Errorf("runners: lease pull requests: %w", err)
@@ -109,7 +112,7 @@ func (s *Service) LeasePullRequests(ctx context.Context, orgID uuid.UUID, maxRow
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (PullRequest, error) {
 			var p PullRequest
 			err := r.Scan(&p.SessionID, &p.LeaseID, &p.Attempt, &p.ProjectID, &p.IntentID, &p.Branch, &p.Outcome,
-				&p.CreatedAt, &p.due)
+				&p.CreatedAt, &p.due, &p.RetroOfSessionID)
 			return p, err
 		})
 		if err != nil {

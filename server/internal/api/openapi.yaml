@@ -1134,6 +1134,34 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "429": { $ref: "#/components/responses/TooMany" }
+  /v1/sessions/{session_id}/retro:
+    get:
+      operationId: getSessionRetro
+      tags: [plans]
+      summary: Read the retro digest of a session (its owner or a lead)
+      description: |
+        The digest a retro of the session reads (ADR-0023, E2): its
+        questions and answers, its own side of claim conflicts and unclaimed
+        edits, its pull request's failed merge checks, and its latest
+        snapshot's paths. Each text is cut to 1,000 bytes. The whole digest
+        stays under 16 KiB: the oldest items go first, then the last paths,
+        and `dropped` and `files_dropped` count them. `signals` counts every
+        item, dropped or not. Only the session's owner and the leads read
+        it, because it quotes the session's questions and answers. The route
+        writes nothing.
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+      responses:
+        "200":
+          description: The digest.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RetroDigest" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
   /v1/projects/{project_id}/triggers:
     post:
       operationId: createTrigger
@@ -2655,6 +2683,7 @@ paths:
                   anyOf:
                     - $ref: "#/components/schemas/AutoDispatch"
                     - { type: "null" }
+                retro: { type: boolean, description: "Queue a retro after each done or needs_human run with a signal (ADR-0023, E2)." }
       responses:
         "200":
           description: The settings after the change.
@@ -2823,6 +2852,7 @@ components:
         git_provider: { type: [string, "null"] }
         deadline_at: { type: string, format: date-time }
         route: { $ref: "#/components/schemas/Route" }
+        retro: { type: boolean, description: "A retro run. The runner pushes only a change confined to zentri/skills/ whose skills pass the check, and reports failed otherwise (ADR-0023, E2)." }
     ServiceProvider:
       type: object
       additionalProperties: false
@@ -2855,6 +2885,7 @@ components:
           anyOf:
             - $ref: "#/components/schemas/AutoDispatch"
             - { type: "null" }
+        retro: { type: boolean, description: "Whether finished runs queue a retro (ADR-0023, E2)." }
         updated_at: { type: [string, "null"], format: date-time }
         updated_by: { type: [string, "null"] }
     Trigger:
@@ -3385,6 +3416,7 @@ components:
         raw_prompt_stored: { type: boolean }
         raw_prompt: { type: string, description: "Only on a full read, when the coordinator holds the data key." }
         dispatch: { $ref: "#/components/schemas/DispatchState" }
+        retro_of_session_id: { type: string, format: uuid, description: "Set on a retro intent: the session it reviews (ADR-0023, E2)." }
     IntentRegistered:
       type: object
       required: [registered, check, intent, session]
@@ -3984,7 +4016,7 @@ components:
     ProjectStats:
       type: object
       required: [project_id, days, since, until, duplicates_prevented, conflicts_avoided, answers_reused,
-                 time_to_answer, questions, decisions, routing, skills]
+                 time_to_answer, questions, decisions, routing, retros_opened, skills]
       properties:
         project_id: { type: string, format: uuid }
         days: { type: integer }
@@ -4023,6 +4055,7 @@ components:
             cheap: { type: integer, minimum: 0 }
             frontier: { type: integer, minimum: 0 }
             skipped: { type: integer, minimum: 0, description: "Routes that applied no model: subscription, no model for the agent, or no prompt." }
+        retros_opened: { type: integer, minimum: 0, description: "Retro intents registered in the window (ADR-0023, E2)." }
         skills:
           type: array
           description: Sessions created in the window, by skill version (ADR-0023), most sessions first, then by version.
@@ -4034,6 +4067,43 @@ components:
               sessions: { type: integer, minimum: 0 }
               repeat_questions: { type: integer, minimum: 0, description: "Those sessions' questions answered by reuse." }
               refused_claims: { type: integer, minimum: 0, description: "Those sessions' refused claim requests, from requester-side claim_conflict notices." }
+    RetroSignals:
+      type: object
+      required: [questions, repeat_questions, claim_conflicts, unclaimed_edits, failed_checks]
+      properties:
+        questions: { type: integer, minimum: 0 }
+        repeat_questions: { type: integer, minimum: 0, description: "Questions answered by reuse." }
+        claim_conflicts: { type: integer, minimum: 0, description: "Claims the session asked for and was refused." }
+        unclaimed_edits: { type: integer, minimum: 0, description: "Edits the session made to paths it had not claimed." }
+        failed_checks: { type: integer, minimum: 0, description: "Merge checks of its pull request that did not pass." }
+    RetroDigest:
+      type: object
+      required: [session_id, project_id, outcome, signals, snapshots, files_touched, items, dropped]
+      properties:
+        session_id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        outcome: { type: string, description: "The session's status, or the run's outcome for a queued retro." }
+        skills_version: { $ref: "#/components/schemas/SkillsVersion" }
+        signals: { $ref: "#/components/schemas/RetroSignals" }
+        snapshots: { type: integer, minimum: 0 }
+        files_touched: { type: array, items: { type: string }, description: "The latest snapshot's paths, at most 50." }
+        files_dropped: { type: integer, minimum: 0 }
+        items:
+          type: array
+          description: Signals, oldest first.
+          items:
+            type: object
+            required: [kind, at]
+            properties:
+              kind: { type: string, enum: [question, claim_conflict, unclaimed_edit, failed_check] }
+              at: { type: string, format: date-time }
+              text: { type: string, maxLength: 1000 }
+              answer: { type: string, maxLength: 1000 }
+              repeat: { type: boolean }
+              paths: { type: array, items: { type: string } }
+              holder: { type: string }
+              rules: { type: array, items: { type: string } }
+        dropped: { type: integer, minimum: 0, description: "Oldest items left out to keep the digest under 16 KiB." }
     SkillsVersion:
       type: [string, "null"]
       pattern: "^[0-9a-f]{24}$"
@@ -4142,9 +4212,10 @@ components:
         branch: { type: string, pattern: "^zentri/[a-z0-9-]{1,200}-[0-9a-f]{8}$", description: "The session's own branch, which the runner pushed." }
         outcome: { type: string, enum: [done, needs_human] }
         created_at: { type: string, format: date-time }
+        retro_of_session_id: { type: string, format: uuid, description: "Set for a retro run: the session it reviewed. Its title is fixed, its body holds IDs and signal counts only, and it is always a draft (ADR-0023, E2)." }
         title: { type: string, maxLength: 480, description: "The intent's summary on one line, at most 120 characters, or the branch." }
         body: { type: string, description: "The session's report markdown (ADR-0020), at most 60,000 bytes." }
-        draft: { type: boolean, description: "The run needs a person, or the report lists something to settle before merging." }
+        draft: { type: boolean, description: "The run needs a person, the report lists something to settle before merging, or it is a retro." }
     RunPRLeased:
       type: object
       required: [pull_requests]

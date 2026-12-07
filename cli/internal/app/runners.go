@@ -543,4 +543,9 @@ func (d Deps) printDispatchSettings(project string, s client.DispatchSettings) {
 	} else {
 		fmt.Fprintln(w, "  auto-dispatch off")
 	}
+	retro := "off"
+	if s.Retro {
+		retro = "on"
+	}
+	fmt.Fprintf(w, "  retro         %s\n", retro)
 }
