@@ -24,11 +24,15 @@ The launcher sets `OPENCODE_CONFIG_CONTENT` to:
 
 and runs `opencode --standalone --prompt "<prompt>"`.
 
-`<worktree>/.zentri/opencode/skills/` holds the PRD and ADR template skills,
-`zentri-prd/SKILL.md` and `zentri-adr/SKILL.md`, copied from
-`adapters/skills/`. OpenCode loads each folder that a config's `skills` list
+`<worktree>/.zentri/opencode/skills/` holds the template skills,
+`zentri-prd`, `zentri-adr`, `zentri-plan`, `zentri-implement` and
+`zentri-review`, each a `<name>/SKILL.md` copied from `adapters/skills/`,
+with the repository's own `zentri/skills/<name>/SKILL.md` replacing or
+adding to them ([ADR-0023](../../docs/adr/0023-workflow-skills-and-retro.md)).
+OpenCode loads each folder that a config's `skills` list
 names (`packages/core/src/config/plugin/skill.ts` at `v2.4.2`). The sandbox
-kit writes the same files to `/etc/opencode/zentri/skills/` and names that
+kit writes the template skills, without overrides, to
+`/etc/opencode/zentri/skills/` and names that
 folder in `/etc/opencode/opencode.json`.
 
 The plugin uses the `Plugin.define` form from `@opencode/plugin`. The

@@ -428,6 +428,8 @@ type FinishInput struct {
 	// Branch is the branch the runner pushed: the session's own,
 	// zentri/<slug>-<last 8 of the session ID> (T86).
 	Branch *string `json:"branch"`
+	// SkillsVersion is the skill version of the runner's kit (ADR-0023).
+	SkillsVersion *string `json:"skills_version,omitempty"`
 }
 
 var branchName = regexp.MustCompile(`^zentri/[a-z0-9-]{1,200}-[0-9a-f]{8}$`)
@@ -459,6 +461,9 @@ func (s *Service) Finish(ctx context.Context, r Runner, sessionID uuid.UUID, in 
 	if in.Branch != nil && !sessionBranch(*in.Branch, sessionID) {
 		return sessions.Session{}, apperr.Invalid("branch must be the session's own: zentri/<slug>-<last 8 characters of the session ID>")
 	}
+	if err := sessions.CheckSkillsVersion(in.SkillsVersion); err != nil {
+		return sessions.Session{}, err
+	}
 	var out sessions.Session
 	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
 		intentID, projectID, owner, err := s.run(ctx, tx, r, sessionID)
@@ -469,6 +474,9 @@ func (s *Service) Finish(ctx context.Context, r Runner, sessionID uuid.UUID, in 
 		actor := audit.Actor{Kind: domain.ActorRunner, ID: &r.ID}
 		var l audit.Log
 		if out, err = sessions.EndRunTx(ctx, tx, &l, actor, now, sessionID, to, requeue); err != nil {
+			return err
+		}
+		if err := sessions.SetSkillsVersionTx(ctx, tx, sessionID, in.SkillsVersion); err != nil {
 			return err
 		}
 		detail := map[string]any{"session_id": sessionID.String(), "outcome": string(in.Outcome)}

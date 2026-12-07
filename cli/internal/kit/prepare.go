@@ -132,14 +132,17 @@ type Session struct {
 	Model string
 	// Getenv reads zt's environment, whose GIT_CONFIG_* entries git keeps.
 	Getenv func(string) string
+	// SkillsVersion is the skill version the coordinator recorded for the
+	// session, or empty. Prepare refuses a kit whose skills differ from it.
+	SkillsVersion string
 }
 
 // Prepare writes a session's worktree kit and returns the environment and
 // the arguments that make the agent load it. Every agent gets .zentri with
 // its .gitignore, session.json, and the git hooks. Claude Code gets its
-// plugin, which carries the template skills, in .zentri/claude-code.
-// OpenCode gets its plugin in .zentri/opencode/plugin and the template
-// skills in .zentri/opencode/skills. Codex gets its profile in CodexHome,
+// plugin, which carries the session's Skills, in .zentri/claude-code.
+// OpenCode gets its plugin in .zentri/opencode/plugin and the Skills in
+// .zentri/opencode/skills. Codex gets its profile in CodexHome,
 // rewritten only when it changes, since every Codex session shares it; it
 // has no skills directory scoped to the profile, so its kit has no skills.
 // Running Prepare again rewrites nothing that is already right.
@@ -171,8 +174,13 @@ func Prepare(ctx context.Context, worktree string, s Session) (map[string]string
 	var args []string
 	switch s.Agent {
 	case Claude:
+		skills, err := sessionSkills(ctx, worktree, s.SkillsVersion)
+		if err != nil {
+			return nil, nil, err
+		}
 		root := filepath.Join(dir, "claude-code")
-		if err := writeKit(root, adapters.ClaudeCode, s.Exe); err != nil {
+		render := func(exe string) ([]adapters.File, error) { return adapters.ClaudeCode(exe, skills) }
+		if err := writeKit(root, render, s.Exe); err != nil {
 			return nil, nil, err
 		}
 		args = append([]string{"--plugin-dir", root, "--settings", filepath.Join(root, "settings.json")}, ModelArgs(Claude, s.Model)...)
@@ -184,12 +192,16 @@ func Prepare(ctx context.Context, worktree string, s Session) (map[string]string
 		// The agent's tmux session may not inherit zt's CODEX_HOME.
 		env["CODEX_HOME"] = s.CodexHome
 	case OpenCode:
+		set, err := sessionSkills(ctx, worktree, s.SkillsVersion)
+		if err != nil {
+			return nil, nil, err
+		}
 		root := filepath.Join(dir, "opencode", "plugin")
 		if err := writeKit(root, adapters.OpenCodePlugin, s.Exe); err != nil {
 			return nil, nil, err
 		}
 		skills := filepath.Join(dir, "opencode", "skills")
-		if err := writeKit(skills, templateSkills, s.Exe); err != nil {
+		if err := writeKit(skills, func(string) ([]adapters.File, error) { return set, nil }, s.Exe); err != nil {
 			return nil, nil, err
 		}
 		cfg, err := adapters.OpenCodeConfig(s.Exe, root, skills, adapters.OpenCodeEnv{
@@ -209,9 +221,18 @@ func Prepare(ctx context.Context, worktree string, s Session) (map[string]string
 	return env, args, nil
 }
 
-// templateSkills renders the TemplateSkills for writeKit. They name no
-// zentri path, so it ignores exe.
-func templateSkills(string) ([]adapters.File, error) { return adapters.TemplateSkills() }
+// sessionSkills returns the Skills of worktree, and refuses them when they
+// are not the version the coordinator recorded for the session.
+func sessionSkills(ctx context.Context, worktree, version string) ([]adapters.File, error) {
+	skills, err := Skills(ctx, worktree)
+	if err != nil {
+		return nil, err
+	}
+	if got := adapters.SkillsVersion(skills); version != "" && got != version {
+		return nil, fmt.Errorf("kit: the worktree's skills are version %s, but the session recorded %s", got, version)
+	}
+	return skills, nil
+}
 
 // writeKit writes the files that render returns for exe under root, 0600.
 func writeKit(root string, render func(exe string) ([]adapters.File, error), exe string) error {

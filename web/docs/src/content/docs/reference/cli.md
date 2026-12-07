@@ -838,7 +838,7 @@ Flags:
 
 Show what coordination saved the project.
 
-Show the project's value metrics over the last N days: duplicate work prevented, file conflicts avoided, answers reused, how fast people answer, and where questions and decisions stand. Each counts events in the window.
+Show the project's value metrics over the last N days: duplicate work prevented, file conflicts avoided, answers reused, how fast people answer, and where questions and decisions stand, and the sessions of each skill version with their repeat questions and refused claims. Each counts events in the window.
 
 ```text
 zt stats [flags]

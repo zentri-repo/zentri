@@ -1491,6 +1491,7 @@ paths:
               additionalProperties: false
               properties:
                 route: { $ref: "#/components/schemas/RouteRequest" }
+                skills_version: { $ref: "#/components/schemas/SkillsVersion" }
       responses:
         "201":
           description: Started.
@@ -2560,6 +2561,7 @@ paths:
               properties:
                 outcome: { type: string, enum: [done, failed, needs_human] }
                 branch: { type: [string, "null"], pattern: "^zentri/[a-z0-9-]{1,200}-[0-9a-f]{8}$", description: "The session's own branch, ending in the last 8 characters of its ID." }
+                skills_version: { $ref: "#/components/schemas/SkillsVersion" }
       responses:
         "200":
           description: The ended session.
@@ -3292,6 +3294,7 @@ components:
             - { type: string, enum: [""] }
         accept_default: { type: boolean, description: "Use the match's default choice when resolution is empty, as zt start --yes does." }
         route: { $ref: "#/components/schemas/RouteRequest" }
+        skills_version: { $ref: "#/components/schemas/SkillsVersion" }
     Extraction:
       type: object
       required: [normalized_text, summary, touched_areas, ticket_ref, extractor]
@@ -3981,7 +3984,7 @@ components:
     ProjectStats:
       type: object
       required: [project_id, days, since, until, duplicates_prevented, conflicts_avoided, answers_reused,
-                 time_to_answer, questions, decisions, routing]
+                 time_to_answer, questions, decisions, routing, skills]
       properties:
         project_id: { type: string, format: uuid }
         days: { type: integer }
@@ -4020,6 +4023,21 @@ components:
             cheap: { type: integer, minimum: 0 }
             frontier: { type: integer, minimum: 0 }
             skipped: { type: integer, minimum: 0, description: "Routes that applied no model: subscription, no model for the agent, or no prompt." }
+        skills:
+          type: array
+          description: Sessions created in the window, by skill version (ADR-0023), most sessions first, then by version.
+          items:
+            type: object
+            required: [version, sessions, repeat_questions, refused_claims]
+            properties:
+              version: { type: string, pattern: "^([0-9a-f]{24}|unknown)$", description: "unknown for sessions that recorded none." }
+              sessions: { type: integer, minimum: 0 }
+              repeat_questions: { type: integer, minimum: 0, description: "Those sessions' questions answered by reuse." }
+              refused_claims: { type: integer, minimum: 0, description: "Those sessions' refused claim requests, from requester-side claim_conflict notices." }
+    SkillsVersion:
+      type: [string, "null"]
+      pattern: "^[0-9a-f]{24}$"
+      description: The skill version of the session's kit (ADR-0023), the lowercase hex of the first 12 bytes of a SHA-256 over its skills. Anything else is 400.
     SlackLinkCode:
       type: object
       required: [code, expires_at]

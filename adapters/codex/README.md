@@ -32,10 +32,13 @@ trust new hooks. Trust the Zentri hooks once in `/hooks`. Zentri never passes
 launcher never writes it. The MCP server's instructions already carry the
 rules.
 
-## PRD and ADR skills
+## Template and workflow skills
 
 The PRD and ADR template skills are `adapters/skills/zentri-prd/SKILL.md`
-and `adapters/skills/zentri-adr/SKILL.md`. In a sandbox, the kit writes them
+and `adapters/skills/zentri-adr/SKILL.md`. The workflow skills
+(ADR-0023) are `adapters/skills/zentri-plan/SKILL.md`,
+`adapters/skills/zentri-implement/SKILL.md` and
+`adapters/skills/zentri-review/SKILL.md`. In a sandbox, the kit writes them
 to `/etc/codex/skills/`, which Codex reads as admin skills because it sits
 next to `/etc/codex/config.toml`.
 
@@ -50,10 +53,13 @@ copy them once into your user skills folder:
 
 ```sh
 mkdir -p ~/.agents/skills
-cp -R adapters/skills/zentri-prd adapters/skills/zentri-adr ~/.agents/skills/
+cp -R adapters/skills/zentri-* ~/.agents/skills/
 ```
 
 Without a checkout, `zentri kit render --target sandbox --agent codex --out
-<dir>` writes the same two folders under `<dir>/etc/codex/skills/`. Copy
+<dir>` writes the same folders under `<dir>/etc/codex/skills/`. Copy
 those instead. Codex then lists the skills in every session, also in ones
 Zentri did not start, where the Zentri tools do not exist.
+
+Repo-local overrides in `zentri/skills/` do not reach a local Codex
+session, and it records no skill version.

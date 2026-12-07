@@ -74,7 +74,7 @@ func TestStartIntentReadsTheSessionTokenAndWaitedOn(t *testing.T) {
 	}))
 	defer srv.Close()
 	c, _ := New(srv.URL, "zt_u_FAKE-test-token")
-	res, err := c.StartIntent(context.Background(), "i1", nil)
+	res, err := c.StartIntent(context.Background(), "i1", nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestStartIntentNotQueuedIsAnErrorWithItsCode(t *testing.T) {
 	}))
 	defer srv.Close()
 	c, _ := New(srv.URL, "zt_u_FAKE-test-token")
-	_, err := c.StartIntent(context.Background(), "i1", nil)
+	_, err := c.StartIntent(context.Background(), "i1", nil, "")
 	if !HasCode(err, CodeIntentNotQueued) {
 		t.Fatalf("err = %v, want code %s", err, CodeIntentNotQueued)
 	}

@@ -15,7 +15,8 @@ session, a coordinator gives each file to one session at a time.
   `question_answered` notice. Before a design choice, search with
   `zentri_search_decisions`, and record yours with
   `zentri_propose_decision`. The `zentri-prd` and `zentri-adr` skills show
-  how, when they are installed.
+  how, and `zentri-plan`, `zentri-implement` and `zentri-review` show the
+  session's workflow, when they are installed.
 - Zentri claims a file before each patch. A denial names the session that
   holds the file. Do not write that file another way, such as a shell
   redirect, `sed -i`, or a copy over it. Work on something else and retry

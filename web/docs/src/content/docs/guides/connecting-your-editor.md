@@ -155,7 +155,7 @@ Every command the agent runs inherits `ZENTRI_SESSION_TOKEN`. That is why the ki
 - Only those three kits claim files before each edit. Any other client gets advisory claims, plus the pre-commit hook, which warns and never blocks.
 - A session's tools act for that one session. Pointing several clients at one session makes them share its claims and plan.
 - The session token ends with the session. After `zt done`, the client's server stops working until you point it at a new session.
-- The PRD and decision skills install only for the three kits. For another agent, copy `adapters/skills/zentri-prd` and `adapters/skills/zentri-adr` from the Zentri repository into its skills or instructions.
+- The PRD, decision and workflow skills install only for the three kits. For another agent, copy the five folders in `adapters/skills/` from the Zentri repository into its skills or instructions.
 
 ## Related
 

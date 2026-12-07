@@ -399,8 +399,10 @@ func newHarness(t *testing.T) *harness {
 	t.Helper()
 	dir := t.TempDir()
 	repo := filepath.Join(dir, "repo")
-	if err := os.Mkdir(repo, 0o700); err != nil {
-		t.Fatal(err)
+	// zt start reads the repository's skills from HEAD; a repository with
+	// no commit has none.
+	if out, err := exec.Command("git", "-c", "init.defaultBranch=main", "init", "-q", repo).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
 	}
 	return &harness{
 		t:      t,

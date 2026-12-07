@@ -60,10 +60,10 @@ func TestRunnerCalls(t *testing.T) {
 		t.Fatal(err)
 	}
 	branch := "zentri/run-0000bb01"
-	if err := c.FinishRun(ctx, "r1", "s1", OutcomeDone, &branch); err != nil {
+	if err := c.FinishRun(ctx, "r1", "s1", OutcomeDone, &branch, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.FinishRun(ctx, "r1", "s1", OutcomeNeedsHuman, nil); err != nil {
+	if err := c.FinishRun(ctx, "r1", "s1", OutcomeNeedsHuman, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 

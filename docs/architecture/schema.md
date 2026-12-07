@@ -100,6 +100,7 @@ erDiagram
         timestamptz created_at
         timestamptz last_heartbeat_at
         timestamptz ended_at "set only in a terminal state"
+        text skills_version "nullable, 24 lowercase hex digits"
     }
     tokens {
         uuid id PK
@@ -458,6 +459,10 @@ The coordinator deletes Slack links, and an unlink is in the audit chain. It del
 
 [`00020_run_pull_requests.sql`](../../server/migrations/00020_run_pull_requests.sql) adds `run_pull_requests`, the queue of [ADR-0019](../adr/0019-factory-runner.md#d3-as-built) that the GitHub App leases. A run that finishes `done` or `needs_human` with its branch inserts one row, keyed by its session, in the finish transaction. The branch must be a session branch (`run_pull_requests_branch_format`) and the outcome `done` or `needs_human` (`run_pull_requests_outcome_check`). A row is `pending`, `opened`, or `dead` (`run_pull_requests_status_check`). An `opened` row, and only one, has `number`, `url`, and `opened_at` (`run_pull_requests_opened_shape`), with a positive number and an `https` URL. A lease writes `lease_id`, `leased_until`, and `attempts`; an ack clears `leased_until` and writes the status or `next_attempt_at`. Due rows are found through `run_pull_requests_pending_idx`. Migration 00020 gives `zentri_app` `SELECT, INSERT, UPDATE` on it and adds `run_pr_opened` to the notice kinds. Nothing deletes or prunes the table yet.
 
+## Session skill versions
+
+[`00022_session_skills_version.sql`](../../server/migrations/00022_session_skills_version.sql) adds the nullable `sessions.skills_version` of [ADR-0023](../adr/0023-workflow-skills-and-retro.md). It is the version of the skills in the session's kit, as the CLI says at register or queued start, or the runner says at finish. It must be 24 lowercase hex digits (`sessions_skills_version_format`). NULL means the session recorded none: a session from before 00022, a local Codex session, or an agent without a kit. Stats read NULL as `unknown`. The coordinator writes it in the transaction that creates the session or, for a runner session, in the one that ends the run. `zentri_app` already has `UPDATE` on `sessions`, so 00022 grants nothing.
+
 ## Symbol doc embeddings
 
 [`00015_symbol_doc_embeddings.sql`](../../server/migrations/00015_symbol_doc_embeddings.sql) adds `symbol_doc_embeddings` and `session_symbols.doc_key`, the doc-text signal of [ADR-0017](../adr/0017-doc-text-near-duplicate-symbols.md). A row is the vector of one doc text under one doc scorer in one project. `model` is `doc-lexical-v1` for the offline scorer, or the embedder's name. `doc_key` is the SHA-256 of the capped text the scorer read (`symbol_doc_embeddings_doc_key_length`). The table holds no text, since `session_symbols.doc` already holds it after the secret scan. A snapshot inserts the vectors it computed with `ON CONFLICT DO NOTHING`, so a text is embedded once per project and model.
@@ -504,3 +509,4 @@ The Slack writers take no advisory lock and hold no session or claim row. Redeem
 | `decisions.auto_accepted` | Decisions created in the window with risk `low`. They were accepted when proposed. |
 | `routing.cheap`, `routing.frontier` | Routes created in the window that gave the session that tier's model. |
 | `routing.skipped` | Routes created in the window that gave no model: `subscription`, `no_model`, or `no_prompt`. A session started with the project's router off records no route and is not counted. |
+| `skills[]` | Sessions created in the window, grouped by `skills_version`, with NULL as `unknown`, most sessions first, then by version. For each group: `sessions`, the count; `repeat_questions`, answers with source `reuse` to those sessions' questions; `refused_claims`, the sum of `count` over those sessions' `claim_conflict` notices with payload `role` = `requester`. Answers and notices count whenever they were made, since the group is fixed by when the session started. |

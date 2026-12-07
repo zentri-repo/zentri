@@ -71,7 +71,11 @@ func decode(t *testing.T, name string, b []byte, v any) {
 
 func claudeKit(t *testing.T, exe string) map[string][]byte {
 	t.Helper()
-	files, err := adapters.ClaudeCode(exe)
+	skills, err := adapters.TemplateSkills()
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := adapters.ClaudeCode(exe, skills)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +100,8 @@ func TestClaudeCodeKitHoldsThePluginFiles(t *testing.T) {
 	slices.Sort(names)
 	want := []string{
 		".claude-plugin/plugin.json", ".mcp.json", "hooks/hooks.json", "settings.json",
-		"skills/zentri-adr/SKILL.md", "skills/zentri-prd/SKILL.md", "skills/zentri/SKILL.md",
+		"skills/zentri-adr/SKILL.md", "skills/zentri-implement/SKILL.md", "skills/zentri-plan/SKILL.md",
+		"skills/zentri-prd/SKILL.md", "skills/zentri-review/SKILL.md", "skills/zentri/SKILL.md",
 	}
 	if !slices.Equal(names, want) {
 		t.Fatalf("kit files = %q, want %q", names, want)
@@ -120,7 +125,7 @@ func TestClaudeCodeKitHoldsThePluginFiles(t *testing.T) {
 	if !strings.HasPrefix(skill, "---\nname: zentri\ndescription: ") {
 		t.Errorf("SKILL.md frontmatter:\n%.200s", skill)
 	}
-	for _, name := range []string{"`zentri-prd`", "`zentri-adr`"} {
+	for _, name := range []string{"`zentri-prd`", "`zentri-adr`", "`zentri-plan`", "`zentri-implement`", "`zentri-review`"} {
 		if !strings.Contains(skill, name) {
 			t.Errorf("the zentri skill does not point to the %s skill", name)
 		}
@@ -402,7 +407,7 @@ func TestOpenCodePluginNamesZentri(t *testing.T) {
 
 func TestKitsRefuseAZentriPathTheyCannotCarry(t *testing.T) {
 	for _, exe := range []string{"zentri", "bin/zentri", "/opt/../zentri", "/opt/zentri/", "/opt/\xffzentri", "/opt/zen\ntri", "/opt/zen\x00tri"} {
-		if _, err := adapters.ClaudeCode(exe); err == nil {
+		if _, err := adapters.ClaudeCode(exe, nil); err == nil {
 			t.Errorf("ClaudeCode(%q) succeeded", exe)
 		}
 		if _, err := adapters.CodexProfile(exe); err == nil {

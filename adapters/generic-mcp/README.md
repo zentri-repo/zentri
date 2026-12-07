@@ -46,11 +46,14 @@ Two skills teach the agent the PRD and decision tools (ADR-0009):
 `adapters/skills/zentri-prd/SKILL.md` writes a PRD with
 `zentri_update_prd` and asks open questions with `zentri_ask`, and
 `adapters/skills/zentri-adr/SKILL.md` searches and proposes decisions with
-`zentri_search_decisions` and `zentri_propose_decision`. Zentri installs
-them only for the agents it has a kit for. If your agent reads
-`SKILL.md` folders, copy `adapters/skills/zentri-prd` and
-`adapters/skills/zentri-adr` into its skills folder. Otherwise paste the two
-files, without the `---` header, into its instructions.
+`zentri_search_decisions` and `zentri_propose_decision`. Three workflow
+skills walk a task end to end (ADR-0023): `adapters/skills/zentri-plan`
+before the first edit, `adapters/skills/zentri-implement` while it builds,
+and `adapters/skills/zentri-review` before the pull request. Zentri
+installs them only for the agents it has a kit for. If your agent reads
+`SKILL.md` folders, copy the five `adapters/skills/zentri-*` folders into
+its skills folder. Otherwise paste the files, without the `---` header,
+into its instructions.
 
 ## Stdio (preferred)
 

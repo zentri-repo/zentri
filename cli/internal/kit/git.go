@@ -136,16 +136,22 @@ func shellQuote(s string) string {
 
 // gitOutput runs git -C dir and returns its output without the final newline.
 func gitOutput(ctx context.Context, dir string, args ...string) (string, error) {
+	out, err := gitBytes(ctx, dir, args...)
+	return strings.TrimSuffix(string(out), "\n"), err
+}
+
+// gitBytes runs git in dir and returns its output as is.
+func gitBytes(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	var stdout, stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...) //nolint:gosec // G204: fixed git subcommands from this package.
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
 		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			return "", fmt.Errorf("kit: git %s: %w: %s", args[0], err, msg)
+			return nil, fmt.Errorf("kit: git %s: %w: %s", args[0], err, msg)
 		}
-		return "", fmt.Errorf("kit: git %s: %w", args[0], err)
+		return nil, fmt.Errorf("kit: git %s: %w", args[0], err)
 	}
-	return strings.TrimSuffix(stdout.String(), "\n"), nil
+	return stdout.Bytes(), nil
 }
 
 // gitOptional is gitOutput for a git config lookup, where exit status 1

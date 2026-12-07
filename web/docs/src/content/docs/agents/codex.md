@@ -69,7 +69,8 @@ On your machine, `zt start` installs no skills for Codex. Codex 0.172.0 has no s
 
 ```sh
 mkdir -p ~/.agents/skills
-cp -R adapters/skills/zentri-prd adapters/skills/zentri-adr ~/.agents/skills/
+cp -R adapters/skills/zentri-prd adapters/skills/zentri-adr adapters/skills/zentri-plan \
+  adapters/skills/zentri-implement adapters/skills/zentri-review ~/.agents/skills/
 ```
 
 Without a checkout, `zentri kit render --target sandbox --agent codex --out <dir>` writes the same two folders under `<dir>/etc/codex/skills/`. Codex then lists the skills in every session, also in ones Zentri did not start, where the Zentri tools do not exist.

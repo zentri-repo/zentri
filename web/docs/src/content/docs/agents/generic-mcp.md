@@ -88,7 +88,7 @@ Tell the agent, in its instructions, to follow these steps. The MCP server's own
 
 See [MCP tools](/reference/mcp-tools/) for all 13 tools.
 
-The PRD and ADR skills are installed only for agents with a kit. If your agent reads `SKILL.md` folders, copy `adapters/skills/zentri-prd` and `adapters/skills/zentri-adr` into its skills folder. Otherwise paste the two files, without the `---` header, into its instructions.
+The PRD, ADR and workflow skills are installed only for agents with a kit. If your agent reads `SKILL.md` folders, copy the five folders in `adapters/skills/` (`zentri-prd`, `zentri-adr`, `zentri-plan`, `zentri-implement` and `zentri-review`) into its skills folder. Otherwise paste the files, without the `---` header, into its instructions.
 
 ## What Zentri enforces
 

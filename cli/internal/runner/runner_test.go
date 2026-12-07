@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"zentri.dev/zentri/adapters"
 	"zentri.dev/zentri/cli/internal/client"
 	"zentri.dev/zentri/pkg/launcher"
 )
@@ -30,6 +31,7 @@ const (
 type finishCall struct {
 	sid, outcome string
 	branch       *string
+	skills       string
 }
 
 // fakeAPI hands out the queued leases, one per LeaseRun, and records
@@ -76,10 +78,10 @@ func (f *fakeAPI) HeartbeatRun(_ context.Context, _, _ string, _ *string) error 
 	return f.beatErr
 }
 
-func (f *fakeAPI) FinishRun(_ context.Context, _, sid, outcome string, branch *string) error {
+func (f *fakeAPI) FinishRun(_ context.Context, _, sid, outcome string, branch *string, skills string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.finishes = append(f.finishes, finishCall{sid, outcome, branch})
+	f.finishes = append(f.finishes, finishCall{sid, outcome, branch, skills})
 	return nil
 }
 
@@ -228,6 +230,11 @@ func TestRunPushesAndFinishesDone(t *testing.T) {
 	want := "zentri/run-3e4f5a6b"
 	if f.outcome != client.OutcomeDone || f.branch == nil || *f.branch != want || f.sid != sessionID {
 		t.Fatalf("finish = %+v", f)
+	}
+	// The image's kit carries the TemplateSkills, so the finish names their
+	// version (ADR-0023).
+	if v, err := adapters.TemplateSkillsVersion(); err != nil || f.skills != v {
+		t.Fatalf("finish skills = %q, want %q (%v)", f.skills, v, err)
 	}
 	if got := slices.DeleteFunc(slices.Clone(e.sb.calls), func(c string) bool { return c == "alive" }); !slices.Equal(got,
 		[]string{"launch", "stop", "push:claude-code:github", "discard"}) {

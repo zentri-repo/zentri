@@ -150,7 +150,8 @@ func setIntentStatus(c *call) (int, any, error) {
 }
 
 type startIntentRequest struct {
-	Route *router.Request `json:"route"`
+	Route         *router.Request `json:"route"`
+	SkillsVersion *string         `json:"skills_version"`
 }
 
 // startIntent starts a queued intent: it becomes active and gets a new
@@ -164,7 +165,7 @@ func startIntent(c *call) (int, any, error) {
 	if err := c.decode(&in); err != nil {
 		return 0, nil, err
 	}
-	out, err := c.s.d.Intents.Start(c.r.Context(), c.p, i, in.Route)
+	out, err := c.s.d.Intents.Start(c.r.Context(), c.p, i, in.Route, in.SkillsVersion)
 	if err != nil {
 		return 0, nil, err
 	}
