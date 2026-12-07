@@ -21,7 +21,10 @@ func TestKitRenderWritesTheManagedKitAndTheMarker(t *testing.T) {
 	}
 	want := []string{
 		filepath.Join(out, "etc", "claude-code", ".claude", "skills", "zentri-adr", "SKILL.md"),
+		filepath.Join(out, "etc", "claude-code", ".claude", "skills", "zentri-implement", "SKILL.md"),
+		filepath.Join(out, "etc", "claude-code", ".claude", "skills", "zentri-plan", "SKILL.md"),
 		filepath.Join(out, "etc", "claude-code", ".claude", "skills", "zentri-prd", "SKILL.md"),
+		filepath.Join(out, "etc", "claude-code", ".claude", "skills", "zentri-review", "SKILL.md"),
 		filepath.Join(out, "etc", "claude-code", "managed-mcp.json"),
 		filepath.Join(out, "etc", "claude-code", "managed-settings.json"),
 		filepath.Join(out, "etc", "zentri", "sandbox"),

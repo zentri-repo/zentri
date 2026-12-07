@@ -322,3 +322,69 @@ func TestStartOtherAgentsGetTheSessionDirectoryAndNoKit(t *testing.T) {
 		t.Fatalf(".zentri holds %q, want %q", names, want)
 	}
 }
+
+// commitSkill commits body as the repo-local skill zentri/skills/name in
+// repo (ADR-0023).
+func commitSkill(t *testing.T, repo, name, body string) {
+	t.Helper()
+	file := filepath.Join(repo, filepath.FromSlash(kit.SkillsDir), name, "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"-C", repo, "add", "-A"},
+		{"-C", repo, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-q", "-m", "skill " + name},
+	} {
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+}
+
+// A skill the repository commits reaches the kit zt start writes, and its
+// version reaches the registration. A bad one stops zt start before it
+// registers anything.
+func TestStartCarriesTheRepositorysSkillsIntoTheKit(t *testing.T) {
+	isolateGit(t)
+	h := newHarness(t)
+	h.login()
+	h.serveNewTask()
+	const style = "---\nname: team-style\ndescription: How this team names things.\n---\n\nName things for what they do.\n"
+	commitSkill(t, h.repo, "team-style", style)
+	wt := filepath.Join(t.TempDir(), "task")
+	if out, err := exec.Command("git", "-C", h.repo, "worktree", "add", "-q", "-b", "zentri/task", wt, "HEAD").CombinedOutput(); err != nil {
+		t.Fatalf("git worktree add: %v\n%s", err, out)
+	}
+	h.launch.worktree = wt
+
+	if _, _, err := h.run("start", prompt); err != nil {
+		t.Fatal(err)
+	}
+	want, err := adapters.WithOverrides([]adapters.File{{Path: "team-style/SKILL.md", Data: []byte(style)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := h.api.find("POST", "/v1/projects/"+projectID+"/intents")
+	if len(reg) != 1 || reg[0].Body["skills_version"] != adapters.SkillsVersion(want) {
+		t.Fatalf("registrations = %+v, want skills_version %s", reg, adapters.SkillsVersion(want))
+	}
+	got, err := os.ReadFile(filepath.Join(wt, kit.Dir, "claude-code", "skills", "team-style", "SKILL.md"))
+	if err != nil || string(got) != style {
+		t.Fatalf("the kit's team-style skill = %q, %v", got, err)
+	}
+
+	h2 := newHarness(t)
+	h2.login()
+	h2.serveNewTask()
+	commitSkill(t, h2.repo, "Bad", "---\nname: Bad\ndescription: x\n---\n")
+	_, _, err = h2.run("start", prompt)
+	if err == nil || !strings.Contains(err.Error(), "zentri/skills: skill Bad/SKILL.md") {
+		t.Fatalf("start with a bad skill = %v, want an error naming Bad/SKILL.md", err)
+	}
+	if reg := h2.api.find("POST", "/v1/projects/"+projectID+"/intents"); len(reg) != 0 {
+		t.Fatalf("a bad skill still registered: %+v", reg)
+	}
+}

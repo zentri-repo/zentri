@@ -6,6 +6,7 @@ package stats_test
 
 import (
 	"math"
+	"reflect"
 	"testing"
 	"time"
 
@@ -47,7 +48,19 @@ func TestProjectStats(t *testing.T) {
 	if r := register(t, w, maria, p, csv, domain.ResolutionJoinAsWatcher); r.Intent.Class != domain.ClassActiveDuplicate {
 		t.Fatalf("watcher class %q", r.Intent.Class)
 	}
-	r3 := register(t, w, maria, p, "Rename the billing settings tab", domain.ResolutionNone)
+	// maria's and lena's sessions ran one skill version; ben's recorded none.
+	const version = "abcdef012345678901234567"
+	v := version
+	r3, err := w.Intents.Register(ctx, maria.P, p, intents.RegisterInput{Input: intents.Input{Prompt: "Rename the billing settings tab"},
+		Resolution: domain.ResolutionNone, SkillsVersion: &v})
+	if err != nil || !r3.Registered || r3.Session == nil {
+		t.Fatalf("register with a skills version: %v %+v", err, r3)
+	}
+	if r := register(t, w, lena, p, "Translate the onboarding emails into German", domain.ResolutionNone); r.Session == nil {
+		t.Fatalf("lena's intent started no session: %+v", r)
+	} else if _, err := w.App.Exec(ctx, `UPDATE sessions SET skills_version = $2 WHERE id = $1`, r.Session.ID, version); err != nil {
+		t.Fatal(err)
+	}
 	if r1.Intent.Class != domain.ClassNew || r3.Intent.Class != domain.ClassNew {
 		t.Fatalf("new intent classes %q %q", r1.Intent.Class, r3.Intent.Class)
 	}
@@ -146,6 +159,14 @@ func TestProjectStats(t *testing.T) {
 	if st.Decisions != (stats.Decisions{Pending: 1, Approved: 1, Rejected: 1, AutoAccepted: 1}) {
 		t.Errorf("decisions = %+v", st.Decisions)
 	}
+	// Skills: maria's session asked the reused question and was refused
+	// a.go twice. The other project's session does not count.
+	if want := []stats.SkillStats{
+		{Version: version, Sessions: 2, RepeatQuestions: 1, RefusedClaims: 2},
+		{Version: stats.UnknownSkills, Sessions: 1},
+	}; !reflect.DeepEqual(st.Skills, want) {
+		t.Errorf("skills = %+v, want %+v", st.Skills, want)
+	}
 
 	// A month later the window holds nothing, and the timings are absent.
 	w.Clock.Advance(31 * 24 * time.Hour)
@@ -153,7 +174,7 @@ func TestProjectStats(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if (st != stats.Stats{ProjectID: p.ID, Days: 30, Since: st.Since, Until: st.Until}) {
+	if !reflect.DeepEqual(st, stats.Stats{ProjectID: p.ID, Days: 30, Since: st.Since, Until: st.Until, Skills: []stats.SkillStats{}}) {
 		t.Errorf("stats a month later = %+v", st)
 	}
 

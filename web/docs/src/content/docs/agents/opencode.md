@@ -46,7 +46,7 @@ The launcher sets `OPENCODE_CONFIG_CONTENT` to this document. A document in that
 ```
 
 - `<worktree>/.zentri/opencode/plugin/` holds the plugin. It is embedded in the `zentri` binary, and the only value filled in is the path of that binary. It uses the `Plugin.define` form from `@opencode/plugin`, which the released OpenCode binary resolves to its own copy, so the folder needs no `node_modules`.
-- `<worktree>/.zentri/opencode/skills/` holds the PRD and ADR skills, `zentri-prd/SKILL.md` and `zentri-adr/SKILL.md`.
+- `<worktree>/.zentri/opencode/skills/` holds the PRD and ADR skills and the workflow skills `zentri-plan`, `zentri-implement` and `zentri-review`, each as `<name>/SKILL.md`. A repository may replace these or add its own by committing `zentri/skills/<name>/SKILL.md`.
 
 No kit file holds the session token. `zentri` reads it from the file that `ZENTRI_SESSION_TOKEN_FILE` names.
 

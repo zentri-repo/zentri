@@ -42,8 +42,12 @@ type WaitedOn struct {
 // one transaction it makes the intent active and creates its session for the
 // caller. It does not require the intent it waited on to have ended: the
 // caller decides. A route request is classified on the raw prompt when the
-// coordinator holds it, and is skipped as no_prompt otherwise.
-func (s *Service) Start(ctx context.Context, caller auth.Principal, in Intent, req *router.Request) (StartResult, error) {
+// coordinator holds it, and is skipped as no_prompt otherwise. A non-nil
+// skillsVersion is recorded on the session (ADR-0023).
+func (s *Service) Start(ctx context.Context, caller auth.Principal, in Intent, req *router.Request, skillsVersion *string) (StartResult, error) {
+	if err := sessions.CheckSkillsVersion(skillsVersion); err != nil {
+		return StartResult{}, err
+	}
 	id := in.ID
 	prompt := ""
 	if p := s.Reveal(in).RawPrompt; p != nil {
@@ -76,6 +80,9 @@ func (s *Service) Start(ctx context.Context, caller auth.Principal, in Intent, r
 		var l audit.Log
 		created, err := sessions.CreateTx(ctx, tx, &l, caller.Actor(), now, in.orgID, caller.UserID, in.ProjectID, &id)
 		if err != nil {
+			return err
+		}
+		if err := sessions.SetSkillsVersionTx(ctx, tx, created.Session.ID, skillsVersion); err != nil {
 			return err
 		}
 		detail := map[string]any{"session_id": created.Session.ID.String()}

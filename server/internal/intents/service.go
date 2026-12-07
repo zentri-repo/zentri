@@ -170,6 +170,9 @@ type RegisterInput struct {
 	AcceptDefault bool `json:"accept_default"`
 	// Route asks for a model for the session, when one starts (ADR-0011).
 	Route *router.Request `json:"route,omitempty"`
+	// SkillsVersion is the skill version of the kit the session will run
+	// (ADR-0023), recorded on the session when one starts.
+	SkillsVersion *string `json:"skills_version,omitempty"`
 	// TriggerID marks a registration by a trigger (ADR-0021). The service
 	// then picks the resolution itself, with TriggerResolution, and ignores
 	// Resolution and AcceptDefault. It never comes from a request body.
@@ -400,6 +403,9 @@ func (s *Service) Register(ctx context.Context, caller auth.Principal, project p
 	if !in.Resolution.Valid() {
 		return RegisterResult{}, apperr.Invalid("unknown resolution " + string(in.Resolution))
 	}
+	if err := sessions.CheckSkillsVersion(in.SkillsVersion); err != nil {
+		return RegisterResult{}, err
+	}
 	p, err := s.prepare(ctx, project, in.Input)
 	if err != nil {
 		return RegisterResult{}, err
@@ -454,6 +460,9 @@ func (s *Service) Register(ctx context.Context, caller auth.Principal, project p
 		if row.status == domain.IntentActive {
 			created, err := sessions.CreateTx(ctx, tx, &l, caller.Actor(), now, project.OrgID, caller.UserID, project.ID, &id)
 			if err != nil {
+				return err
+			}
+			if err := sessions.SetSkillsVersionTx(ctx, tx, created.Session.ID, in.SkillsVersion); err != nil {
 				return err
 			}
 			out.Session, out.Token, out.TokenInfo = &created.Session, created.Token, &created.TokenInfo

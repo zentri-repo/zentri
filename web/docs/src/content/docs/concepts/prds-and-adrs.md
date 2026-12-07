@@ -81,7 +81,7 @@ An answer to a question does not create a decision. The coordinator keeps questi
 
 ### Which kits carry the skills
 
-The MCP server tells every agent to ask with `zentri_ask` instead of guessing and to record design choices with `zentri_propose_decision`. It adds "If your agent has the zentri-prd and zentri-adr skills, follow them." The skills reach each agent as follows.
+The MCP server tells every agent to ask with `zentri_ask` instead of guessing and to record design choices with `zentri_propose_decision`. It adds "If your agent has the zentri-prd and zentri-adr skills, follow them." The skills reach each agent as follows. Every kit also carries the workflow skills `zentri-plan`, `zentri-implement` and `zentri-review` ([ADR-0023](https://github.com/zentri-repo/zentri/blob/main/docs/adr/0023-workflow-skills-and-retro.md)), the same way.
 
 | Agent                     | Where the skills are                                                     |
 | ------------------------- | ------------------------------------------------------------------------ |
@@ -120,7 +120,7 @@ zt decisions show 0192f3b7                  # the full record and its review
 Give a local Codex the template skills from a Zentri checkout.
 
 ```sh
-mkdir -p ~/.agents/skills && cp -R adapters/skills/zentri-prd adapters/skills/zentri-adr ~/.agents/skills/
+mkdir -p ~/.agents/skills && cp -R adapters/skills/zentri-* ~/.agents/skills/
 ```
 
 ## Limitations

@@ -434,13 +434,14 @@ func (c *Client) CreateSnapshot(ctx context.Context, sessionID string, in Snapsh
 // StartIntent starts the caller's queued intent and creates its session. A
 // non-nil route asks the model router for a model. A 409 with code
 // CodeIntentNotQueued means the intent is not queued.
-func (c *Client) StartIntent(ctx context.Context, id string, route *RouteRequest) (IntentStarted, error) {
+func (c *Client) StartIntent(ctx context.Context, id string, route *RouteRequest, skillsVersion string) (IntentStarted, error) {
 	path := "/v1/intents/" + url.PathEscape(id) + "/start"
 	var in any
-	if route != nil {
+	if route != nil || skillsVersion != "" {
 		in = struct {
-			Route *RouteRequest `json:"route"`
-		}{route}
+			Route         *RouteRequest `json:"route,omitempty"`
+			SkillsVersion string        `json:"skills_version,omitempty"`
+		}{route, skillsVersion}
 	}
 	var out IntentStarted
 	if err := c.do(ctx, http.MethodPost, path, nil, in, &out); err != nil {

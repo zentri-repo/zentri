@@ -55,7 +55,9 @@ func TestManagedKitsStayUnderEtcWithoutPlaceholdersOrSecrets(t *testing.T) {
 func TestClaudeCodeManagedSettingsLockTheHooks(t *testing.T) {
 	files := managedFiles(t, "claude-code")
 	if got := slices.Sorted(maps.Keys(files)); !slices.Equal(got, []string{
-		"etc/claude-code/.claude/skills/zentri-adr/SKILL.md", "etc/claude-code/.claude/skills/zentri-prd/SKILL.md",
+		"etc/claude-code/.claude/skills/zentri-adr/SKILL.md", "etc/claude-code/.claude/skills/zentri-implement/SKILL.md",
+		"etc/claude-code/.claude/skills/zentri-plan/SKILL.md", "etc/claude-code/.claude/skills/zentri-prd/SKILL.md",
+		"etc/claude-code/.claude/skills/zentri-review/SKILL.md",
 		"etc/claude-code/managed-mcp.json", "etc/claude-code/managed-settings.json",
 	}) {
 		t.Fatalf("files = %v", got)

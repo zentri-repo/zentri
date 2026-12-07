@@ -36,19 +36,20 @@ type File struct {
 }
 
 // ClaudeCode is the Claude Code plugin that zentri loads with --plugin-dir:
-// the hooks, the MCP server, the zentri skill and the TemplateSkills under
-// skills/, and settings.json, which allows the plugin's MCP tools.
-func ClaudeCode(exe string) ([]File, error) {
+// the hooks, the MCP server, the zentri skill, the given skills under
+// skills/, and settings.json, which allows the plugin's MCP tools. skills
+// is the TemplateSkills, or the set WithOverrides returns.
+func ClaudeCode(exe string, skills []File) ([]File, error) {
 	files, err := tree("claude-code/plugin", exe)
 	if err != nil {
 		return nil, err
 	}
-	return withSkills(files, "skills")
+	return appendSkills(files, "skills", skills), nil
 }
 
-// TemplateSkills are the PRD and ADR template skills (ADR-0009, section
-// 13), each at <name>/SKILL.md. This is their one copy: every kit that
-// carries them copies these bytes, and they name no zentri path.
+// TemplateSkills are the template and workflow skills (ADR-0009 section
+// 13, ADR-0023), each at <name>/SKILL.md. This is their one copy: every
+// kit that carries them copies these bytes, and they name no zentri path.
 func TemplateSkills() ([]File, error) { return walk("skills", nil) }
 
 // withSkills appends the TemplateSkills to files, under dir.
@@ -57,10 +58,15 @@ func withSkills(files []File, dir string) ([]File, error) {
 	if err != nil {
 		return nil, err
 	}
+	return appendSkills(files, dir, skills), nil
+}
+
+// appendSkills appends skills to files, under dir.
+func appendSkills(files []File, dir string, skills []File) []File {
 	for _, f := range skills {
 		files = append(files, File{Path: path.Join(dir, f.Path), Data: f.Data})
 	}
-	return files, nil
+	return files
 }
 
 // OpenCodePlugin is the OpenCode plugin directory, holding index.ts.

@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"text/tabwriter"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -24,7 +25,8 @@ func newStatsCmd(d Deps) *cobra.Command {
 		Short: "Show what coordination saved the project",
 		Long: `Show the project's value metrics over the last N days: duplicate work
 prevented, file conflicts avoided, answers reused, how fast people answer, and
-where questions and decisions stand. Each counts events in the window.`,
+where questions and decisions stand, and the sessions of each skill version with
+their repeat questions and refused claims. Each counts events in the window.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return d.stats(cmd.Context(), project, days, asJSON)
@@ -86,6 +88,19 @@ func (d Deps) stats(ctx context.Context, project string, days int, asJSON bool) 
 	r := s.Routing
 	metric("Model routing", fmt.Sprintf("%d cheap, %d frontier, %d on the agent's own model", r.Cheap, r.Frontier, r.Skipped),
 		"Sessions the model router routed while it was on. Only an API key session gets a routed model.")
+	if len(s.Skills) == 0 {
+		return nil
+	}
+	fmt.Fprintf(w, "\nSkills, by the version each session ran:\n")
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "  VERSION\tSESSIONS\tREPEAT QUESTIONS\tREFUSED CLAIMS")
+	for _, k := range s.Skills {
+		fmt.Fprintf(tw, "  %s\t%d\t%d\t%d\n", client.Clean(k.Version), k.Sessions, k.RepeatQuestions, k.RefusedClaims)
+	}
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	fmt.Fprintln(w, "  A repeat question was answered from an earlier answer. A refused claim asked for a file another session held. unknown is sessions that recorded no version.")
 	return nil
 }
 

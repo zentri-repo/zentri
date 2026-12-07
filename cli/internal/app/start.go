@@ -136,6 +136,30 @@ type launchPlan struct {
 	// route asks the model router for a model. It is nil for an agent
 	// without a kit, which the router does not know.
 	route *client.RouteRequest
+	// skillsVersion is the skill version of the kit the agent will run
+	// (ADR-0023), or empty for a kit without skills.
+	skillsVersion string
+}
+
+// skills sets plan.skillsVersion. A local Claude Code or OpenCode kit
+// carries the repository's skills, so a bad override fails here, before
+// the coordinator registers anything. A sandbox image carries the
+// TemplateSkills. Local Codex and other agents get no skills.
+func (plan *launchPlan) skills(ctx context.Context) error {
+	var err error
+	switch {
+	case sandboxed(plan.launcher):
+		var name string
+		if name, err = launcher.SandboxKit(plan.agent[0]); err == nil && name != "stub" {
+			plan.skillsVersion, err = adapters.TemplateSkillsVersion()
+		}
+	case plan.kind == kit.Claude || plan.kind == kit.OpenCode:
+		var set []adapters.File
+		if set, err = kit.Skills(ctx, plan.repo); err == nil {
+			plan.skillsVersion = adapters.SkillsVersion(set)
+		}
+	}
+	return err
 }
 
 func (d Deps) start(ctx context.Context, prompt string, o startOpts) error {
@@ -157,11 +181,15 @@ func (d Deps) start(ctx context.Context, prompt string, o startOpts) error {
 	if err != nil {
 		return err
 	}
+	if err := plan.skills(ctx); err != nil {
+		return err
+	}
 	p, err := d.project(ctx, c, o.project)
 	if err != nil {
 		return err
 	}
-	in := client.RegisterInput{Prompt: prompt, Resolution: o.resolution, AcceptDefault: o.yes, Route: plan.route}
+	in := client.RegisterInput{Prompt: prompt, Resolution: o.resolution, AcceptDefault: o.yes, Route: plan.route,
+		SkillsVersion: plan.skillsVersion}
 	if o.fork != "" {
 		parent, err := forkParent(ctx, c.api, o.fork)
 		if err != nil {
@@ -202,6 +230,9 @@ func (d Deps) startQueued(ctx context.Context, prompt string, o startOpts) error
 	if err != nil {
 		return err
 	}
+	if err := plan.skills(ctx); err != nil {
+		return err
+	}
 	in, err := c.api.Intent(ctx, o.queued)
 	if client.HasStatus(err, http.StatusNotFound) {
 		return fmt.Errorf("--queued %s names no intent", o.queued)
@@ -222,7 +253,7 @@ func (d Deps) startQueued(ctx context.Context, prompt string, o startOpts) error
 	if err != nil {
 		return err
 	}
-	res, err := c.api.StartIntent(ctx, in.ID, plan.route)
+	res, err := c.api.StartIntent(ctx, in.ID, plan.route, plan.skillsVersion)
 	if client.HasCode(err, client.CodeIntentNotQueued) {
 		return notQueued(in.ID, "")
 	}
@@ -554,6 +585,8 @@ func (d Deps) launch(ctx context.Context, c connection, p client.Project, prompt
 				CodexHome: plan.codexHome,
 				Model:     model,
 				Getenv:    d.Getenv,
+
+				SkillsVersion: plan.skillsVersion,
 			})
 		},
 	}

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"zentri.dev/zentri/adapters"
 	"zentri.dev/zentri/cli/internal/kit"
 )
 
@@ -208,7 +209,11 @@ func TestStartQueuedAsksForARoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	starts := h.api.find("POST", "/v1/intents/"+intentID+"/start")
-	if want := map[string]any{"route": map[string]any{"agent": "claude", "auth": "api_key"}}; len(starts) != 1 || !reflect.DeepEqual(starts[0].Body, want) {
+	version, err := adapters.TemplateSkillsVersion()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]any{"route": map[string]any{"agent": "claude", "auth": "api_key"}, "skills_version": version}; len(starts) != 1 || !reflect.DeepEqual(starts[0].Body, want) {
 		t.Fatalf("starts = %+v, want one with body %v", starts, want)
 	}
 	if args := h.launch.prepArgs; !slices.Equal(args[len(args)-2:], []string{"--model", "claude-haiku-4-5"}) {

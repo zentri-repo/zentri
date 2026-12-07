@@ -202,7 +202,11 @@ func (c *Client) HeartbeatRun(ctx context.Context, runnerID, sessionID string, a
 }
 
 // FinishRun ends a run with outcome and, for done, the branch it pushed.
-func (c *Client) FinishRun(ctx context.Context, runnerID, sessionID, outcome string, branch *string) error {
+func (c *Client) FinishRun(ctx context.Context, runnerID, sessionID, outcome string, branch *string, skillsVersion string) error {
 	path := "/v1/runners/" + url.PathEscape(runnerID) + "/runs/" + url.PathEscape(sessionID) + "/finish"
-	return c.do(ctx, http.MethodPost, path, nil, map[string]any{"outcome": outcome, "branch": branch}, nil)
+	body := map[string]any{"outcome": outcome, "branch": branch}
+	if skillsVersion != "" {
+		body["skills_version"] = skillsVersion
+	}
+	return c.do(ctx, http.MethodPost, path, nil, body, nil)
 }

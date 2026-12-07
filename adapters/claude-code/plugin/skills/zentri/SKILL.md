@@ -20,6 +20,9 @@ whenever the plan changes. A plan claims nothing.
 
 For a feature-size task, write its PRD first with the `zentri-prd` skill.
 Record a design choice that others must follow with the `zentri-adr` skill.
+The workflow skills walk a task end to end: `zentri-plan` before the first
+edit, `zentri-implement` while you build, and `zentri-review` before the
+pull request.
 
 The result lists overlaps with other sessions: a file one of them holds or
 plans, the same or a similar public symbol, or a similar summary. For each

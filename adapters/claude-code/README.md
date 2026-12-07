@@ -12,12 +12,18 @@
 | `skills/zentri/SKILL.md` | Tells the model what claims, denials, and notices mean. |
 | `skills/zentri-prd/SKILL.md` | The PRD template skill, `/zentri:zentri-prd`. Copied from `adapters/skills/` when the kit is written. |
 | `skills/zentri-adr/SKILL.md` | The ADR template skill, `/zentri:zentri-adr`. Copied from `adapters/skills/` when the kit is written. |
+| `skills/zentri-plan/SKILL.md`, `skills/zentri-implement/SKILL.md`, `skills/zentri-review/SKILL.md` | The workflow skills: plan and submit before the first edit, claim and commit each step, review the diff before `zt done --pr`. Copied from `adapters/skills/` when the kit is written. |
 | `settings.json` | Allows the plugin's MCP tools, `mcp__plugin_zentri_zentri__*`. |
 
-The two template skills have one source, `adapters/skills/`, shared by every
-kit. A plugin's skills live in its `skills/<name>/SKILL.md`, and the sandbox
-kit writes the same two files to `/etc/claude-code/.claude/skills/`, where
-Claude Code reads enterprise skills on Linux
+The five template skills have one source, `adapters/skills/`, shared by every
+kit. A repository may replace one or add its own by committing
+`zentri/skills/<name>/SKILL.md`; `zt start` puts the result in the local kit
+and records its version on the session
+([ADR-0023](../../docs/adr/0023-workflow-skills-and-retro.md)). A plugin's
+skills live in its `skills/<name>/SKILL.md`, and the sandbox kit writes the
+five template files, without overrides, to
+`/etc/claude-code/.claude/skills/`, where Claude Code reads enterprise skills
+on Linux
 (<https://code.claude.com/docs/en/skills>, checked 2026-11-29).
 
 The launcher runs:

@@ -46,6 +46,7 @@ The plugin is embedded in the `zentri` binary. `zt start` writes it to `<worktre
 | `skills/zentri/SKILL.md` | Tells the model what claims, denials, and notices mean. |
 | `skills/zentri-prd/SKILL.md` | The PRD skill, `/zentri:zentri-prd`. |
 | `skills/zentri-adr/SKILL.md` | The ADR skill, `/zentri:zentri-adr`. |
+| `skills/zentri-plan/SKILL.md`, `skills/zentri-implement/SKILL.md`, `skills/zentri-review/SKILL.md` | The workflow skills: plan before the first edit, claim and commit each step, review the diff before `zt done --pr`. A repository may replace these or add its own by committing `zentri/skills/<name>/SKILL.md`. |
 
 No kit file holds the session token. `zentri` reads it from the file that `ZENTRI_SESSION_TOKEN_FILE` names.
 

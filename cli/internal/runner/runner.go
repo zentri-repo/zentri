@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"zentri.dev/zentri/adapters"
 	"zentri.dev/zentri/cli/internal/client"
 	"zentri.dev/zentri/cli/internal/kit"
 	"zentri.dev/zentri/pkg/launcher"
@@ -26,7 +27,7 @@ type API interface {
 	ReportProviders(ctx context.Context, runnerID string, providers []string) (client.Runner, error)
 	LeaseRun(ctx context.Context, runnerID string, wait time.Duration) (*client.Lease, error)
 	HeartbeatRun(ctx context.Context, runnerID, sessionID string, activity *string) error
-	FinishRun(ctx context.Context, runnerID, sessionID, outcome string, branch *string) error
+	FinishRun(ctx context.Context, runnerID, sessionID, outcome string, branch *string, skillsVersion string) error
 }
 
 // Sandbox runs a session in OpenShell. OpenShellSandbox is the real one.
@@ -143,9 +144,10 @@ func (r *Runner) run(ctx context.Context, l *client.Lease) {
 
 	spec, err := r.spec(l)
 	if err != nil {
-		r.finish(bg, sid, client.OutcomeFailed, nil, err)
+		r.finish(bg, sid, "", client.OutcomeFailed, nil, err)
 		return
 	}
+	skills := sandboxSkillsVersion(spec.AgentCommand[0])
 
 	// From the first heartbeat on, the run is started; the heartbeat goes
 	// on until the outcome is reported, the push included.
@@ -164,14 +166,14 @@ func (r *Runner) run(ctx context.Context, l *client.Lease) {
 
 	tokenFile, cleanup, err := r.writeToken(l.Token)
 	if err != nil {
-		r.finish(bg, sid, client.OutcomeFailed, nil, fmt.Errorf("session token: %w", err))
+		r.finish(bg, sid, skills, client.OutcomeFailed, nil, fmt.Errorf("session token: %w", err))
 		return
 	}
 	spec.TokenFile = tokenFile
 	h, err := r.Sandbox.Launch(ctx, spec, l.ProviderName)
 	cleanup()
 	if err != nil {
-		r.finish(bg, sid, client.OutcomeFailed, nil, fmt.Errorf("launch: %w", err))
+		r.finish(bg, sid, skills, client.OutcomeFailed, nil, fmt.Errorf("launch: %w", err))
 		return
 	}
 	start, err := r.git(bg, h.Worktree, "rev-parse", "HEAD")
@@ -190,11 +192,11 @@ func (r *Runner) run(ctx context.Context, l *client.Lease) {
 		return
 	}
 	if err := r.Sandbox.Stop(bg, h); err != nil {
-		r.finish(bg, sid, client.OutcomeFailed, nil, fmt.Errorf("bring the branch home: %w", err))
+		r.finish(bg, sid, skills, client.OutcomeFailed, nil, fmt.Errorf("bring the branch home: %w", err))
 		return
 	}
 	if outcome == client.OutcomeFailed {
-		r.finish(bg, sid, outcome, nil, why)
+		r.finish(bg, sid, skills, outcome, nil, why)
 		return
 	}
 	// A run that reached its deadline still pushes what it committed, and
@@ -204,30 +206,30 @@ func (r *Runner) run(ctx context.Context, l *client.Lease) {
 	n, err := r.commits(bg, h, start)
 	switch {
 	case err != nil:
-		r.finish(bg, sid, client.OutcomeFailed, nil, err)
+		r.finish(bg, sid, skills, client.OutcomeFailed, nil, err)
 		return
 	case n == 0:
 		r.discard(bg, h)
-		r.finish(bg, sid, client.OutcomeNeedsHuman, nil, errors.Join(why, errors.New("the agent committed nothing")))
+		r.finish(bg, sid, skills, client.OutcomeNeedsHuman, nil, errors.Join(why, errors.New("the agent committed nothing")))
 		return
 	case l.GitProvider == nil:
-		r.finish(bg, sid, client.OutcomeNeedsHuman, nil, errors.Join(why,
+		r.finish(bg, sid, skills, client.OutcomeNeedsHuman, nil, errors.Join(why,
 			fmt.Errorf("the project names no git provider, so the runner cannot push; the agent's %d commits are on branch %s in %s", n, h.Branch, h.Worktree)))
 		return
 	}
 
 	kitName, err := launcher.SandboxKit(spec.AgentCommand[0])
 	if err != nil {
-		r.finish(bg, sid, client.OutcomeFailed, nil, err)
+		r.finish(bg, sid, skills, client.OutcomeFailed, nil, err)
 		return
 	}
 	r.logf("run %s: pushing %d commits on %s", short(sid), n, h.Branch)
 	if err := r.Sandbox.Push(bg, h, launcher.PushSpec{SessionID: sid, Kit: kitName, Provider: *l.GitProvider}); err != nil {
-		r.finish(bg, sid, client.OutcomeFailed, nil, fmt.Errorf("push: %w; the commits stay on %s in %s", err, h.Branch, h.Worktree))
+		r.finish(bg, sid, skills, client.OutcomeFailed, nil, fmt.Errorf("push: %w; the commits stay on %s in %s", err, h.Branch, h.Worktree))
 		return
 	}
 	branch := h.Branch
-	if r.finish(bg, sid, final, &branch, why) {
+	if r.finish(bg, sid, skills, final, &branch, why) {
 		r.discard(bg, h)
 	}
 }
@@ -350,9 +352,24 @@ func (r *Runner) heartbeat(ctx context.Context, sid string, lost chan<- struct{}
 	}
 }
 
+// sandboxSkillsVersion is the skill version of the agent's sandbox kit:
+// the TemplateSkills that the image carries in /etc (ADR-0023). Repo-local
+// overrides do not reach a sandbox. The stub agent has no skills.
+func sandboxSkillsVersion(argv0 string) string {
+	kitName, err := launcher.SandboxKit(argv0)
+	if err != nil || kitName == "stub" {
+		return ""
+	}
+	v, err := adapters.TemplateSkillsVersion()
+	if err != nil {
+		return ""
+	}
+	return v
+}
+
 // finish reports the outcome, retrying a few times. It reports whether
 // the coordinator took it.
-func (r *Runner) finish(ctx context.Context, sid, outcome string, branch *string, why error) bool {
+func (r *Runner) finish(ctx context.Context, sid, skills, outcome string, branch *string, why error) bool {
 	msg := "run " + short(sid) + ": " + outcome
 	if branch != nil {
 		msg += " on " + *branch
@@ -363,7 +380,7 @@ func (r *Runner) finish(ctx context.Context, sid, outcome string, branch *string
 	r.logf("%s", msg)
 	backoff := r.Backoff
 	for try := 1; ; try++ {
-		err := r.API.FinishRun(ctx, r.Config.RunnerID, sid, outcome, branch)
+		err := r.API.FinishRun(ctx, r.Config.RunnerID, sid, outcome, branch, skills)
 		if err == nil {
 			return true
 		}

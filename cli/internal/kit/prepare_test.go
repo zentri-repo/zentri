@@ -156,7 +156,13 @@ func TestPrepareClaudeCodeLoadsThePluginAndItsSettings(t *testing.T) {
 	if want := gitEnv(wt); !reflect.DeepEqual(env, want) {
 		t.Fatalf("env = %v, want %v", env, want)
 	}
-	assertKit(t, root, adapters.ClaudeCode, s.Exe)
+	assertKit(t, root, func(exe string) ([]adapters.File, error) {
+		skills, err := adapters.TemplateSkills()
+		if err != nil {
+			return nil, err
+		}
+		return adapters.ClaudeCode(exe, skills)
+	}, s.Exe)
 	if info, err := local.ReadSessionInfo(wt); err != nil || info.Agent != Claude {
 		t.Fatalf("session.json = %+v, %v; want agent claude", info, err)
 	}

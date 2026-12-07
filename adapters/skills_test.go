@@ -63,7 +63,10 @@ func skillFrontmatter(t *testing.T, file string, b []byte) (name, description, b
 
 func TestTemplateSkillsTeachThePRDAndADRTools(t *testing.T) {
 	skills := templateSkills(t)
-	if got, want := slices.Sorted(maps.Keys(skills)), []string{"zentri-adr/SKILL.md", "zentri-prd/SKILL.md"}; !slices.Equal(got, want) {
+	if got, want := slices.Sorted(maps.Keys(skills)), []string{
+		"zentri-adr/SKILL.md", "zentri-implement/SKILL.md", "zentri-plan/SKILL.md",
+		"zentri-prd/SKILL.md", "zentri-review/SKILL.md",
+	}; !slices.Equal(got, want) {
 		t.Fatalf("template skills = %q, want %q", got, want)
 	}
 
@@ -98,9 +101,31 @@ func TestTemplateSkillsTeachThePRDAndADRTools(t *testing.T) {
 			"security", "authentication", "permissions", "secrets", "credentials", "encryption",
 			"schema migration", "deleting data", "payments", "public API",
 		),
+		// The workflow skills (ADR-0023) name only tools and fields that
+		// server/internal/mcp/tools.go defines.
+		"zentri-plan": {
+			"`zentri_context`", "`zentri_search_decisions`", "`accepted`", "`zentri-prd`", "`zentri_update_prd`",
+			"`zentri_ask`", "`kind: \"product\"`", "`kind: \"technical\"`",
+			"`zentri_submit_plan` before your first edit", "`summary`", "`steps`", "`files`", "`symbols`", "`kind`", "`name`",
+			"`zentri_claim_file`", "`paths`", "`overlap_plan`", "`overlap_symbol`", "`symbol_near_duplicate`",
+			"`zentri_get_session_diff`", "`zentri_post_note`",
+		},
+		"zentri-implement": {
+			"`zentri-plan`", "`zentri_submit_plan`", "`zentri_claim_file`", "`paths`", "`zentri_release_file`",
+			"`claim_released`", "`zentri_get_session_diff`", "`zentri_post_note`", "Commit each step",
+			"`zentri_ask`", "`blocking: true`", "`zentri-adr`", "`zentri_propose_decision`", "`zentri_check_inbox`",
+		},
+		"zentri-review": {
+			"subagents", "self-review pass", "`zentri_context`", "claimed", "merge check", "`zentri_submit_plan`",
+			"`symbols`", "`zentri_search_decisions`", "`accepted`", "`zentri_propose_decision`", "`zentri_ask`",
+			"`zt done --pr`",
+		},
 	}
 	for file, b := range skills {
 		dir := path.Dir(file)
+		if err := adapters.CheckSkill(file, b); err != nil {
+			t.Error(err)
+		}
 		name, description, body := skillFrontmatter(t, file, b)
 		if name != dir {
 			t.Errorf("%s: name %q, want the directory name %q", file, name, dir)

@@ -241,6 +241,9 @@ type RegisterInput struct {
 	AcceptDefault bool    `json:"accept_default,omitempty"`
 	// Route asks the model router for a model (ADR-0011).
 	Route *RouteRequest `json:"route,omitempty"`
+	// SkillsVersion is the skill version of the kit the session will run
+	// (ADR-0023), or empty when the agent's kit has no skills.
+	SkillsVersion string `json:"skills_version,omitempty"`
 }
 
 // Credentials an agent may run on, as the model router hears them. Only an
@@ -603,6 +606,17 @@ type ProjectStats struct {
 	Questions           QuestionCounts `json:"questions"`
 	Decisions           DecisionCounts `json:"decisions"`
 	Routing             RoutingCounts  `json:"routing"`
+	// Skills are the window's sessions by skill version (ADR-0023).
+	Skills []SkillCounts `json:"skills"`
+}
+
+// SkillCounts are the window's sessions that ran one skill version, the
+// questions they got answered by reuse, and the claims they were refused.
+type SkillCounts struct {
+	Version         string `json:"version"`
+	Sessions        int    `json:"sessions"`
+	RepeatQuestions int    `json:"repeat_questions"`
+	RefusedClaims   int    `json:"refused_claims"`
 }
 
 // RoutingCounts are the model router's routes in the window. Cheap and

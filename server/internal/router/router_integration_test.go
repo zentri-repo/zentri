@@ -155,7 +155,7 @@ func TestStartRoutesQueuedIntent(t *testing.T) {
 	if err != nil || q.Intent == nil || q.Intent.Status != domain.IntentQueued || q.Route != nil {
 		t.Fatalf("queue = %+v, %v", q, err)
 	}
-	res, err := w.Intents.Start(ctx, ben.P, *q.Intent, &router.Request{Agent: domain.AgentClaude, Auth: domain.AuthAPIKey})
+	res, err := w.Intents.Start(ctx, ben.P, *q.Intent, &router.Request{Agent: domain.AgentClaude, Auth: domain.AuthAPIKey}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

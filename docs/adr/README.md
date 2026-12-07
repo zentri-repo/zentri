@@ -28,3 +28,4 @@ To propose a decision, copy `template.md` to the next free number, set the statu
 | [0020](0020-pull-request-report.md) | The pull request report: written from what the coordinator holds, with a risk label that never says less than the facts | Accepted (M9 slice A; no GitHub App renders it yet) |
 | [0021](0021-triggers.md) | Triggers: a lead's schedules, webhooks, and Slack channels register queued intents through the duplicate check | Accepted (M9 slice B; the Slack bot does not pass channel messages on yet) |
 | [0022](0022-automerge-eligibility.md) | Auto-merge eligibility: a second, fail-closed check that a lead turns on, with budgets CI reports | Accepted (M9 slice C; the GitHub App does not run the eligibility check yet) |
+| [0023](0023-workflow-skills-and-retro.md) | Workflow skills: three skills in every kit, repo-local overrides, and a skill version on each session | Accepted (M9 slice E1; the E2 retro is not built) |
