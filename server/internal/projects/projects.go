@@ -33,8 +33,11 @@ type Project struct {
 	CaseInsensitivePaths bool `json:"case_insensitive_paths"`
 	// EditsFailOpen lets an agent's edit go ahead when the coordinator
 	// cannot be reached. Off, the edit is refused (ADR-0007).
-	EditsFailOpen bool      `json:"edits_fail_open"`
-	CreatedAt     time.Time `json:"created_at"`
+	EditsFailOpen bool `json:"edits_fail_open"`
+	// ContextBudgetBytes is how many bytes of knowledge-base results each
+	// session may receive (ADR-0024, F2).
+	ContextBudgetBytes int       `json:"context_budget_bytes"`
+	CreatedAt          time.Time `json:"created_at"`
 }
 
 // Settings are the switches a project is created with.
@@ -52,11 +55,18 @@ type Service struct {
 // NewService returns a project service.
 func NewService(db store.DB, c clock.Clock) *Service { return &Service{db: db, clock: c} }
 
-const columns = `id, org_id, name, case_insensitive_paths, edits_fail_open, created_at`
+// Bounds on a project's context budget. The projects_context_budget_range
+// constraint holds the same range.
+const (
+	DefaultContextBudget = 64 << 10
+	MaxContextBudget     = 1 << 20
+)
+
+const columns = `id, org_id, name, case_insensitive_paths, edits_fail_open, context_budget_bytes, created_at`
 
 func scan(row pgx.Row) (Project, error) {
 	var p Project
-	err := row.Scan(&p.ID, &p.OrgID, &p.Name, &p.CaseInsensitivePaths, &p.EditsFailOpen, &p.CreatedAt)
+	err := row.Scan(&p.ID, &p.OrgID, &p.Name, &p.CaseInsensitivePaths, &p.EditsFailOpen, &p.ContextBudgetBytes, &p.CreatedAt)
 	return p, err
 }
 
@@ -89,15 +99,37 @@ func (s *Service) Create(ctx context.Context, actor audit.Actor, orgID uuid.UUID
 	return p, err
 }
 
-// SetEditsFailOpen turns fail-open edits on or off for a project. Callers
-// authorize on the project first. Setting the current value again is
-// allowed and audited like a change.
-func (s *Service) SetEditsFailOpen(ctx context.Context, actor audit.Actor, id uuid.UUID, on bool) (Project, error) {
+// Update is a change to a project's settings. A nil field keeps its value.
+type Update struct {
+	EditsFailOpen      *bool `json:"edits_fail_open"`
+	ContextBudgetBytes *int  `json:"context_budget_bytes"`
+}
+
+// Update changes a project's settings. Callers authorize on the project
+// first. Setting the current value again is allowed and audited like a
+// change.
+func (s *Service) Update(ctx context.Context, actor audit.Actor, id uuid.UUID, u Update) (Project, error) {
+	detail := map[string]any{}
+	if u.EditsFailOpen != nil {
+		detail["edits_fail_open"] = *u.EditsFailOpen
+	}
+	if b := u.ContextBudgetBytes; b != nil {
+		if *b < 0 || *b > MaxContextBudget {
+			return Project{}, apperr.Invalid(fmt.Sprintf("context_budget_bytes must be 0 to %d", MaxContextBudget))
+		}
+		detail["context_budget_bytes"] = *b
+	}
+	if len(detail) == 0 {
+		return Project{}, apperr.Invalid("name edits_fail_open or context_budget_bytes")
+	}
 	var p Project
 	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
 		now := s.clock.Now()
 		var err error
-		p, err = scan(tx.QueryRow(ctx, `UPDATE projects SET edits_fail_open = $2 WHERE id = $1 RETURNING `+columns, id, on))
+		p, err = scan(tx.QueryRow(ctx, `
+			UPDATE projects SET edits_fail_open = coalesce($2, edits_fail_open),
+			                    context_budget_bytes = coalesce($3, context_budget_bytes)
+			WHERE id = $1 RETURNING `+columns, id, u.EditsFailOpen, u.ContextBudgetBytes))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return apperr.NotFound("project")
 		}
@@ -106,7 +138,7 @@ func (s *Service) SetEditsFailOpen(ctx context.Context, actor audit.Actor, id uu
 		}
 		var l audit.Log
 		l.Add(audit.Entry{At: now, Actor: actor, Action: "project.update", ProjectID: &p.ID,
-			TargetKind: "project", TargetID: p.ID.String(), Detail: map[string]any{"edits_fail_open": on}})
+			TargetKind: "project", TargetID: p.ID.String(), Detail: detail})
 		return l.Flush(ctx, tx)
 	})
 	return p, err

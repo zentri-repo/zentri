@@ -4,8 +4,6 @@ package mcp
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 
 	"zentri.dev/zentri/server/internal/auth"
 	"zentri.dev/zentri/server/internal/kb"
@@ -18,7 +16,8 @@ type searchContextInput struct {
 }
 
 // searchContext ranks the session's project's knowledge base (ADR-0024).
-// Results are cut, like decision search's, so they all fit the result.
+// Results are cut, like decision search's, so they all fit the result, and
+// then to what the session's context budget has left.
 func searchContext(ctx context.Context, c *call, in searchContextInput) (string, error) {
 	s, err := c.session(ctx)
 	if err != nil {
@@ -28,26 +27,10 @@ func searchContext(ctx context.Context, c *call, in searchContextInput) (string,
 	if _, err := c.authorize(auth.ContextSearch, auth.Resource{OrgID: sr.OrgID, ProjectID: sr.ProjectID}); err != nil {
 		return "", err
 	}
-	list, err := c.d.Context.Search(ctx, s.ProjectID, kb.SearchQuery{Q: in.Query, Kinds: in.Kinds, Limit: in.Limit})
+	out, err := c.d.Context.SearchFor(ctx, kb.Reader{SessionID: s.ID, OrgID: sr.OrgID, ProjectID: s.ProjectID},
+		kb.SearchQuery{Q: in.Query, Kinds: in.Kinds, Limit: in.Limit}, searchBudget)
 	if err != nil {
 		return "", err
 	}
-	out := []kb.Result{}
-	used := 0
-	for _, r := range list {
-		raw, err := json.Marshal(r)
-		if err != nil {
-			return "", fmt.Errorf("mcp: encode result: %w", err)
-		}
-		if used+len(raw) > searchBudget {
-			break
-		}
-		out = append(out, r)
-		used += len(raw) + 1
-	}
-	return jsonText(struct {
-		Results []kb.Result `json:"results"`
-		// More says the search found more than fit.
-		More bool `json:"more"`
-	}{out, len(list) > len(out)})
+	return jsonText(out)
 }

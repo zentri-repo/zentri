@@ -5,6 +5,7 @@ package app
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"zentri.dev/zentri/cli/internal/client"
 	"zentri.dev/zentri/cli/internal/local"
 )
 
@@ -490,6 +492,9 @@ func TestStatusShowsTheSessionsUnreadNotices(t *testing.T) {
 	if acks := h.api.find("POST", "/v1/sessions/"+sessionID+"/notices/ack"); len(acks) != 0 {
 		t.Fatalf("status acked notices: %+v", acks)
 	}
+	if !strings.Contains(out, "    context: 0 of 65536 bytes used, 0 items") {
+		t.Fatalf("status output lacks the context usage:\n%s", out)
+	}
 
 	out, _, err = h.run("status", "--json")
 	if err != nil {
@@ -501,6 +506,65 @@ func TestStatusShowsTheSessionsUnreadNotices(t *testing.T) {
 		} `json:"sessions"`
 	}
 	if err := json.Unmarshal([]byte(out), &got); err != nil || len(got.Sessions) != 1 || len(got.Sessions[0].Notices) != 1 {
+		t.Fatalf("status JSON = %s (%v)", out, err)
+	}
+}
+
+func TestStatusShowsWhatWentIntoTheSession(t *testing.T) {
+	h := newHarness(t)
+	h.login()
+	h.serveNewTask()
+	if _, _, err := h.run("start", prompt); err != nil {
+		t.Fatal(err)
+	}
+	items := []any{}
+	for i := range 7 {
+		items = append(items, map[string]any{
+			"kind": "document", "id": fmt.Sprintf("01900000-0000-7000-8000-0000000001%02d", i),
+			"title": fmt.Sprintf("Runbook %d\x1b[2J %s", i, strings.Repeat("x", 100)), "bytes": 900, "times": 1,
+			"first_served_at": "2026-11-24T10:00:00Z", "last_served_at": "2026-11-24T10:00:00Z",
+		})
+	}
+	h.api.contextUsage = map[string]any{
+		"session_id": sessionID, "limit_bytes": 4096, "used_bytes": 6300, "items": items, "unlisted_serves": 3,
+	}
+
+	out, _, err := h.run("status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"context: 6300 of 4096 bytes used, 7 items and 3 more serves not listed",
+		"context budget spent; a lead raises it with zt context budget set",
+		"document 00000100     900 B  Runbook 0",
+		"and 2 more; zt status SESSION lists them all",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("status lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "\x1b") || strings.Contains(out, strings.Repeat("x", 61)) || strings.Contains(out, "Runbook 5") {
+		t.Fatalf("status printed a control sequence, a long title, or more than 5 items:\n%q", out)
+	}
+
+	out, _, err = h.run("status", sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "Runbook 6") || strings.Contains(out, "and 2 more") {
+		t.Fatalf("status SESSION did not list every item:\n%s", out)
+	}
+
+	out, _, err = h.run("status", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Sessions []struct {
+			Context client.ContextUsage `json:"context"`
+		} `json:"sessions"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil || len(got.Sessions) != 1 || len(got.Sessions[0].Context.Items) != 7 || got.Sessions[0].Context.UsedBytes != 6300 {
 		t.Fatalf("status JSON = %s (%v)", out, err)
 	}
 }

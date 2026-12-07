@@ -50,6 +50,9 @@ const (
 	SessionDiffRead   Action = "session_diff.read"
 	SessionReportRead Action = "session_report.read"
 	SessionRetroRead  Action = "session_retro.read"
+	// SessionContextRead reads what went into a session from the knowledge
+	// base (ADR-0024, F2).
+	SessionContextRead Action = "session_context.read"
 
 	IntentsCheck           Action = "intents.check"
 	IntentsCreate          Action = "intents.create"
@@ -216,6 +219,10 @@ var rules = map[Action][]rule{
 	// The retro digest quotes the session's questions and answers, so
 	// only its owner and the leads read it (ADR-0023, E2).
 	SessionRetroRead: {resourceOwner, role(domain.RoleLead)},
+	// What went into a session names titles from its project's knowledge
+	// base, which every viewer reads. A peer session does not see what
+	// another session read; the session itself may (ADR-0024, F2).
+	SessionContextRead: {role(domain.RoleViewer), ownSession("")},
 
 	// A requester may check and register, but the intents service registers
 	// a requester's intent only as queued (ADR-0006).

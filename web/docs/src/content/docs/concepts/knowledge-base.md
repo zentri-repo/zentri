@@ -45,6 +45,19 @@ zt context rm 0192f3c4                                 # asks; --yes without a t
 
 A removed document leaves search and lists. Its title and author stay in the database for the audit trail, and its text is cleared. Each add and remove is in the audit log, without the text.
 
+## The context budget
+
+Each session may receive a set number of bytes of search results, 64 KiB by default. A search answers with the best-ranked results that fit what is left, and its reply shows `budget` (`limit_bytes` and `used_bytes`). When the budget holds results back, the reply has a `note` saying so. Once the budget is spent, a search returns that note at once and searches nothing. The bytes counted are the results the agent receives. A search a person runs with `zt context search` is not counted.
+
+```sh
+zt context budget                 # this project's budget
+zt context budget set 128KiB      # a lead or admin; 0 to 1MiB, 0 turns agent search off
+zt status                         # each session's bytes used and the newest items it received
+zt status 0192f3c4                # every item that session received
+```
+
+A change applies to running sessions at their next search. `zt status` lists, under each session, the bytes it used of the limit and the items it received, each with its kind, short ID, bytes and title. A session lists at most 200 items; later new items count in the totals only. The session's owner, viewers and above, and the session itself can read this. Another session cannot.
+
 ### Limits
 
 | Limit | Value |
@@ -55,6 +68,8 @@ A removed document leaves search and lists. Its title and author stay in the dat
 | Query | 1 KiB |
 | Results | 10 by default, at most 50 |
 | Snippet | 300 characters |
+| Context budget per session | 64 KiB by default, 0 to 1 MiB |
+| Items listed per session | 200 |
 
 ## Limitations
 
@@ -62,7 +77,8 @@ A removed document leaves search and lists. Its title and author stay in the dat
 - A document can still hold text written to steer an agent. Zentri marks it as data and names its author, but the agent decides what to do with it.
 - Answered questions are searchable by every session in the project, not only the one that asked.
 - PRD revisions saved before this release have no embedding and rank by text match.
-- There is no per-session budget for how much of the knowledge base an agent reads, and `zt status` does not show it yet.
+- The budget counts the results, not the few bytes of reply around them. `zentri_search_decisions` is not counted.
+- A remainder smaller than the best result still runs a search that serves nothing.
 
 ## Related pages
 

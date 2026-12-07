@@ -54,12 +54,25 @@ Each source is untrusted. A document is text a person pasted, and it may hold a 
 
 9. **The tools/list budget grows.** The new tool adds about 0.7 KiB of schema to every session. The unit test's budget for `tools/list` moves from 8 KiB to 9 KiB, and the reply is about 8.3 KiB.
 
-### F2, sketched and not built
+### F2 as built
 
-- A per-session context budget: how much knowledge-base text a session may pull, and `zt status` showing what went in.
-- An explicit Slack action that adds a message as a document, as its author.
-- Chunking long documents so each part has its own vector, and bulk ingestion of larger sources through the same redaction, author and audit path. Bulk ingestion of Slack, Teams or transcripts stays out, as the owner decided.
-- A sweep that re-embeds rows of an old model after the project changes models.
+Built on 2026-12-07. A project caps how many bytes of knowledge-base results each of its sessions receives, and `zt status` shows what went in.
+
+1. **What "injected" means.** Text counts once it is in a session's reply: results of `zentri_search_context`, and of `GET /v1/projects/{project_id}/context/search` called with a session token. A search by a person's own token is not charged, because no agent reads it. `zentri_search_decisions` is not charged either; it predates the knowledge base, returns decisions only, and its own limit bounds it. The charge for a result is the length of its JSON encoding, the bytes the agent receives. The MCP reply adds a fixed envelope of a few dozen bytes, and the digest of notices is its own budget (ADR-0009), so neither is charged.
+
+2. **Pull only.** Nothing is pushed into a session at start. `zentri_context` at start holds at most 4 KiB and is already full of claims and notices; a push would embed a guessed query for every session, including the ones that never read it; it would spend the budget on items the agent did not ask for; and the agent knows its task better than a query built from the intent. The `zentri-plan` skill already calls the search before planning, so a pull happens at the same moment a push would.
+
+3. **The budget.** `projects.context_budget_bytes` defaults to 64 KiB, about 16,000 tokens, which holds ten full results of every kind several times over. A lead or admin sets it from 0 to 1 MiB with `zt context budget set SIZE` or `PATCH /v1/projects/{project_id}` with `context_budget_bytes`; anything else is 400, and the change is audited as `project.update` with the new value. 0 turns agent reads of the knowledge base off. The limit is read at each search, so a change reaches running sessions at their next one.
+
+4. **Running out.** Results are served as the longest best-ranked prefix that fits what is left, and the reply carries `budget` (`limit_bytes`, `used_bytes`), `more`, and a `note` when the budget held results back. The note says the budget is spent, that this is not an error, and that a lead raises it with `zt context budget set`. Once nothing is left, the search returns the note at once, without embedding the query or scanning a table, so a spent session cannot keep the embedder busy. A remainder smaller than the best result still runs one search and serves nothing; the next search is then refused up front only once `used_bytes` reaches the limit, so a session can make such searches until a smaller result fits. The rate limit of every MCP call bounds that (T16).
+
+5. **Concurrency.** A charge runs in one transaction. It creates the session's `session_context_usage` row if it is missing, locks it with `SELECT ... FOR UPDATE`, reads the limit and `used_bytes`, picks the prefix, records the items and adds the bytes. Two searches at once queue on the row, so the second sees the first's charge and the sum never passes the limit. The search itself runs before the lock, so a slow embedder does not hold it.
+
+6. **Data shape.** Migration 00026 adds `session_context_usage` (one row per session that searched: `used_bytes`, `unlisted_serves`) and `session_context_items` (one row per session and item: kind, ID, bytes, times, first and last serve). A session lists at most 200 items; serves of new items past that add their bytes to `used_bytes` and count in `unlisted_serves`, so a session's rows stay bounded however long it runs. Titles are not copied. A read joins each item to its source and filters by the session's project, so an ID from another project shows no title, and a document's title stays as it was when the document was removed. `zentri_app` gets `SELECT, INSERT` and column `UPDATE` grants only, and no `DELETE`.
+
+7. **Who reads it.** `GET /v1/sessions/{session_id}/context-usage` (`session_context.read`) answers the session's own token, its owner, and viewers and above in the session's org, the same rule as reading the session. Another session's token is 403. `zt status` reads it for each live session it lists and prints the bytes used of the limit, the item count, and the five newest items with kind, short ID, bytes and a title cut to 120 characters; `zt status SESSION` lists them all. A viewer already reads the session and could run the same search, so the list tells a viewer nothing the role could not read.
+
+8. **Left out.** The Slack action that adds a message as a document, chunking long documents with bulk ingestion through the same path, and a sweep that re-embeds rows of an old model stay unbuilt. Bulk ingestion of Slack, Teams or transcripts stays out, as the owner decided.
 
 ## Consequences
 
@@ -68,6 +81,7 @@ Each source is untrusted. A document is text a person pasted, and it may hold a 
 - PRD saves now call the embedder. A failure is logged and the revision is stored without a vector, as a decision is.
 - Each search embeds the query once and scans four tables. `word_similarity` over 8,192 runes per row is the costly part, so the trigram path grows with the project's rows. At the 1,000-document cap and today's decision counts this stays well under the search latency of decisions. A trigram index on a generated column would bound it if it does not.
 - A removed document's title stays in the database. A title that leaked something must be fixed by an operator, as with any audited row.
+- A session that searches writes one usage row and up to 200 item rows. They are kept with the session.
 - Migration 00025 follows 00023. Another slice holds 00024. goose does not apply an out-of-order migration without `AllowMissing`, so 00024 must merge before 00025, or 00025 must be renumbered.
 
 ## Alternatives considered

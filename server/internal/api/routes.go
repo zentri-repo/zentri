@@ -70,6 +70,7 @@ var routes = []Route{
 	{Method: "POST", Pattern: "/v1/sessions/{session_id}/snapshots", OperationID: "createSnapshot", Action: auth.SnapshotsCreate, h: createSnapshot},
 	{Method: "GET", Pattern: "/v1/sessions/{session_id}/diff", OperationID: "getSessionDiff", Action: auth.SessionDiffRead, h: getSessionDiff},
 	{Method: "GET", Pattern: "/v1/sessions/{session_id}/report", OperationID: "getSessionReport", Action: auth.SessionReportRead, h: getSessionReport},
+	{Method: "GET", Pattern: "/v1/sessions/{session_id}/context-usage", OperationID: "getSessionContextUsage", Action: auth.SessionContextRead, h: getSessionContextUsage},
 	{Method: "GET", Pattern: "/v1/sessions/{session_id}/retro", OperationID: "getSessionRetro", Action: auth.SessionRetroRead, h: getSessionRetro},
 
 	{Method: "POST", Pattern: "/v1/projects/{project_id}/triggers", OperationID: "createTrigger", Action: auth.TriggersCreate, h: createTrigger},

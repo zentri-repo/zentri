@@ -233,6 +233,73 @@ Inherited flags:
 | --- | --- | --- | --- |
 | `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
 
+### zt context budget
+
+Show or set how much of the knowledge base each session may receive.
+
+Each session may receive a set number of bytes of knowledge-base results from zentri_search_context. Once a session has received its budget, a search tells the agent the budget is spent instead of answering, and zt status shows what went in. The budget is the project's, and a change applies to running sessions at their next search.
+
+The default is 64 KiB. A lead sets it from 0 to 1048576 bytes; 0 keeps agents out of the knowledge base. People searching with zt context search are not charged.
+
+```text
+zt context budget [flags]
+zt context budget [command]
+```
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--json` | `bool` | `false` | print the project as JSON |
+
+Inherited flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
+
+### zt context budget set
+
+Set the project's context budget (lead or admin).
+
+SIZE is bytes, or a number with a KiB or MiB suffix: 65536, 64KiB, 1MiB. 0 keeps agents out of the knowledge base.
+
+```text
+zt context budget set SIZE [flags]
+```
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--json` | `bool` | `false` | print the project as JSON |
+
+Inherited flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
+
+### zt context budget show
+
+Show the project's context budget.
+
+```text
+zt context budget show [flags]
+```
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--json` | `bool` | `false` | print the project as JSON |
+
+Inherited flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
+
 ### zt context ls
 
 List the project's documents, newest first.
