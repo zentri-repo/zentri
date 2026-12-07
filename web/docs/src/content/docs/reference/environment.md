@@ -50,6 +50,7 @@ Paths are symbolic, not as resolved on any one machine: `~` is the home director
 | `ZENTRI_GITHUB_API_URL` | `https://api.github.com` | GitHub REST API base URL. |
 | `ZENTRI_GITHUB_APP_ID` | none | GitHub App ID. |
 | `ZENTRI_GITHUB_APP_PRIVATE_KEY_FILE` | none | File holding the App's PEM private key. |
+| `ZENTRI_GITHUB_AUTOMERGE_CHECK` | `false` | True to also post the zentri/automerge-eligible check run. |
 | `ZENTRI_GITHUB_CHECK_ADDR` | `127.0.0.1:8090` | Address to listen on. |
 | `ZENTRI_GITHUB_POLL_INTERVAL` | none | Wait between polls for runner pull requests. |
 | `ZENTRI_GITHUB_PR_TOKEN_FILE` | none | File holding a zt_i_ integration token with runs:pr; set, the App opens runner pull requests. |

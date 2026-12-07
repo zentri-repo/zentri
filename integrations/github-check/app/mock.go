@@ -14,8 +14,9 @@ type MockGitHub struct {
 	Files    []string
 	FilesErr error
 
-	mu   sync.Mutex
-	runs []MockCheckRun
+	mu       sync.Mutex
+	runs     []MockCheckRun
+	listings int
 }
 
 // MockCheckRun is a check run MockGitHub recorded.
@@ -27,10 +28,20 @@ type MockCheckRun struct {
 
 // PullRequestFiles implements GitHub.
 func (m *MockGitHub) PullRequestFiles(context.Context, int64, Repo, int) ([]string, error) {
+	m.mu.Lock()
+	m.listings++
+	m.mu.Unlock()
 	if m.FilesErr != nil {
 		return nil, m.FilesErr
 	}
 	return slices.Clone(m.Files), nil
+}
+
+// FileListings counts PullRequestFiles calls.
+func (m *MockGitHub) FileListings() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.listings
 }
 
 // CreateCheckRun implements GitHub.
@@ -48,18 +59,23 @@ func (m *MockGitHub) CheckRuns() []MockCheckRun {
 	return slices.Clone(m.runs)
 }
 
-// MockCoordinator is an in-memory Coordinator. It returns Result, or Err,
-// and records every call.
+// MockCoordinator is an in-memory Coordinator. The merge check returns
+// Result, or Err; the eligibility check returns Automerge, or AutomergeErr.
+// It records every call.
 type MockCoordinator struct {
-	Result MergeCheckResult
-	Err    error
+	Result       MergeCheckResult
+	Err          error
+	Automerge    AutomergeResult
+	AutomergeErr error
 
 	mu    sync.Mutex
 	calls []MockMergeCheck
 }
 
-// MockMergeCheck is a call MockCoordinator recorded.
+// MockMergeCheck is a call MockCoordinator recorded. Check is CheckName or
+// AutomergeCheckName.
 type MockMergeCheck struct {
+	Check     string
 	ProjectID string
 	Request   MergeCheckRequest
 }
@@ -68,11 +84,22 @@ type MockMergeCheck struct {
 func (m *MockCoordinator) MergeCheck(_ context.Context, projectID string, req MergeCheckRequest) (MergeCheckResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.calls = append(m.calls, MockMergeCheck{ProjectID: projectID, Request: req})
+	m.calls = append(m.calls, MockMergeCheck{Check: CheckName, ProjectID: projectID, Request: req})
 	if m.Err != nil {
 		return MergeCheckResult{}, m.Err
 	}
 	return m.Result, nil
+}
+
+// AutomergeCheck implements Coordinator.
+func (m *MockCoordinator) AutomergeCheck(_ context.Context, projectID string, req MergeCheckRequest) (AutomergeResult, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.calls = append(m.calls, MockMergeCheck{Check: AutomergeCheckName, ProjectID: projectID, Request: req})
+	if m.AutomergeErr != nil {
+		return AutomergeResult{}, m.AutomergeErr
+	}
+	return m.Automerge, nil
 }
 
 // Calls returns the recorded calls in order.

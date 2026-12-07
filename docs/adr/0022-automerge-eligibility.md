@@ -1,6 +1,6 @@
 # 0022. Auto-merge eligibility: a second, fail-closed check that a lead turns on, with budgets CI reports
 
-- Status: Accepted (M9 slice C; the GitHub App does not run the eligibility check yet)
+- Status: Accepted (M9 slice C; the GitHub App runs it behind `-automerge-check` since 2026-12-06)
 - Date: 2026-12-04
 - Deciders: owner (chose the M9 direction on 2026-12-02, [ROADMAP](../plan/ROADMAP.md#m9-the-software-factory))
 
@@ -48,9 +48,18 @@ The forces are these.
 - **Budgets guard against accidental regressions, not a hostile author.** The CI job that measures runs the pull request's code, which could report any number with the CI token. A pull request that touches `.github/` is not eligible, but code that runs in CI can still lie. The `risk` and `decision` rules and human review remain the defence against a hostile change.
 - `budget_results` has no retention sweep yet. Its rows are small and capped per commit.
 - Deferred:
-  - The GitHub App does not run the eligibility check. The Action does.
+  - The GitHub App runs the eligibility check only on `pull_request` events and on Re-run. It does not run it on `workflow_run`, which would need Actions read; a team that wants a run after CI uses the Action with `check: automerge` there.
   - In `ee/`: per-path rules and budgets, several agent reviewers, separation of duties.
 - `make docs-gen` adds the routes to the API reference and `zt automerge` to the CLI reference.
+
+## GitHub App
+
+Added on 2026-12-06. With `-automerge-check true` (off by default) the App posts `zentri/automerge-eligible` next to `zentri/merge-check`.
+
+1. It lists the pull request's files once and sends the same body to both routes, with the same `checks:read` token. A fork with a `zentri/` branch, a file list it cannot read, or one at GitHub's cap fails both check runs.
+2. It never posts the coordinator's `summary`. The title, the text around the risk and merge-check result, and the budget table are the App's own. A metric name appears only when it matches `^[a-z0-9][a-z0-9_.-]{0,63}$`, and numbers are formatted by the App. Reasons go into a code block fenced past any backtick run.
+3. A verdict other than success or failure, or a success that lists reasons, is a bad reply. Any coordinator error fails the check run, never neutral.
+4. The App handles `check_run` `rerequested` for its two check names. It reruns only the check that was pressed, for the pull request whose head is still the check run's commit and whose base is this repository. It ignores a check run from another App when `-app-id` is set, which it always is, and ignores the eligibility check when the setting is off. GitHub lists no pull requests for a check run on a fork's commit, so Re-run on a fork does nothing; a push does.
 
 ## Alternatives considered
 

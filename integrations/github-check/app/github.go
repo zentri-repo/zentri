@@ -23,6 +23,9 @@ import (
 const (
 	// CheckName names the check run. Branch protection requires it by name.
 	CheckName = "zentri/merge-check"
+	// AutomergeCheckName names the auto-merge eligibility check run
+	// (ADR-0022). A team makes it required to let GitHub auto-merge.
+	AutomergeCheckName = "zentri/automerge-eligible"
 	// MaxFiles is GitHub's cap on the files it lists for one pull request,
 	// and the merge check's cap on the files it takes (ADR-0008, 4.2).
 	MaxFiles = 3000
@@ -72,6 +75,8 @@ const (
 
 // CheckRun is a completed check run on one commit.
 type CheckRun struct {
+	// Name is CheckName or AutomergeCheckName. Empty means CheckName.
+	Name       string
 	HeadSHA    string
 	Conclusion Conclusion
 	Title      string
@@ -85,7 +90,7 @@ type GitHub interface {
 	// old path of a renamed file, each once. It returns ErrTooManyFiles when
 	// the list reaches MaxFiles.
 	PullRequestFiles(ctx context.Context, installationID int64, repo Repo, number int) ([]string, error)
-	// CreateCheckRun creates a completed check run named CheckName.
+	// CreateCheckRun creates a completed check run named run.Name.
 	CreateCheckRun(ctx context.Context, installationID int64, repo Repo, run CheckRun) error
 }
 
@@ -192,8 +197,15 @@ func (c *GitHubClient) CreateCheckRun(ctx context.Context, installationID int64,
 	if err != nil {
 		return err
 	}
+	name := run.Name
+	if name == "" {
+		name = CheckName
+	}
+	if name != CheckName && name != AutomergeCheckName {
+		return errors.New("github: create check run: unknown check name")
+	}
 	body := checkRunRequest{
-		Name:        CheckName,
+		Name:        name,
 		HeadSHA:     run.HeadSHA,
 		Status:      "completed",
 		Conclusion:  run.Conclusion,

@@ -60,9 +60,40 @@ type Finding struct {
 	DecisionID string `json:"decision_id"`
 }
 
-// Coordinator runs the merge check.
+// AutomergeResult is the auto-merge eligibility verdict (ADR-0022). The App
+// renders it from these fields and never posts the coordinator's Markdown.
+type AutomergeResult struct {
+	Conclusion     Conclusion        `json:"conclusion"`
+	SessionID      *string           `json:"session_id"`
+	MergeCheck     Conclusion        `json:"merge_check"`
+	Risk           string            `json:"risk"`
+	Reasons        []AutomergeReason `json:"reasons"`
+	ReasonsOmitted int               `json:"reasons_omitted"`
+	Budgets        []BudgetResult    `json:"budgets"`
+}
+
+// AutomergeReason is one rule the pull request failed.
+type AutomergeReason struct {
+	Rule   string  `json:"rule"`
+	Detail string  `json:"detail"`
+	Path   *string `json:"path"`
+	Metric string  `json:"metric"`
+}
+
+// BudgetResult is one budget with the worst value CI reported for the head
+// commit. Value is nil when none was reported.
+type BudgetResult struct {
+	Metric string   `json:"metric"`
+	Max    *float64 `json:"max"`
+	Min    *float64 `json:"min"`
+	Value  *float64 `json:"value"`
+	Pass   bool     `json:"pass"`
+}
+
+// Coordinator runs the merge check and the auto-merge eligibility check.
 type Coordinator interface {
 	MergeCheck(ctx context.Context, projectID string, req MergeCheckRequest) (MergeCheckResult, error)
+	AutomergeCheck(ctx context.Context, projectID string, req MergeCheckRequest) (AutomergeResult, error)
 }
 
 // CoordinatorClient is the coordinator over HTTP. It authenticates with an
@@ -98,6 +129,26 @@ func (c *CoordinatorClient) MergeCheck(ctx context.Context, projectID string, re
 	}
 	if res.Conclusion != Success && res.Conclusion != Failure {
 		return MergeCheckResult{}, fmt.Errorf("%w: conclusion is not success or failure", ErrCoordinatorBadResponse)
+	}
+	return res, nil
+}
+
+// AutomergeCheck implements Coordinator. It takes the merge check's request
+// and retries only when the coordinator is unavailable.
+func (c *CoordinatorClient) AutomergeCheck(ctx context.Context, projectID string, req MergeCheckRequest) (AutomergeResult, error) {
+	if req.Files == nil {
+		req.Files = []string{}
+	}
+	var res AutomergeResult
+	if err := c.post(ctx, c.base.JoinPath("v1", "projects", projectID, "automerge-check"), req, &res); err != nil {
+		return AutomergeResult{}, err
+	}
+	if res.Conclusion != Success && res.Conclusion != Failure {
+		return AutomergeResult{}, fmt.Errorf("%w: conclusion is not success or failure", ErrCoordinatorBadResponse)
+	}
+	// A pass that names a failed rule is not a pass.
+	if res.Conclusion == Success && (len(res.Reasons) > 0 || res.ReasonsOmitted > 0) {
+		return AutomergeResult{}, fmt.Errorf("%w: a passing verdict lists reasons", ErrCoordinatorBadResponse)
 	}
 	return res, nil
 }

@@ -158,3 +158,104 @@ func checkRef(ref string) error {
 	}
 	return nil
 }
+
+// Rerun is a check_run rerequested event: someone pressed Re-run on one of
+// the App's check runs.
+type Rerun struct {
+	// Check is CheckName or AutomergeCheckName.
+	Check string
+	// AppID is the App that created the check run.
+	AppID       int64
+	PullRequest PullRequest
+}
+
+type checkRunPayload struct {
+	Action   string `json:"action"`
+	CheckRun struct {
+		Name    string `json:"name"`
+		HeadSHA string `json:"head_sha"`
+		App     *struct {
+			ID int64 `json:"id"`
+		} `json:"app"`
+		PullRequests []struct {
+			Number int64 `json:"number"`
+			Head   struct {
+				Ref  string  `json:"ref"`
+				SHA  string  `json:"sha"`
+				Repo *repoID `json:"repo"`
+			} `json:"head"`
+			Base struct {
+				Ref  string  `json:"ref"`
+				Repo *repoID `json:"repo"`
+			} `json:"base"`
+		} `json:"pull_requests"`
+	} `json:"check_run"`
+	Repository struct {
+		ID       int64  `json:"id"`
+		FullName string `json:"full_name"`
+	} `json:"repository"`
+	Installation *repoID `json:"installation"`
+}
+
+// errNoPullRequest means the re-run check run names no pull request of this
+// repository whose head is still the check run's commit. GitHub leaves the
+// list empty for a pull request from a fork.
+var errNoPullRequest = errors.New("check run has no open pull request at its commit")
+
+// parseCheckRun decodes a check_run event. It reports handled false, with
+// no error, for an action other than rerequested or a check the App does
+// not own by name. It takes the first pull request whose head is the check
+// run's commit and whose base is this repository.
+func parseCheckRun(body []byte) (rr Rerun, handled bool, err error) {
+	var p checkRunPayload
+	if err := json.Unmarshal(body, &p); err != nil {
+		return Rerun{}, false, errors.New("payload is not a check_run event")
+	}
+	name := p.CheckRun.Name
+	if p.Action != "rerequested" || (name != CheckName && name != AutomergeCheckName) {
+		return Rerun{PullRequest: PullRequest{Action: p.Action}}, false, nil
+	}
+	repo, err := ParseRepo(p.Repository.FullName)
+	if err != nil {
+		return Rerun{}, false, fmt.Errorf("repository.full_name: %w", err)
+	}
+	if p.Repository.ID <= 0 {
+		return Rerun{}, false, errors.New("repository.id is not a positive integer")
+	}
+	if p.Installation == nil || p.Installation.ID <= 0 {
+		return Rerun{}, false, errors.New("installation.id is not a positive integer")
+	}
+	if p.CheckRun.App == nil || p.CheckRun.App.ID <= 0 {
+		return Rerun{}, false, errors.New("check_run.app.id is not a positive integer")
+	}
+	if !shaPattern.MatchString(p.CheckRun.HeadSHA) {
+		return Rerun{}, false, errors.New("check_run.head_sha is not a commit SHA")
+	}
+	rr = Rerun{Check: name, AppID: p.CheckRun.App.ID}
+	for _, c := range p.CheckRun.PullRequests {
+		if c.Head.SHA != p.CheckRun.HeadSHA || c.Base.Repo == nil || c.Base.Repo.ID != p.Repository.ID {
+			continue
+		}
+		if c.Number <= 0 || c.Number > math.MaxInt32 {
+			return Rerun{}, false, errors.New("check_run.pull_requests.number is not a pull request number")
+		}
+		if err := checkRef(c.Head.Ref); err != nil {
+			return Rerun{}, false, fmt.Errorf("check_run.pull_requests.head.ref: %w", err)
+		}
+		if err := checkRef(c.Base.Ref); err != nil {
+			return Rerun{}, false, fmt.Errorf("check_run.pull_requests.base.ref: %w", err)
+		}
+		rr.PullRequest = PullRequest{
+			Action:         p.Action,
+			InstallationID: p.Installation.ID,
+			Repo:           repo,
+			Number:         int(c.Number),
+			HeadRef:        c.Head.Ref,
+			HeadSHA:        c.Head.SHA,
+			BaseRef:        c.Base.Ref,
+			FromFork:       c.Head.Repo == nil || c.Head.Repo.ID != p.Repository.ID,
+		}
+		return rr, true, nil
+	}
+	return rr, true, errNoPullRequest
+}

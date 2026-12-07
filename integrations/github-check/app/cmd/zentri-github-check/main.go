@@ -54,6 +54,8 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) er
 		GitHub:        gh,
 		Coordinator:   app.NewCoordinatorClient(cfg.ServerURL, cfg.IntegrationToken),
 		Logger:        log,
+		Automerge:     cfg.AutomergeCheck,
+		AppID:         cfg.AppID,
 	})
 	mux := http.NewServeMux()
 	mux.Handle("/webhook", h)
@@ -78,7 +80,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) er
 	go func() { served <- srv.ListenAndServe() }()
 	opening := cfg.PRToken.Reveal() != ""
 	log.Info("listening", "addr", cfg.Addr, "app_id", cfg.AppID, "repositories", cfg.Repos.Len(),
-		"opens_pull_requests", opening, "version", version.Version)
+		"opens_pull_requests", opening, "automerge_check", cfg.AutomergeCheck, "version", version.Version)
 
 	// The opener stops with ctx; a lease it holds runs out and its rows
 	// come back.
