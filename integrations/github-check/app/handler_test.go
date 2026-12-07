@@ -418,6 +418,10 @@ func (b *blockingCoordinator) MergeCheck(context.Context, string, app.MergeCheck
 	return app.MergeCheckResult{Conclusion: app.Success}, nil
 }
 
+func (b *blockingCoordinator) AutomergeCheck(context.Context, string, app.MergeCheckRequest) (app.AutomergeResult, error) {
+	return app.AutomergeResult{Conclusion: app.Failure}, nil
+}
+
 func TestBusyRefusesPastTheCap(t *testing.T) {
 	co := &blockingCoordinator{started: make(chan struct{}, 1), release: make(chan struct{})}
 	gh := &app.MockGitHub{Files: []string{"a.go"}}

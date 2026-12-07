@@ -39,6 +39,10 @@ type HandlerConfig struct {
 	// MaxInFlight caps checks that run at once. A delivery past the cap gets
 	// 503. Zero means 4.
 	MaxInFlight int
+	// Automerge turns on the auto-merge eligibility check run (ADR-0022).
+	Automerge bool
+	// AppID, when set, is the only App whose check runs a Re-run reruns.
+	AppID int64
 }
 
 // Handler serves GitHub webhooks. It answers within GitHub's 10-second
@@ -51,6 +55,8 @@ type Handler struct {
 	log         *slog.Logger
 	slots       chan struct{}
 	jobs        sync.WaitGroup
+	automerge   bool
+	appID       int64
 }
 
 // NewHandler returns a webhook handler.
@@ -70,6 +76,8 @@ func NewHandler(cfg HandlerConfig) *Handler {
 		coordinator: cfg.Coordinator,
 		log:         log,
 		slots:       make(chan struct{}, n),
+		automerge:   cfg.Automerge,
+		appID:       cfg.AppID,
 	}
 }
 
@@ -125,6 +133,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, "pong")
 	case "pull_request":
 		h.pullRequest(w, log, body)
+	case "check_run":
+		h.checkRun(w, log, body)
 	default:
 		log.Debug("webhook ignored", "event", cleanLine(event, 64))
 		reply(w, http.StatusOK, "ignored")
@@ -148,6 +158,46 @@ func (h *Handler) pullRequest(w http.ResponseWriter, log *slog.Logger, body []by
 		reply(w, http.StatusOK, "ignored")
 		return
 	}
+	checks := []string{CheckName}
+	if h.automerge {
+		checks = append(checks, AutomergeCheckName)
+	}
+	h.start(w, log, pr, checks)
+}
+
+// checkRun handles Re-run on one of the App's check runs. It runs that one
+// check again for the pull request at the check run's commit.
+func (h *Handler) checkRun(w http.ResponseWriter, log *slog.Logger, body []byte) {
+	rr, handled, err := parseCheckRun(body)
+	switch {
+	case errors.Is(err, errNoPullRequest):
+		log.Info("check_run rerequested for no pull request at its commit; nothing to rerun", "check", rr.Check)
+		reply(w, http.StatusOK, "no pull request")
+		return
+	case err != nil:
+		log.Warn("check_run refused", "reason", err.Error())
+		reply(w, http.StatusBadRequest, "invalid check_run event")
+		return
+	case !handled:
+		log.Debug("check_run ignored", "action", cleanLine(rr.PullRequest.Action, 64))
+		reply(w, http.StatusOK, "ignored")
+		return
+	}
+	if h.appID != 0 && rr.AppID != h.appID {
+		log.Debug("check_run of another App ignored", "check", rr.Check)
+		reply(w, http.StatusOK, "ignored")
+		return
+	}
+	if rr.Check == AutomergeCheckName && !h.automerge {
+		log.Info("auto-merge check is off; rerun ignored")
+		reply(w, http.StatusOK, "ignored")
+		return
+	}
+	h.start(w, log, rr.PullRequest, []string{rr.Check})
+}
+
+// start runs checks for pr in the background, within the in-flight cap.
+func (h *Handler) start(w http.ResponseWriter, log *slog.Logger, pr PullRequest, checks []string) {
 	log = log.With("repo", pr.Repo.String(), "pull_request", pr.Number, "head_sha", pr.HeadSHA, "action", pr.Action)
 	project, ok := h.repos.Project(pr.Repo)
 	if !ok {
@@ -167,70 +217,109 @@ func (h *Handler) pullRequest(w http.ResponseWriter, log *slog.Logger, body []by
 	go func() {
 		defer h.jobs.Done()
 		defer func() { <-h.slots }()
-		h.check(log, pr, project)
+		h.check(log, pr, project, checks)
 	}()
 	reply(w, http.StatusAccepted, "accepted")
 }
 
-// check runs the merge check for pr and creates its check run. It never
-// passes a pull request it could not check.
-func (h *Handler) check(log *slog.Logger, pr PullRequest, project string) {
+// check lists the pull request's files once, runs each check, and creates
+// its check run. It never passes a pull request it could not check.
+func (h *Handler) check(log *slog.Logger, pr PullRequest, project string, checks []string) {
 	ctx, cancel := context.WithTimeout(context.Background(), jobTimeout)
-	run := h.verdict(ctx, log, pr, project)
+	files, blocked := h.files(ctx, log, pr)
 	cancel()
-	run.HeadSHA = pr.HeadSHA
-	run.Title = cleanLine(run.Title, maxTitleBytes)
-	run.Summary = truncateOutput(run.Summary)
+	for _, name := range checks {
+		var run CheckRun
+		if blocked != nil {
+			run = blocked(name)
+		} else {
+			ctx, cancel := context.WithTimeout(context.Background(), jobTimeout)
+			run = h.verdict(ctx, log, pr, project, name, files)
+			cancel()
+		}
+		run.Name = name
+		run.HeadSHA = pr.HeadSHA
+		run.Title = cleanLine(run.Title, maxTitleBytes)
+		run.Summary = truncateOutput(run.Summary)
 
-	ctx, cancel = context.WithTimeout(context.Background(), postTimeout)
-	defer cancel()
-	if err := h.github.CreateCheckRun(ctx, pr.InstallationID, pr.Repo, run); err != nil {
-		log.Error("check run not created", "conclusion", run.Conclusion, "error", err)
-		return
+		ctx, cancel := context.WithTimeout(context.Background(), postTimeout)
+		err := h.github.CreateCheckRun(ctx, pr.InstallationID, pr.Repo, run)
+		cancel()
+		if err != nil {
+			log.Error("check run not created", "check", name, "conclusion", run.Conclusion, "error", err)
+			continue
+		}
+		log.Info("check run created", "check", name, "conclusion", run.Conclusion)
 	}
-	log.Info("check run created", "conclusion", run.Conclusion)
 }
 
-const retryHint = "Push a commit, or redeliver the webhook from the App's advanced settings, to run the check again."
+const retryHint = "Push a commit, press Re-run on the check, or redeliver the webhook from the App's advanced settings, to run the check again."
 
-func (h *Handler) verdict(ctx context.Context, log *slog.Logger, pr PullRequest, project string) CheckRun {
+// checkLabel names a check in a check run's text.
+func checkLabel(name string) string {
+	if name == AutomergeCheckName {
+		return "Zentri auto-merge eligibility"
+	}
+	return "Zentri merge check"
+}
+
+// files lists the pull request's changed paths. When a check cannot run on
+// them, it returns instead the failing check run for each check.
+func (h *Handler) files(ctx context.Context, log *slog.Logger, pr PullRequest) ([]string, func(name string) CheckRun) {
 	if pr.FromFork && strings.HasPrefix(pr.HeadRef, sessionBranchPrefix) {
-		return CheckRun{
-			Conclusion: Failure,
-			Title:      "Fork branch has a Zentri session name",
-			Summary: "The head branch comes from a fork but starts with `zentri/`, like a Zentri session branch. " +
-				"A fork cannot stand in for a session. Rename the branch, or push it to this repository.",
+		return nil, func(string) CheckRun {
+			return CheckRun{
+				Conclusion: Failure,
+				Title:      "Fork branch has a Zentri session name",
+				Summary: "The head branch comes from a fork but starts with `zentri/`, like a Zentri session branch. " +
+					"A fork cannot stand in for a session. Rename the branch, or push it to this repository.",
+			}
 		}
 	}
-
 	files, err := h.github.PullRequestFiles(ctx, pr.InstallationID, pr.Repo, pr.Number)
 	if errors.Is(err, ErrTooManyFiles) || len(files) > MaxFiles {
-		return CheckRun{
-			Conclusion: Failure,
-			Title:      "Pull request is too large to check",
-			Summary: fmt.Sprintf("This pull request changes %d paths or more. GitHub lists at most %d files, "+
-				"so the merge check cannot see every change. Split the pull request.", MaxFiles, MaxFiles),
+		return nil, func(name string) CheckRun {
+			return CheckRun{
+				Conclusion: Failure,
+				Title:      "Pull request is too large to check",
+				Summary: fmt.Sprintf("This pull request changes %d paths or more. GitHub lists at most %d files, "+
+					"so the %s cannot see every change. Split the pull request.", MaxFiles, MaxFiles, strings.TrimPrefix(checkLabel(name), "Zentri ")),
+			}
 		}
 	}
 	if err != nil {
 		log.Error("pull request files not listed", "error", err)
-		return CheckRun{
-			Conclusion: Failure,
-			Title:      "Zentri merge check could not run",
-			Summary:    "The App could not list this pull request's files from GitHub. " + retryHint,
+		return nil, func(name string) CheckRun {
+			return CheckRun{
+				Conclusion: Failure,
+				Title:      checkLabel(name) + " could not run",
+				Summary:    "The App could not list this pull request's files from GitHub. " + retryHint,
+			}
 		}
 	}
+	return files, nil
+}
 
-	res, err := h.coordinator.MergeCheck(ctx, project, MergeCheckRequest{
+func (h *Handler) verdict(ctx context.Context, log *slog.Logger, pr PullRequest, project, name string, files []string) CheckRun {
+	req := MergeCheckRequest{
 		HeadRef:     pr.HeadRef,
 		HeadSHA:     pr.HeadSHA,
 		BaseRef:     pr.BaseRef,
 		PullRequest: pr.Number,
 		Files:       files,
-	})
+	}
+	if name == AutomergeCheckName {
+		res, err := h.coordinator.AutomergeCheck(ctx, project, req)
+		if err != nil {
+			log.Error("auto-merge check did not run", "error", err)
+			return coordinatorFailure(name, err)
+		}
+		return automergeRun(res)
+	}
+	res, err := h.coordinator.MergeCheck(ctx, project, req)
 	if err != nil {
 		log.Error("merge check did not run", "error", err)
-		return coordinatorFailure(err)
+		return coordinatorFailure(name, err)
 	}
 	return resultRun(res)
 }
@@ -238,13 +327,14 @@ func (h *Handler) verdict(ctx context.Context, log *slog.Logger, pr PullRequest,
 // coordinatorFailure fails the check when the coordinator gave no verdict.
 // A neutral conclusion would pass a required check, so the App never sets
 // one.
-func coordinatorFailure(err error) CheckRun {
-	run := CheckRun{Conclusion: Failure, Title: "Zentri merge check could not run"}
+func coordinatorFailure(name string, err error) CheckRun {
+	label := checkLabel(name)
+	run := CheckRun{Conclusion: Failure, Title: label + " could not run"}
 	switch {
 	case errors.Is(err, ErrCoordinatorRefused):
 		run.Summary = "The Zentri coordinator refused the check: " + escapeMarkdown(cleanLine(err.Error(), 1024)) + "\n\n" + retryHint
 	case errors.Is(err, ErrCoordinatorBadResponse):
-		run.Summary = "The Zentri coordinator sent a reply that is not a merge check result. " + retryHint
+		run.Summary = "The Zentri coordinator sent a reply that is not a " + strings.TrimPrefix(label, "Zentri ") + " result. " + retryHint
 	default:
 		run.Summary = "The Zentri coordinator did not answer. The check fails closed, " +
 			"because GitHub counts a neutral check as passing. " + retryHint
@@ -291,7 +381,12 @@ func findingsText(findings []Finding) string {
 		fmt.Fprintf(&lines, "%s: %s (session %s, intent %s)",
 			cleanLine(f.Rule, 64), subject, cleanLine(f.SessionID, 64), cleanLine(f.IntentID, 64))
 	}
-	body := lines.String()
+	return codeBlock(lines.String())
+}
+
+// codeBlock fences body so it renders as written and cannot inject
+// Markdown. It stays under GitHub's cap and keeps the closing fence.
+func codeBlock(body string) string {
 	fence := codeFence(body)
 	room := maxOutputBytes - 2*len(fence) - 2
 	if len(body) > room {

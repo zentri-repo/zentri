@@ -270,7 +270,8 @@ Decided by the owner on 2026-12-02:
 
   The team makes the check required and turns on GitHub's native auto-merge. Zentri never holds merge rights. A signal that says high risk always wins over one that says low. Every eligibility verdict is audited. In `ee/`: per-path rules, budgets per path, several agent reviewers, and separation of duties. New ADR.
   - [x] Built on 2026-12-04 ([ADR-0022](../adr/0022-automerge-eligibility.md)). `POST /v1/projects/{id}/automerge-check` runs the merge check, reads the session's report, and fails on any one of ten rules: off, merge check, no session, high risk, a high-risk decision in any status, any overlap notice, any attention item, a change to `zentri.budgets.yml` or `.github/`, a missing value, or a broken budget. Off, it still computes and fails, never neutral. A lead sets budgets with `zt automerge budgets` from `zentri.budgets.yml`; the coordinator keeps them and never reads them from a pull request. CI reports values with a new `budgets:report` token through the `budgets` action; every value is kept and the worst decides. Each verdict and report is audited. The Action gains `check: automerge`. Threats T75 to T80.
-  - [ ] Not done: the GitHub App does not run the eligibility check. No real repository has run it. `ee/` rules are not started.
+  - [x] GitHub App on 2026-12-06: `-automerge-check true` posts `zentri/automerge-eligible` with the App's own wording, and Re-run (`check_run.rerequested`) reruns either check.
+  - [ ] Not done: no real repository has run it. `ee/` rules are not started.
 - [~] D. Factory runner ([ADR-0019](../adr/0019-factory-runner.md)). The parts:
   - `zentri runner` pulls dispatched intents and runs them in OpenShell with `--no-keep` and a headless agent.
   - A new `zt_r_` runner token, and dispatch through `zt dispatch` or a Slack button.

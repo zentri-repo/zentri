@@ -28,6 +28,7 @@ const (
 	EnvRepoMapFile          = "ZENTRI_GITHUB_REPO_MAP_FILE"
 	EnvPRTokenFile          = "ZENTRI_GITHUB_PR_TOKEN_FILE" //nolint:gosec // A variable name, not a credential.
 	EnvPollInterval         = "ZENTRI_GITHUB_POLL_INTERVAL"
+	EnvAutomergeCheck       = "ZENTRI_GITHUB_AUTOMERGE_CHECK"
 )
 
 // Defaults for the optional settings.
@@ -61,6 +62,9 @@ type Config struct {
 	// request opener (ADR-0019, D3).
 	PRToken      Secret
 	PollInterval time.Duration
+	// AutomergeCheck turns on the auto-merge eligibility check run
+	// (ADR-0022). Off, the App posts the merge check only.
+	AutomergeCheck bool
 }
 
 type setting struct {
@@ -84,6 +88,7 @@ func LoadConfig(args []string, getenv func(string) string, output io.Writer) (Co
 		{flag: "repo-map-file", env: EnvRepoMapFile, usage: "JSON file mapping owner/name repositories to project IDs"},
 		{flag: "pr-token-file", env: EnvPRTokenFile, usage: "file holding a zt_i_ integration token with runs:pr; set, the App opens runner pull requests"},
 		{flag: "poll-interval", env: EnvPollInterval, def: DefaultPollInterval.String(), usage: "wait between polls for runner pull requests"},
+		{flag: "automerge-check", env: EnvAutomergeCheck, def: "false", usage: "true to also post the zentri/automerge-eligible check run"},
 	}
 	fs := flag.NewFlagSet("zentri-github-check", flag.ContinueOnError)
 	fs.SetOutput(output)
@@ -198,6 +203,13 @@ func LoadConfig(args []string, getenv func(string) string, output io.Writer) (Co
 		fail(fmt.Errorf("-poll-interval must be a duration from %s to %s", MinPollInterval, MaxPollInterval))
 	} else {
 		cfg.PollInterval = d
+	}
+	switch get("automerge-check") {
+	case "true":
+		cfg.AutomergeCheck = true
+	case "false":
+	default:
+		fail(errors.New("-automerge-check must be true or false"))
 	}
 	if err := errors.Join(errs...); err != nil {
 		return Config{}, err

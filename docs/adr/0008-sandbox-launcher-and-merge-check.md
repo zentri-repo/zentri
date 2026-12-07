@@ -172,7 +172,7 @@ Built on 2026-11-29 in the slice order above, and pushed to `main` at `e4e0be8`.
 
 - A verdict is a snapshot. A PR that passed stays green after another session claims one of its files, until the next push or a re-run.
 - The `checks:read` token belongs to the org and lives 365 days. Per-project tokens are deferred (T38).
-- The App does not deduplicate deliveries by ID and does not handle `check_run.rerequested`. A replay only runs the check again.
+- The App does not deduplicate deliveries by ID. A replay only runs the check again. Since 2026-12-06 it handles `check_run.rerequested`, so the Re-run button runs the check again ([ADR-0022](0022-automerge-eligibility.md#github-app)).
 - The merge check is a gate only when branch protection requires it.
 - Only commits come home. `zt done` deletes the sandbox, and uncommitted work in it is lost. Since M5 slice A, `zt done` refuses while uncommitted work remains ([ADR-0009](0009-questions-decisions-approvals.md#11-zt-done)).
 - `zt done` marks the session done before Stop runs, so the token stops working while the agent may still run. The hook then refuses every edit, even in a project that fails open.

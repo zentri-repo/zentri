@@ -77,6 +77,21 @@ func TestLoadConfig(t *testing.T) {
 	if cfg.PRToken.Reveal() != "" || cfg.PollInterval != app.DefaultPollInterval {
 		t.Fatalf("opener settings = %q %s", cfg.PRToken.Reveal(), cfg.PollInterval)
 	}
+	if cfg.AutomergeCheck {
+		t.Fatal("the auto-merge check is on by default")
+	}
+}
+
+func TestLoadConfigAutomergeCheck(t *testing.T) {
+	files := newConfigFiles(t)
+	env := files.env()
+	env[app.EnvAutomergeCheck] = "true"
+	if cfg, err := load(env); err != nil || !cfg.AutomergeCheck {
+		t.Fatalf("env: cfg.AutomergeCheck = %v, err %v", cfg.AutomergeCheck, err)
+	}
+	if cfg, err := load(env, "-automerge-check", "false"); err != nil || cfg.AutomergeCheck {
+		t.Fatalf("flag: cfg.AutomergeCheck = %v, err %v", cfg.AutomergeCheck, err)
+	}
 }
 
 func TestLoadConfigOpener(t *testing.T) {
@@ -167,6 +182,7 @@ func TestLoadConfigRefuses(t *testing.T) {
 		"pr token readable": {map[string]string{app.EnvPRTokenFile: writeFile(t, files.dir, "p2", "zt_i_SENTINEL", 0o604)}, "chmod 600"},
 		"poll too fast":     {map[string]string{app.EnvPollInterval: "1s"}, "-poll-interval"},
 		"poll not duration": {map[string]string{app.EnvPollInterval: "soon"}, "-poll-interval"},
+		"automerge word":    {map[string]string{app.EnvAutomergeCheck: "yes"}, "-automerge-check"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

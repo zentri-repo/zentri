@@ -16,7 +16,7 @@ Create a GitHub App under the organization that owns the repositories.
 - **Webhook secret.** At least 16 bytes. Make one with `openssl rand -hex 32`.
 - **Repository permissions.** Checks: read and write. Pull requests: read, or read and write if the App opens runner pull requests. Metadata: read, which GitHub requires. Nothing else.
 - **Organization and account permissions.** None.
-- **Events.** Pull request only. The App answers `ping` and ignores every other event.
+- **Events.** Pull request and Check run. The App answers `ping` and ignores every other event. Check run makes the Re-run button work.
 - **Where it can be installed.** Only on this account.
 
 Then do the following.
@@ -27,7 +27,8 @@ Then do the following.
 4. Have a Zentri admin create one integration token with the `checks:read` scope, through `POST /v1/integration-tokens`. The token belongs to the organization, so it serves every project in the repo map. Save it to a file and run `chmod 600` on it.
 5. Write the repo map.
 6. In each repository's branch protection or ruleset, require the status check `zentri/merge-check` from this App.
-7. To open runner pull requests, have the admin create a second integration token with the `runs:pr` scope, save it to its own file with `chmod 600`, and pass it as `-pr-token-file`.
+7. To post the auto-merge eligibility check ([ADR-0022](../../../docs/adr/0022-automerge-eligibility.md)), pass `-automerge-check true`, turn auto-merge on in the project with `zt automerge enable`, and require `zentri/automerge-eligible` too. Then turn on GitHub's auto-merge for the repository.
+8. To open runner pull requests, have the admin create a second integration token with the `runs:pr` scope, save it to its own file with `chmod 600`, and pass it as `-pr-token-file`.
 
 ## Configuration
 
@@ -43,6 +44,7 @@ Every setting is a flag or an environment variable. A flag wins over its variabl
 | `-repo-map-file` | `ZENTRI_GITHUB_REPO_MAP_FILE` | none | The repo map. |
 | `-pr-token-file` | `ZENTRI_GITHUB_PR_TOKEN_FILE` | none | Optional. A `zt_i_` integration token with `runs:pr`. Given, the App opens runner pull requests. |
 | `-poll-interval` | `ZENTRI_GITHUB_POLL_INTERVAL` | `20s` | The wait between polls for runner pull requests, from `5s` to `10m`. |
+| `-automerge-check` | `ZENTRI_GITHUB_AUTOMERGE_CHECK` | `false` | `true` to also post `zentri/automerge-eligible` ([ADR-0022](../../../docs/adr/0022-automerge-eligibility.md)). |
 | `-github-api-url` | `ZENTRI_GITHUB_API_URL` | `https://api.github.com` | The REST API base, such as `https://ghe.example.com/api/v3` for GitHub Enterprise Server. |
 | `-addr` | `ZENTRI_GITHUB_CHECK_ADDR` | `127.0.0.1:8090` | The address to listen on. |
 
@@ -95,10 +97,11 @@ Put a TLS proxy in front of it, such as Caddy or nginx, and expose only `/webhoo
 
 1. A body over 25 MiB gets 413.
 2. A missing, malformed, or wrong `X-Hub-Signature-256` gets 401. The App checks the signature over the raw body, in constant time, before it parses anything.
-3. `ping` gets 200. Any event other than `pull_request` gets 200 and is ignored.
+3. `ping` gets 200. Any event other than `pull_request` and `check_run` gets 200 and is ignored.
 4. The actions `opened`, `synchronize`, `reopened`, and `ready_for_review` run the check. Other actions get 200 and are ignored.
 5. A payload with a bad repository name, pull request number, ref, commit SHA, or installation ID gets 400.
-6. The App answers 202 and runs the check in the background, because GitHub waits only 10 seconds for an answer. It runs at most 4 checks at once. A delivery past that gets 503, and no check run.
+6. A `check_run` with the action `rerequested` on `zentri/merge-check`, or on `zentri/automerge-eligible` when that check is on, reruns that one check. The check run must come from this App and name a pull request of this repository whose head is still its commit. Otherwise the App answers 200 and does nothing. GitHub names no pull request for a commit on a fork, so Re-run there does nothing; push instead.
+7. The App answers 202 and runs the check in the background, because GitHub waits only 10 seconds for an answer. It runs at most 4 checks at once. A delivery past that gets 503, and no check run.
 
 The check itself works as follows.
 
@@ -106,12 +109,13 @@ The check itself works as follows.
 2. The App asks GitHub for an installation token, narrowed to the one repository and to checks write and pull requests read. It caches the token until 5 minutes before it expires.
 3. It lists the changed files, 100 per page. The old path of a renamed file counts too. A pull request that reaches GitHub's cap of 3000 files fails, because the list may be incomplete.
 4. It posts the files to `POST /v1/projects/{project_id}/merge-check` and turns the verdict into the check run. Findings appear in a code block, so a file name cannot inject Markdown.
+5. With `-automerge-check true`, it posts the same files to `POST /v1/projects/{project_id}/automerge-check` and creates `zentri/automerge-eligible`. The App writes that check run's words itself: a title, the merge-check result and risk, a table of budgets with their limit and worst reported value, and the failed rules in a code block. It never posts the coordinator's summary.
 
 ## When the check cannot run
 
 The check run fails when the App cannot list the files, or when the coordinator refuses the call, sends a bad reply, or does not answer after two retries. It never sets `neutral`, because GitHub counts a neutral check as passing a required check.
 
-To run the check again, push a commit or redeliver the webhook from the App's advanced settings. The Re-run button on the check does nothing yet, because the App does not handle `check_run` events.
+To run the check again, push a commit, press Re-run on the check, or redeliver the webhook from the App's advanced settings. The eligibility check fails until CI has reported every budget for the head commit, so press Re-run on it once CI is done.
 
 ## Runner pull requests
 
