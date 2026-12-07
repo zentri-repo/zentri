@@ -104,7 +104,7 @@ func TestTemplateSkillsTeachThePRDAndADRTools(t *testing.T) {
 		// The workflow skills (ADR-0023) name only tools and fields that
 		// server/internal/mcp/tools.go defines.
 		"zentri-plan": {
-			"`zentri_context`", "`zentri_search_decisions`", "`accepted`", "`zentri-prd`", "`zentri_update_prd`",
+			"`zentri_context`", "`zentri_search_decisions`", "`accepted`", "`zentri_search_context`", "`document`", "`author`", "`zentri-prd`", "`zentri_update_prd`",
 			"`zentri_ask`", "`kind: \"product\"`", "`kind: \"technical\"`",
 			"`zentri_submit_plan` before your first edit", "`summary`", "`steps`", "`files`", "`symbols`", "`kind`", "`name`",
 			"`zentri_claim_file`", "`paths`", "`overlap_plan`", "`overlap_symbol`", "`symbol_near_duplicate`",

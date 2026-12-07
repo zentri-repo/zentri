@@ -118,6 +118,13 @@ var routes = []Route{
 	{Method: "POST", Pattern: "/v1/decisions/{decision_id}/review", OperationID: "reviewDecision", Action: auth.DecisionsReview, h: reviewDecision},
 	{Method: "POST", Pattern: "/v1/sessions/{session_id}/prd", OperationID: "updatePRD", Action: auth.PRDUpdate, h: updatePRD},
 	{Method: "GET", Pattern: "/v1/intents/{intent_id}/prd", OperationID: "getPRD", Action: auth.PRDRead, h: getPRD},
+
+	// The curated knowledge base (ADR-0024).
+	{Method: "GET", Pattern: "/v1/projects/{project_id}/context/search", OperationID: "searchContext", Action: auth.ContextSearch, h: searchContext},
+	{Method: "GET", Pattern: "/v1/projects/{project_id}/context", OperationID: "listContextDocuments", Action: auth.ContextList, h: listContextDocuments},
+	{Method: "POST", Pattern: "/v1/projects/{project_id}/context", OperationID: "addContextDocument", Action: auth.ContextAdd, h: addContextDocument},
+	{Method: "GET", Pattern: "/v1/projects/{project_id}/context/{document_id}", OperationID: "getContextDocument", Action: auth.ContextRead, h: getContextDocument},
+	{Method: "DELETE", Pattern: "/v1/projects/{project_id}/context/{document_id}", OperationID: "removeContextDocument", Action: auth.ContextRemove, h: removeContextDocument},
 	{Method: "GET", Pattern: "/v1/projects/{project_id}/stats", OperationID: "getProjectStats", Action: auth.StatsRead, h: getProjectStats},
 
 	// Slack links and the bot's delivery outbox (ADR-0010).

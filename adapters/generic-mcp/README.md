@@ -46,7 +46,10 @@ Two skills teach the agent the PRD and decision tools (ADR-0009):
 `adapters/skills/zentri-prd/SKILL.md` writes a PRD with
 `zentri_update_prd` and asks open questions with `zentri_ask`, and
 `adapters/skills/zentri-adr/SKILL.md` searches and proposes decisions with
-`zentri_search_decisions` and `zentri_propose_decision`. Three workflow
+`zentri_search_decisions` and `zentri_propose_decision`. The plan skill
+also searches the project's knowledge base with `zentri_search_context`
+(ADR-0024): accepted decisions, answered questions, PRDs and documents
+people added with `zt context add`. Three workflow
 skills walk a task end to end (ADR-0023): `adapters/skills/zentri-plan`
 before the first edit, `adapters/skills/zentri-implement` while it builds,
 and `adapters/skills/zentri-review` before the pull request. Zentri

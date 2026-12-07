@@ -30,6 +30,7 @@ import (
 	"zentri.dev/zentri/server/internal/decisions"
 	"zentri.dev/zentri/server/internal/domain"
 	"zentri.dev/zentri/server/internal/intents"
+	"zentri.dev/zentri/server/internal/kb"
 	"zentri.dev/zentri/server/internal/license"
 	"zentri.dev/zentri/server/internal/mcp"
 	"zentri.dev/zentri/server/internal/mergecheck"
@@ -82,7 +83,9 @@ type Deps struct {
 	Questions *questions.Service
 	Decisions *decisions.Service
 	PRD       *prd.Service
-	Stats     *stats.Service
+	// Context serves the curated knowledge base (ADR-0024).
+	Context *kb.Service
+	Stats   *stats.Service
 	// Report builds pull request reports (ADR-0020).
 	Report *report.Service
 	// Triggers serves ADR-0021.
@@ -140,7 +143,7 @@ func newServer(d Deps, table []Route) *Server {
 		anonLimit:      ratelimit.New(ratelimit.Anonymous, d.Clock),
 		slackUserLimit: ratelimit.New(ratelimit.SlackUser, d.Clock),
 		mcp: mcp.NewHandler(mcp.Deps{Sessions: d.Sessions, Claims: d.Claims, Notices: d.Notices, Intents: d.Intents,
-			Plans: d.Plans, Questions: d.Questions, Decisions: d.Decisions, PRD: d.PRD, Log: d.Log, MaxBodyBytes: MaxBodyBytes}),
+			Plans: d.Plans, Questions: d.Questions, Decisions: d.Decisions, PRD: d.PRD, Context: d.Context, Log: d.Log, MaxBodyBytes: MaxBodyBytes}),
 		mcpOrigin: http.NewCrossOriginProtection(),
 	}
 	mux := http.NewServeMux()

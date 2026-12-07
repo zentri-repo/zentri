@@ -18,6 +18,7 @@ import (
 	"zentri.dev/zentri/server/internal/decisions"
 	"zentri.dev/zentri/server/internal/domain"
 	"zentri.dev/zentri/server/internal/intents"
+	"zentri.dev/zentri/server/internal/kb"
 	"zentri.dev/zentri/server/internal/prd"
 	"zentri.dev/zentri/server/internal/questions"
 	"zentri.dev/zentri/server/internal/runners"
@@ -46,6 +47,8 @@ type cast struct {
 	delivery uuid.UUID
 	// trigger is a schedule trigger of the lead's in the project.
 	trigger uuid.UUID
+	// document is a knowledge base document the owner added to project.
+	document uuid.UUID
 	// runner serves project; runnerTok is its zt_r_ token.
 	runner    uuid.UUID
 	runnerTok testdb.Caller
@@ -117,6 +120,7 @@ func newCast(t *testing.T) *cast {
 	}
 	c.decision = d.ID
 	c.trigger = c.newTrigger(t, "walk")
+	c.document = c.newDocument(t, "walk")
 	c.runner, c.runnerTok = c.newRunner(t, "walk")
 	// A pending pull request for session S, so its ack path names a row.
 	if _, err := w.Owner.Exec(testdb.Ctx(t), `
@@ -138,6 +142,21 @@ func (c *cast) newRunner(t *testing.T, name string) (uuid.UUID, testdb.Caller) {
 		t.Fatal(err)
 	}
 	return reg.Runner.ID, c.w.Caller(t, reg.Token)
+}
+
+// newDocument adds a knowledge base document of the owner's to the cast's
+// project.
+func (c *cast) newDocument(t *testing.T, title string) uuid.UUID {
+	t.Helper()
+	p, err := c.w.Projects.Get(testdb.Ctx(t), c.project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := c.w.Context.Add(testdb.Ctx(t), c.owner.P, p.OrgID, p.ID, kb.Input{Title: title, Body: "Walk the table."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d.ID
 }
 
 // newTrigger makes a disabled schedule trigger in the cast's project.
@@ -167,6 +186,7 @@ func (c *cast) path(rt api.Route) string {
 		"{decision_id}", c.decision.String(),
 		"{delivery_id}", c.delivery.String(),
 		"{trigger_id}", c.trigger.String(),
+		"{document_id}", c.document.String(),
 		"{runner_id}", c.runner.String(),
 		"{agent}", string(domain.AgentClaude),
 	).Replace(rt.Pattern)
@@ -295,6 +315,14 @@ func TestAuthorizationEveryRoute(t *testing.T) {
 		// (ADR-0019, D3).
 		"leaseRunPullRequests": "0 0 0 0 0 0 0 0 0 0 0",
 		"ackRunPullRequest":    "0 0 0 0 0 0 0 0 0 0 0",
+		// Every session of the project searches the knowledge base. People
+		// read it, engineers add to it, and a document's author or a lead
+		// removes it (ADR-0024). The document is the owner's.
+		"searchContext":         "1 1 1 1 1 1 1 1 0 0 0",
+		"listContextDocuments":  "1 1 1 1 1 1 0 0 0 0 0",
+		"addContextDocument":    "1 1 1 1 0 0 0 0 0 0 0",
+		"getContextDocument":    "1 1 1 1 1 1 0 0 0 0 0",
+		"removeContextDocument": "1 1 1 0 0 0 0 0 0 0 0",
 	}
 	withLicense := newLicensed(t, c.w, nil)
 
@@ -331,6 +359,11 @@ func TestAuthorizationEveryRoute(t *testing.T) {
 				// its own trigger.
 				id := c.newTrigger(t, fmt.Sprintf("del-%d", i))
 				res = c.w.Do(t, rt.Method, "/v1/triggers/"+id.String(), cl.who.Token, body)
+			case auth.ContextRemove:
+				// An allowed remove removes, so each caller gets its own
+				// document.
+				id := c.newDocument(t, fmt.Sprintf("remove %d", i))
+				res = c.w.Do(t, rt.Method, "/v1/projects/"+c.project.String()+"/context/"+id.String(), cl.who.Token, body)
 			case auth.RunnersDelete:
 				id, _ := c.newRunner(t, fmt.Sprintf("del-%d", i))
 				res = c.w.Do(t, rt.Method, "/v1/runners/"+id.String(), cl.who.Token, body)

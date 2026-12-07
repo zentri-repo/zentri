@@ -90,6 +90,13 @@ const (
 	PRDRead          Action = "prd.read"
 	StatsRead        Action = "stats.read"
 
+	// The curated knowledge base (ADR-0024).
+	ContextSearch Action = "context.search"
+	ContextList   Action = "context.list"
+	ContextRead   Action = "context.read"
+	ContextAdd    Action = "context.add"
+	ContextRemove Action = "context.remove"
+
 	MetricsRead Action = "metrics.read"
 
 	SlackLinkCodeCreate    Action = "slack.link_code.create"
@@ -291,6 +298,16 @@ var rules = map[Action][]rule{
 	PRDUpdate:       {ownSession(ScopePRDUpdate)},
 	PRDRead:         {role(domain.RoleViewer), sessionInProject("", Full)},
 	StatsRead:       {role(domain.RoleViewer)},
+
+	// The knowledge base is the project's shared record, like its decisions
+	// and PRDs, so every session of the project searches it. A document
+	// steers every agent that finds it, so only an engineer or above adds
+	// one, and its author or a lead removes it (ADR-0024).
+	ContextSearch: {role(domain.RoleViewer), sessionInProject("", Full)},
+	ContextList:   {role(domain.RoleViewer)},
+	ContextRead:   {role(domain.RoleViewer)},
+	ContextAdd:    {role(domain.RoleEngineer)},
+	ContextRemove: {resourceOwner, role(domain.RoleLead)},
 
 	// A person links and unlinks their own Slack user. An admin mints a code
 	// for someone with no CLI and unlinks anyone. The bot redeems codes and

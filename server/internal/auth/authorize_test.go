@@ -129,6 +129,11 @@ var expected = map[Action]string{
 	DecisionsReview:         "FFF...........",
 	PRDUpdate:               ".......F......",
 	PRDRead:                 "FFFFFFFFF.....",
+	ContextSearch:           "FFFFFFFFF.....",
+	ContextList:             "FFFFFFF.......",
+	ContextRead:             "FFFFFFF.......",
+	ContextAdd:              "FFFFF.........",
+	ContextRemove:           "FFFF..........",
 	StatsRead:               "FFFFFFF.......",
 
 	SlackLinkCodeCreate:    "FFFFFFF.......",
@@ -276,7 +281,7 @@ func TestSessionTokenCannotTouchOtherSession(t *testing.T) {
 	other := Resource{OrgID: f.org, ProjectID: f.project, SessionID: f.peerSession, OwnerUserID: uuid.New()}
 	// Decisions and PRDs are the project's shared record, so every session
 	// of the project reads them whole (ADR-0009 §8).
-	peerReads := []Action{MeRead, ProjectsRead, SessionDiffRead, DecisionsList, DecisionsRead, PRDRead}
+	peerReads := []Action{MeRead, ProjectsRead, SessionDiffRead, DecisionsList, DecisionsRead, PRDRead, ContextSearch}
 	for _, name := range []string{"session-own", "session-other-project"} {
 		for _, a := range Actions() {
 			if g := Authorize(ps[name], a, other); g == Full && !slices.Contains(peerReads, a) {
