@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { handleCommand } from '../src/handlers/commands.js';
 import { handleReview } from '../src/handlers/decisions.js';
+import { handleDispatch } from '../src/handlers/dispatch.js';
 import { handleAnswerClick, handleAnswerSubmit } from '../src/handlers/questions.js';
 import { handleResolve } from '../src/handlers/request.js';
 import type { Message } from '../src/slack.js';
@@ -270,6 +271,48 @@ describe('decisions', () => {
       text: 'Decision approved: Use Postgres',
     });
     expect(buttonsOf(lastReply().blocks)).toEqual([]);
+  });
+});
+
+describe('dispatch', () => {
+  const dispatch = () =>
+    handleDispatch(h.deps, { user: ALICE, requestId: 'req-1', intentId: 'i1', responseUrl }, noAck);
+
+  it('dispatches as the person who pressed, and replaces the button', async () => {
+    h.coordinator.route('POST', '/v1/intents/i1/dispatch', {
+      status: 200,
+      body: { intent_id: 'i1', dispatch: 'approved', agent: 'claude', provider_name: 'team' },
+    });
+    await dispatch();
+
+    expect(h.coordinator.requests.map((request) => [request.path, request.body])).toEqual([
+      ['/v1/intents/i1/dispatch', { agent: 'claude' }],
+    ]);
+    expect(lastReply()).toMatchObject({
+      replace_original: true,
+      text: 'Dispatched intent i1 to a runner with claude.',
+    });
+    expect(buttonsOf(lastReply().blocks)).toEqual([]);
+  });
+
+  it.each([
+    [403, 'forbidden', 'Only a lead, or the engineer who owns it'],
+    [409, 'already_dispatched', 'already dispatched'],
+    [409, 'intent_not_queued', 'no longer queued'],
+    [409, 'no_provider', 'zt runner settings'],
+    [409, 'no_prompt', 'holds no prompt'],
+    [409, 'run_cap', 'cap of runner runs'],
+    [403, 'slack_user_not_linked', 'not linked'],
+  ])('shows a %i %s refusal as an ephemeral reply', async (status, code, says) => {
+    h.coordinator.route('POST', '/v1/intents/i1/dispatch', {
+      status,
+      body: { error: { code, message: 'the server says no' } },
+    });
+    await dispatch();
+
+    expect(h.slack.calls().map((call) => call.method)).toEqual(['response_url']);
+    expect(lastReply()).toMatchObject({ response_type: 'ephemeral', replace_original: false });
+    expect(lastReply().text).toContain(says);
   });
 });
 

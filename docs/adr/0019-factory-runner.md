@@ -95,6 +95,7 @@ Slice D1 added these threats to [THREAT_MODEL.md](../plan/THREAT_MODEL.md) as T8
 | T85 | A runaway agent or a dispatch loop burns cost |
 | T86 | Two runners take one intent, or a run reports a branch outside its own |
 | T87 | The App opens a pull request it should not, or a stolen `runs:pr` token rewrites where one points (added in D3) |
+| T88 | A compromised Slack bot dispatches queued work as a linked user (added with the Slack Dispatch button) |
 
 ## D1 as built
 
@@ -106,7 +107,7 @@ Built on 2026-12-05. Migration `00019` adds runners, their mappings, the project
 2. **`zt runner map`**, not `zt runner provider set`, names a user's own provider for an agent on a runner.
 3. **The CLI never prints the runner token.** `zt runner register` takes `--token-file` and writes the token to a new file with mode `0600`. It refuses an existing file, and removes the file when registration fails.
 4. **One lease call per runner.** A second lease call while one waits gets 409 `lease_in_progress` (T82).
-5. **No Slack Dispatch button yet.** The bot does not show one; dispatch is by CLI or API.
+5. **No Slack Dispatch button yet.** The bot does not show one; dispatch is by CLI or API. [Slack Dispatch as built](#slack-dispatch-as-built) adds it.
 6. **Not built in D1.** The `zentri runner` process, which runs the leased intent in OpenShell with a headless agent and pushes the branch (D2), and the GitHub App opening the pull request with slice A's report (D3). Until D2, the sandbox egress and push limits of sections 3.4 and T84 to T86 are not in place on any runner, and the finish call only checks that the reported branch is under `zentri/`. [D2 as built](#d2-as-built) adds both.
 
 ## D2 as built
@@ -133,7 +134,22 @@ Built on 2026-12-06. Migration `00020` adds `run_pull_requests`. When a run fini
 3. **The draft rule is the report's.** A pull request is a draft when the run ended `needs_human` or the report's `attention` list is not empty: a high-risk decision still proposed or rejected, or a question open or expired (ADR-0020). A high-risk decision that was accepted does not make it a draft (section 5.3 said any high-risk decision).
 4. **The title** is the intent's summary on one line, at most 120 characters, as `zt done --pr` writes it, or the branch when the intent has no summary.
 5. **What fails a row.** A branch that is not the session's own (T86), or GitHub's 422, acks `failed`. A project that no repository or several map to, an installation not found, and any other GitHub error ack `retry`, so a repo map fix or an App install takes effect within the retry budget.
-6. **Not built in D3.** The Slack Dispatch button, the requester's link in Slack (the notice reaches the CLI and the digest), and a runner guide and Helm option. No real runner host or GitHub installation has run D3 end to end.
+6. **Not built in D3.** The Slack Dispatch button, the requester's link in Slack (the notice reaches the CLI and the digest), and a runner guide and Helm option. No real runner host or GitHub installation has run D3 end to end. [Slack Dispatch as built](#slack-dispatch-as-built) adds the first two.
+
+## Slack Dispatch as built
+
+Built on 2026-12-06. `intents.dispatch` joins the actions a linked Slack user may take through the bot (ADR-0010, section 3.4), and keeps its rule: a lead dispatches any queued intent, an engineer only one they own, and a requester none. Migration `00028` adds the notice kind `intent_queued`. When a linked Slack user's request is stored `queued`, with no resolution or `run_anyway`, in a project that a runner which is not retired serves, the registration transaction writes `intent_queued` to every lead of the org (to the admins when it has no lead, at most 50, as an escalation does), except the requester. Its payload is the intent, the project, the requester's handle, and the summary. Like every user notice, it reaches Slack through the outbox and the digest.
+
+The bot shows `intent_queued` with a Dispatch button that carries the intent ID. A press calls `POST /v1/intents/{intent_id}/dispatch` as the person who pressed it, with the agent `claude`, and replaces the message with "Dispatched" on success. A refusal is a private reply that says why: not allowed, no longer queued, already dispatched, no provider, no prompt, or the daily run cap. A second press finds the intent already dispatched.
+
+The requester's link: the bot shows `run_pr_opened` with a link to the pull request, only for an `https` URL with no user part and none of the characters that would break a Slack link; anything else falls back to the notice's text. `run_finished` gets a heading that says its outcome in plain words.
+
+### Deviations
+
+1. **Who sees the button.** Section 2 said the bot shows it to people allowed to press it. The bot cannot ask the coordinator who may dispatch before it posts, so the button goes to the leads, who may always press it. An engineer who owns a queued intent dispatches it with `zt dispatch`. A lead's own Slack request tells the other leads, not the lead.
+2. **Only when a runner serves the project.** Without one, the button could only fail, so no `intent_queued` is written. A runner mapped later does not bring back the notices that were skipped.
+3. **The agent is always `claude`**, the CLI's default. There is no project default agent yet.
+4. **No end-to-end Slack run.** The integration test drives the coordinator through the bot's token, and the bot's tests drive the handler against a fake coordinator and a fake Slack. No real Slack workspace has pressed the button.
 
 ## Consequences
 

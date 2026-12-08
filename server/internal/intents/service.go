@@ -481,6 +481,9 @@ func (s *Service) Register(ctx context.Context, caller auth.Principal, project p
 		if err != nil {
 			return err
 		}
+		if err := notifyQueued(ctx, tx, now, caller, project, intent, row); err != nil {
+			return err
+		}
 		out.Intent, out.Registered = &intent, true
 		return l.Flush(ctx, tx)
 	})
@@ -623,6 +626,63 @@ func insert(ctx context.Context, tx pgx.Tx, l *audit.Log, caller auth.Principal,
 	return nil
 }
 
+// notifyQueued tells the leads (or, with none, the admins) that a linked
+// Slack user's request is queued and a runner could run it, so the bot can
+// offer them a Dispatch button (ADR-0019). It writes nothing for a request
+// that waits on other work or joins it, for a project no runner serves, or
+// for an intent registered any other way. The requester is never told,
+// whatever their role.
+func notifyQueued(ctx context.Context, tx pgx.Tx, now time.Time, caller auth.Principal, project projects.Project,
+	intent Intent, row intentRow) error {
+	if caller.Via != auth.ViaSlack || row.status != domain.IntentQueued ||
+		(row.resolution != nil && *row.resolution != domain.ResolutionRunAnyway) {
+		return nil
+	}
+	var served bool
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM runner_projects rp JOIN runners r ON r.id = rp.runner_id
+			WHERE rp.project_id = $1 AND r.retired_at IS NULL)`, project.ID).Scan(&served); err != nil {
+		return fmt.Errorf("intents: runner check: %w", err)
+	}
+	if !served {
+		return nil
+	}
+	ids, err := leads(ctx, tx, project.OrgID)
+	if err != nil {
+		return err
+	}
+	payload := map[string]any{"intent_id": intent.ID, "project_id": project.ID, "by": caller.Handle}
+	if intent.Summary != nil {
+		payload["summary"] = *intent.Summary
+	}
+	for _, u := range ids {
+		if u == caller.UserID {
+			continue
+		}
+		if err := notices.InsertUser(ctx, tx, now, u, domain.NoticeIntentQueued, payload); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// leads returns the org's leads, or its admins when it has no lead, at most
+// maxEscalationRecipients of them.
+func leads(ctx context.Context, tx pgx.Tx, orgID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT id FROM users WHERE org_id = $1 AND role = (
+			SELECT CASE WHEN EXISTS (SELECT 1 FROM users WHERE org_id = $1 AND role = 'lead') THEN 'lead' ELSE 'admin' END)
+		ORDER BY created_at, id LIMIT $2`, orgID, maxEscalationRecipients)
+	if err != nil {
+		return nil, fmt.Errorf("intents: lead recipients: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return nil, fmt.Errorf("intents: lead recipients: %w", err)
+	}
+	return ids, nil
+}
+
 // maxEscalationRecipients bounds the notices one escalation writes.
 const maxEscalationRecipients = 50
 
@@ -647,16 +707,9 @@ func notify(ctx context.Context, tx pgx.Tx, now time.Time, caller auth.Principal
 		}
 		return notices.InsertUser(ctx, tx, now, top.userID, domain.NoticeIntentWatcher, payload)
 	case domain.ResolutionEscalate:
-		rows, err := tx.Query(ctx, `
-			SELECT id FROM users WHERE org_id = $1 AND role = (
-				SELECT CASE WHEN EXISTS (SELECT 1 FROM users WHERE org_id = $1 AND role = 'lead') THEN 'lead' ELSE 'admin' END)
-			ORDER BY created_at, id LIMIT $2`, project.OrgID, maxEscalationRecipients)
+		ids, err := leads(ctx, tx, project.OrgID)
 		if err != nil {
-			return fmt.Errorf("intents: escalation recipients: %w", err)
-		}
-		ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
-		if err != nil {
-			return fmt.Errorf("intents: escalation recipients: %w", err)
+			return err
 		}
 		for _, u := range ids {
 			if err := notices.InsertUser(ctx, tx, now, u, domain.NoticeIntentEscalated, payload); err != nil {

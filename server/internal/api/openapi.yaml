@@ -3405,7 +3405,7 @@ components:
       enum: [claim_conflict, intent_escalated, intent_watcher, unclaimed_edit, note, overlap_symbol, overlap_plan,
              symbol_near_duplicate, intent_unblocked, question_asked, question_escalated, question_answered,
              question_expired, decision_pending, decision_decided, claim_released, dispatch_expired, run_lost, run_finished,
-             run_pr_opened]
+             run_pr_opened, intent_queued]
     UserNotice:
       type: object
       required: [id, kind, payload, created_at]

@@ -7,6 +7,7 @@ import { Resolution, type SlackUser } from './coordinator.js';
 import { handleCommand } from './handlers/commands.js';
 import type { Deps } from './handlers/deps.js';
 import { handleReview } from './handlers/decisions.js';
+import { handleDispatch } from './handlers/dispatch.js';
 import { AnswerMetadata, handleAnswerClick, handleAnswerSubmit } from './handlers/questions.js';
 import { handleResolve } from './handlers/request.js';
 import { parseJson } from './json.js';
@@ -178,6 +179,27 @@ export function createApp({ config, deps, receiver }: AppOptions): App {
       );
     });
   }
+
+  app.action(ACTION.dispatch, async ({ body, ack, context }) => {
+    const requestId = requestIdOf(context);
+    const parsed = ActionBody.safeParse(body);
+    const action = parsed.data?.actions[0];
+    if (!parsed.success || action === undefined || action.value === '') {
+      await ack();
+      malformed('dispatch', requestId);
+      return;
+    }
+    await handleDispatch(
+      deps,
+      {
+        user: userOf(parsed.data.user.id),
+        requestId,
+        intentId: action.value,
+        responseUrl: parsed.data.response_url,
+      },
+      () => ack(),
+    );
+  });
 
   app.view(ANSWER_VIEW.callbackId, async ({ body, ack, context }) => {
     const requestId = requestIdOf(context);

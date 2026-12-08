@@ -488,6 +488,10 @@ The same migration adds `embedding` and `embedding_model` to `prd_revisions` (`p
 
 `zentri_app` already updates `sessions` and `run_pull_requests`. The migration gives it `SELECT, INSERT` on `run_pr_reviews` and `UPDATE` only on `state`. No role deletes from it.
 
+## Intent queued notice
+
+[`00028_intent_queued_notice.sql`](../../server/migrations/00028_intent_queued_notice.sql) adds `intent_queued` to the notice kinds, for the Slack Dispatch button ([ADR-0019](../adr/0019-factory-runner.md#slack-dispatch-as-built)). It changes no table.
+
 ## Symbol doc embeddings
 
 [`00015_symbol_doc_embeddings.sql`](../../server/migrations/00015_symbol_doc_embeddings.sql) adds `symbol_doc_embeddings` and `session_symbols.doc_key`, the doc-text signal of [ADR-0017](../adr/0017-doc-text-near-duplicate-symbols.md). A row is the vector of one doc text under one doc scorer in one project. `model` is `doc-lexical-v1` for the offline scorer, or the embedder's name. `doc_key` is the SHA-256 of the capped text the scorer read (`symbol_doc_embeddings_doc_key_length`). The table holds no text, since `session_symbols.doc` already holds it after the secret scan. A snapshot inserts the vectors it computed with `ON CONFLICT DO NOTHING`, so a text is embedded once per project and model.

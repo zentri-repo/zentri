@@ -26,6 +26,7 @@ import (
 	"zentri.dev/zentri/server/internal/intents"
 	"zentri.dev/zentri/server/internal/questions"
 	"zentri.dev/zentri/server/internal/ratelimit"
+	"zentri.dev/zentri/server/internal/runners"
 	"zentri.dev/zentri/server/internal/slack"
 	"zentri.dev/zentri/server/internal/testdb"
 )
@@ -1078,4 +1079,112 @@ func TestSlackUserRateLimit(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `zentri_rate_limited_total{limiter="slack_user"} 2`+"\n") {
 		t.Fatalf("metrics lack the slack_user refusals: %s", grepLines(rec.Body.String(), "rate_limited"))
 	}
+}
+
+// A request a linked Slack user leaves in a project a runner serves tells
+// every lead but the requester, in Slack too, so they can dispatch it. A
+// lead dispatches it through the bot; the requester cannot.
+func TestSlackQueuedRequestOffersDispatch(t *testing.T) {
+	w := testdb.NewWorld(t)
+	p := w.Project(t, "web")
+	lena := w.User(t, "lena", domain.RoleLead)
+	leo := w.User(t, "leo", domain.RoleLead)
+	w.User(t, "ben", domain.RoleEngineer)
+	rita := w.User(t, "rita", domain.RoleRequester)
+	bot := slackBot(t, w)
+	linkSlack(t, w, bot, lena, "T0ACME:U0LENA")
+	linkSlack(t, w, bot, rita, "T0ACME:U0RITA")
+	intentsPath := "/v1/projects/" + p.ID.String() + "/intents"
+	register := func(who, prompt string) intents.Intent {
+		t.Helper()
+		res := asSlack(t, w, bot.Token, who, "POST", intentsPath, map[string]any{"prompt": prompt})
+		wantStatus(t, res, http.StatusCreated, "")
+		var out intents.RegisterResult
+		res.JSON(t, &out)
+		if !out.Registered || out.Intent.Status != domain.IntentQueued {
+			t.Fatalf("register = %s", res.Body)
+		}
+		return *out.Intent
+	}
+	queuedTo := func(id uuid.UUID) map[uuid.UUID]int {
+		t.Helper()
+		rows, err := w.Owner.Query(testdb.Ctx(t), `SELECT user_id FROM notices
+			WHERE kind = 'intent_queued' AND payload->>'intent_id' = $1`, id.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		out := map[uuid.UUID]int{}
+		for rows.Next() {
+			var u uuid.UUID
+			if err := rows.Scan(&u); err != nil {
+				t.Fatal(err)
+			}
+			out[u]++
+		}
+		return out
+	}
+
+	// No runner serves the project: nobody is told.
+	before := register("T0ACME:U0RITA", "Add a dark mode toggle to the settings page")
+	if got := queuedTo(before.ID); len(got) != 0 {
+		t.Fatalf("intent_queued with no runner: %v", got)
+	}
+
+	if _, err := w.Runners.Register(testdb.Ctx(t), w.Admin.P, runners.RegisterInput{Name: "build-1",
+		Agents: []domain.AgentKind{domain.AgentClaude}, ProjectIDs: []uuid.UUID{p.ID}, Providers: []string{"team"}}); err != nil {
+		t.Fatal(err)
+	}
+	asked := register("T0ACME:U0RITA", "Translate the onboarding emails into Portuguese")
+	got := queuedTo(asked.ID)
+	if len(got) != 2 || got[lena.P.UserID] != 1 || got[leo.P.UserID] != 1 {
+		t.Fatalf("intent_queued went to %v, want lena and leo once", got)
+	}
+	var payload map[string]any
+	var text string
+	if err := w.Owner.QueryRow(testdb.Ctx(t), `SELECT payload, text FROM slack_deliveries
+		WHERE kind = 'intent_queued' AND user_id = $1`, lena.P.UserID).Scan(&payload, &text); err != nil {
+		t.Fatalf("lena's delivery: %v", err)
+	}
+	if payload["intent_id"] != asked.ID.String() || payload["project_id"] != p.ID.String() || payload["by"] != "rita" {
+		t.Fatalf("delivery payload = %v", payload)
+	}
+	if !strings.Contains(text, "zt dispatch "+asked.ID.String()) {
+		t.Fatalf("delivery text = %q", text)
+	}
+	if n := count(t, w, `SELECT count(*) FROM slack_deliveries WHERE kind = 'intent_queued'`); n != 1 {
+		t.Fatalf("%d intent_queued deliveries, want only lena's (leo has no link)", n)
+	}
+
+	// A lead's own Slack request tells the other leads, not the lead.
+	own := register("T0ACME:U0LENA", "Speed up the nightly invoice PDF renderer")
+	if got := queuedTo(own.ID); len(got) != 1 || got[leo.P.UserID] != 1 {
+		t.Fatalf("lena's own request told %v, want leo only", got)
+	}
+	// Work queued from the CLI tells nobody.
+	cli := w.Do(t, "POST", intentsPath, rita.Token, map[string]any{"prompt": "Document the GraphQL pagination cursors for partners"})
+	wantStatus(t, cli, http.StatusCreated, "")
+	var direct intents.RegisterResult
+	cli.JSON(t, &direct)
+	if got := queuedTo(direct.Intent.ID); len(got) != 0 {
+		t.Fatalf("a CLI request told %v", got)
+	}
+
+	dispatch := "/v1/intents/" + asked.ID.String() + "/dispatch"
+	body := map[string]any{"agent": "claude"}
+	wantStatus(t, asSlack(t, w, bot.Token, "T0ACME:U0RITA", "POST", dispatch, body), http.StatusForbidden, "forbidden")
+	wantStatus(t, asSlack(t, w, bot.Token, "T0ACME:U0NOBODY", "POST", dispatch, body), http.StatusForbidden, "slack_user_not_linked")
+	// No provider yet: the rule passed and the dispatch says why it cannot run.
+	wantStatus(t, asSlack(t, w, bot.Token, "T0ACME:U0LENA", "POST", dispatch, body), http.StatusConflict, "no_provider")
+	svc := fmt.Sprintf(`{"service_provider":{"providers":{"claude":"team"},"daily_cap":5,"expires_at":%q}}`,
+		testdb.Start.Add(30*24*time.Hour).Format(time.RFC3339))
+	wantStatus(t, w.Do(t, "PATCH", "/v1/projects/"+p.ID.String()+"/dispatch", lena.Token, json.RawMessage(svc)), http.StatusOK, "")
+	res := asSlack(t, w, bot.Token, "T0ACME:U0LENA", "POST", dispatch, body)
+	wantStatus(t, res, http.StatusOK, "")
+	var d runners.Dispatched
+	res.JSON(t, &d)
+	if d.IntentID != asked.ID || d.Dispatch != domain.DispatchApproved {
+		t.Fatalf("dispatch = %s", res.Body)
+	}
+	wantStatus(t, asSlack(t, w, bot.Token, "T0ACME:U0LENA", "POST", dispatch, body), http.StatusConflict, "already_dispatched")
 }

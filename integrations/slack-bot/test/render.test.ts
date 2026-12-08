@@ -223,3 +223,57 @@ describe('intent notices', () => {
     }
   });
 });
+
+describe('runner notices', () => {
+  it('gives a queued request a Dispatch button that carries the intent ID', () => {
+    const message = renderDelivery({
+      kind: 'intent_queued',
+      text: 'rita asked from Slack for work a runner could do.',
+      payload: { intent_id: 'i-9', project_id: 'p1', by: HOSTILE, summary: HOSTILE },
+    });
+    expect(buttons(message)).toMatchObject([
+      { action_id: ACTION.dispatch, value: 'i-9', style: 'primary' },
+    ]);
+    for (const text of texts(message)) {
+      expect(text).not.toMatch(/<[@!#]/);
+    }
+    expect(texts(message).join('\n')).toContain('zt dispatch i-9');
+    expect(JSON.stringify(message.blocks.slice(1))).not.toContain('"mrkdwn"');
+  });
+
+  it('links the pull request only for an https URL', () => {
+    const opened = (url: unknown) =>
+      renderDelivery({
+        kind: 'run_pr_opened',
+        text: 'The pull request for intent i-9 is open.',
+        payload: { intent_id: 'i-9', number: 42, url },
+      });
+    const good = opened('https://github.com/acme/web/pull/42');
+    expect(JSON.stringify(good.blocks)).toContain(
+      '<https://github.com/acme/web/pull/42|Pull request #42>',
+    );
+    for (const bad of [
+      'http://github.com/acme/web/pull/42',
+      'javascript:alert(1)',
+      'https://evil.example/x|<!channel>',
+      'https://user:pass@github.com/x',
+      'not a url',
+      7,
+    ]) {
+      const message = opened(bad);
+      expect(message.blocks).toHaveLength(1);
+      expect(message.blocks[0]).toMatchObject({ type: 'section', text: { type: 'plain_text' } });
+    }
+  });
+
+  it('heads a finished run with its outcome in plain words', () => {
+    const heading = (outcome: string) =>
+      JSON.stringify(
+        renderDelivery({ kind: 'run_finished', text: 'The runner finished.', payload: { outcome } })
+          .blocks[0],
+      );
+    expect(heading('done')).toContain('finished your work');
+    expect(heading('needs_human')).toContain('needs a person');
+    expect(heading('failed')).toContain('could not finish');
+  });
+});
