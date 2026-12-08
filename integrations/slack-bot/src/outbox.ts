@@ -6,7 +6,10 @@ import type { Logger } from './log.js';
 import {
   decisionMessage,
   escalatedMessage,
+  pullRequestMessage,
   questionMessage,
+  queuedMessage,
+  runFinishedMessage,
   textMessage,
   unblockedMessage,
   watcherMessage,
@@ -48,6 +51,19 @@ const intentId = z.string().min(1).max(255);
 const IntentPayload = z.object({
   intent_id: intentId,
   matched_intent_id: intentId.optional().catch(undefined),
+});
+const QueuedPayload = z.object({
+  intent_id: intentId,
+  summary: z.string().optional().catch(undefined),
+  by,
+});
+const PullRequestPayload = z.object({
+  intent_id: intentId,
+  number: z.number().int().positive().optional().catch(undefined),
+  url: z.string().max(2000).optional().catch(undefined),
+});
+const RunFinishedPayload = z.object({
+  outcome: z.string().max(50).optional().catch(undefined),
 });
 const UnblockedPayload = z.object({
   intent_id: intentId,
@@ -192,6 +208,37 @@ export function renderDelivery({
           intentId: intent.data.intent_id,
           matchedIntentId: intent.data.matched_intent_id,
         });
+      }
+      break;
+    }
+    case 'intent_queued': {
+      const queued = QueuedPayload.safeParse(data);
+      if (queued.success) {
+        return queuedMessage({
+          text,
+          intentId: queued.data.intent_id,
+          summary: queued.data.summary,
+          by: queued.data.by,
+        });
+      }
+      break;
+    }
+    case 'run_pr_opened': {
+      const pr = PullRequestPayload.safeParse(data);
+      if (pr.success) {
+        return pullRequestMessage({
+          text,
+          intentId: pr.data.intent_id,
+          number: pr.data.number,
+          url: pr.data.url,
+        });
+      }
+      break;
+    }
+    case 'run_finished': {
+      const run = RunFinishedPayload.safeParse(data);
+      if (run.success) {
+        return runFinishedMessage({ text, outcome: run.data.outcome });
       }
       break;
     }

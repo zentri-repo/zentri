@@ -339,7 +339,7 @@ var rules = map[Action][]rule{
 }
 
 // delegated lists the only actions a linked Slack user may take through the
-// bot (ADR-0010 section 3.4). Each still passes its own rule as that user.
+// bot (ADR-0010 section 3.4, and ADR-0019 for intents.dispatch). Each still passes its own rule as that user.
 // Tokens, users, invites, integration tokens, project and threshold changes,
 // sessions, claims, the merge check, and MCP stay out of reach of a
 // compromised bot.
@@ -350,6 +350,7 @@ var delegated = map[Action]bool{
 	IntentsCheck:    true,
 	IntentsCreate:   true,
 	IntentsRead:     true,
+	IntentsDispatch: true,
 	QuestionsRead:   true,
 	QuestionsAnswer: true,
 	DecisionsRead:   true,

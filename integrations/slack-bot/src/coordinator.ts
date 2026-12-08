@@ -83,6 +83,13 @@ const Decision = z.object({
 export type Decision = z.infer<typeof Decision>;
 export type Verdict = 'approved' | 'rejected';
 
+const Dispatched = z.object({
+  intent_id: z.string(),
+  dispatch: z.string(),
+  agent: z.string(),
+});
+export type Dispatched = z.infer<typeof Dispatched>;
+
 const Lease = z.object({ deliveries: z.array(z.unknown()) });
 
 const Acked = z.object({ status: z.string() });
@@ -260,6 +267,20 @@ export class Coordinator {
       path: `v1/decisions/${encodeURIComponent(decisionId)}/review`,
       as,
       body: { verdict },
+    });
+  }
+
+  /** dispatch approves a queued intent for a runner, as the linked user, with the default agent. */
+  dispatch(
+    as: SlackUser,
+    { intentId }: { intentId: string },
+  ): Promise<CoordinatorResult<Dispatched>> {
+    return this.#expect(Dispatched, {
+      route: 'intents.dispatch',
+      method: 'POST',
+      path: `v1/intents/${encodeURIComponent(intentId)}/dispatch`,
+      as,
+      body: { agent: 'claude' },
     });
   }
 

@@ -506,3 +506,25 @@ func TestDelegatedReviewFollowsTheReviewRule(t *testing.T) {
 		}
 	}
 }
+
+// Through Slack, intents.dispatch keeps its rule: a lead dispatches any
+// queued intent, an engineer only their own, and a requester none.
+func TestDelegatedDispatchFollowsTheDispatchRule(t *testing.T) {
+	f := newFixture()
+	res := Resource{OrgID: f.org, ProjectID: f.project, OwnerUserID: f.owner}
+	bot := Principal{TokenID: uuid.New(), Kind: domain.TokenIntegration, OrgID: f.org, Scopes: []string{ScopeSlackActAsVerifiedUser}}
+	for _, c := range []struct {
+		name string
+		p    Principal
+		want Grant
+	}{
+		{"lead", Delegate(bot, uuid.New(), "lead", domain.RoleLead), Full},
+		{"engineer", Delegate(bot, uuid.New(), "eng", domain.RoleEngineer), Deny},
+		{"owning engineer", Delegate(bot, f.owner, "owner", domain.RoleEngineer), Full},
+		{"owning requester", Delegate(bot, f.owner, "owner", domain.RoleRequester), Deny},
+	} {
+		if g := Authorize(c.p, IntentsDispatch, res); g != c.want {
+			t.Errorf("delegated %s got %v, want %v", c.name, g, c.want)
+		}
+	}
+}

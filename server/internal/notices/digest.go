@@ -61,6 +61,10 @@ var registry = []kindInfo{
 	{domain.NoticeIntentEscalated, func(p payload) string {
 		return handle(p.By) + " escalated a duplicate intent to you."
 	}},
+	{domain.NoticeIntentQueued, func(p payload) string {
+		return fmt.Sprintf("%s asked from Slack for work a runner could do. Dispatch it with zt dispatch %s: %s",
+			handle(p.By), p.IntentID, p.Summary)
+	}},
 	// People read these through /v1/me and the notification channels.
 	{domain.NoticeDecisionPending, func(p payload) string {
 		return fmt.Sprintf("%sDecision %s from %s session needs a review: %s", reminder(p), p.DecisionID, possessive(p.By), p.Title)

@@ -12,10 +12,11 @@ The bot decides nothing. It sends each request to the coordinator as the Slack u
 | `/zentri request <project> <what you need>` | Checks the request against work in progress. New work is registered at once and waits in the queue until a lead, or its owner when an engineer, starts it with `zt start --queued <intent>`. Matching work shows the matches and a button for each choice the coordinator allows, such as merge or queue. |
 | **Answer** on a question | Opens a form. Your answer goes to the agent that asked, and the message shows it. |
 | **Approve** or **Reject** on a decision | Records your review. The message shows the outcome in place of the buttons. |
+| **Dispatch** on a queued request | Sends the request to a factory runner as you ([ADR-0019](../../docs/adr/0019-factory-runner.md#slack-dispatch-as-built)). Only leads get the button, and the coordinator still checks that you may dispatch it. The message shows "Dispatched" in place of the button, or a private reply says why it could not. |
 | `/zentri unlink` | Removes the link. |
 | `/zentri help` | Lists the commands. |
 
-Questions and decisions arrive as direct messages from the app. So do the other notices Zentri keeps for you: someone watching your work instead of starting a duplicate, a duplicate escalated to you as a lead, and queued work whose blocker ended, with the `zt start --queued` command that starts it. The coordinator keeps them in an outbox, and the bot leases them, posts them, and acknowledges each one. A message is delivered at least once, so a bot crash can post one twice. The coordinator deletes a delivery's record 30 days after it was queued.
+Questions and decisions arrive as direct messages from the app. So do the other notices Zentri keeps for you: someone watching your work instead of starting a duplicate, a duplicate escalated to you as a lead, queued work whose blocker ended, with the `zt start --queued` command that starts it, a request from Slack that a runner could do (to leads, with the Dispatch button), and the runner's outcome and pull request link for work you asked for. The coordinator keeps them in an outbox, and the bot leases them, posts them, and acknowledges each one. A message is delivered at least once, so a bot crash can post one twice. The coordinator deletes a delivery's record 30 days after it was queued.
 
 ## Set up the app
 

@@ -6,6 +6,7 @@ import {
   type Classification,
   type CoordinatorError,
   type Decision,
+  type Dispatched,
   type IntentCheck,
   type Question,
   type Resolution,
@@ -28,6 +29,7 @@ export const ACTION = {
   answer: 'zentri_answer',
   approve: 'zentri_approve',
   reject: 'zentri_reject',
+  dispatch: 'zentri_dispatch',
 } as const;
 
 export const QUESTION_BLOCK_ID = 'zentri_question';
@@ -261,6 +263,99 @@ export function unblockedMessage({
   ]);
 }
 
+export function queuedMessage({
+  text,
+  intentId,
+  summary,
+  by,
+}: {
+  text: string;
+  intentId: string;
+  summary: string | undefined;
+  by: string | undefined;
+}): Message {
+  const heading = '*A request is queued for a runner*';
+  return message(text, [
+    markdownSection(by === undefined ? heading : `${heading} (asked by ${safe(by, 200)})`),
+    plainSection(summary === undefined || summary.trim() === '' ? text : summary),
+    context([`Intent ${intentId}. Dispatch sends it to a runner, or run zt dispatch ${intentId}.`]),
+    {
+      type: 'actions',
+      elements: [
+        button({ actionId: ACTION.dispatch, text: 'Dispatch', value: intentId, style: 'primary' }),
+      ],
+    },
+  ]);
+}
+
+export function dispatchedMessage(dispatched: Dispatched): Message {
+  const text = `Dispatched intent ${dispatched.intent_id} to a runner with ${dispatched.agent}.`;
+  return message(text, [
+    markdownSection('*Dispatched*'),
+    plainSection(text),
+    context(['The person who asked hears when the pull request opens.']),
+  ]);
+}
+
+/** httpsUrl returns url when it is an https URL safe to put in a Slack link, or undefined. */
+export function httpsUrl(url: string): string | undefined {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return undefined;
+  }
+  const href = parsed.href;
+  if (
+    parsed.protocol !== 'https:' ||
+    parsed.username !== '' ||
+    parsed.password !== '' ||
+    href.length > 2000
+  ) {
+    return undefined;
+  }
+  return /[\s<>|&"]/.test(href) ? undefined : href;
+}
+
+export function pullRequestMessage({
+  text,
+  intentId,
+  number,
+  url,
+}: {
+  text: string;
+  intentId: string;
+  number: number | undefined;
+  url: string | undefined;
+}): Message {
+  const link = url === undefined ? undefined : httpsUrl(url);
+  if (link === undefined) {
+    return textMessage(text);
+  }
+  const label = number === undefined ? 'Open the pull request' : `Pull request #${String(number)}`;
+  return message(text, [
+    markdownSection('*Your pull request is open*'),
+    markdownSection(`<${link}|${label}>`),
+    context([`Intent ${intentId}`]),
+  ]);
+}
+
+export function runFinishedMessage({
+  text,
+  outcome,
+}: {
+  text: string;
+  outcome: string | undefined;
+}): Message {
+  const heading =
+    outcome === 'done'
+      ? '*The runner finished your work*'
+      : outcome === 'needs_human'
+        ? '*The runner needs a person*'
+        : '*The runner could not finish your work*';
+  return message(text, [markdownSection(heading), plainSection(text)]);
+}
+
 export function choicesMessage({
   projectName,
   prompt,
@@ -414,7 +509,21 @@ const REFUSAL_BY_CODE: Readonly<Record<string, string>> = {
     'That link code is not valid. A code works once and expires after 10 minutes. Run `zt slack link` for a new one.',
   question_closed: 'This question is already closed.',
   decision_not_proposed: 'This decision was already reviewed.',
+  intent_not_queued: 'This request is no longer queued, so there is nothing to dispatch.',
+  already_dispatched: 'This request is already dispatched.',
+  no_provider:
+    "No provider can run this request yet. A lead sets the project's service provider with `zt runner settings`.",
+  no_prompt: 'Zentri holds no prompt for this request, so a runner cannot run it.',
+  run_cap: 'The project reached its cap of runner runs for the last 24 hours. Try again later.',
 };
+
+export function dispatchRefusalMessage(error: CoordinatorError): Message {
+  if (error.kind === 'refused' && error.status === 403) {
+    const text = 'Only a lead, or the engineer who owns it, may dispatch this request.';
+    return { text, blocks: [markdownSection(text)] };
+  }
+  return refusalMessage(error);
+}
 
 export function refusalText(error: CoordinatorError): string {
   switch (error.kind) {

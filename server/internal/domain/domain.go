@@ -150,6 +150,10 @@ const (
 	// NoticeRunPROpened tells an intent's owner that the GitHub App opened
 	// the pull request of a runner's run (ADR-0019, D3).
 	NoticeRunPROpened NoticeKind = "run_pr_opened"
+	// NoticeIntentQueued tells a lead that a linked Slack user's request is
+	// queued in a project a runner serves, so they may dispatch it
+	// (ADR-0019).
+	NoticeIntentQueued NoticeKind = "intent_queued"
 )
 
 // NoticeKinds mirrors notices_kind_check.
@@ -158,7 +162,7 @@ var NoticeKinds = []NoticeKind{
 	NoticeOverlapSymbol, NoticeOverlapPlan, NoticeSymbolNearDuplicate, NoticeIntentUnblocked,
 	NoticeQuestionAsked, NoticeQuestionEscalated, NoticeQuestionAnswered, NoticeQuestionExpired,
 	NoticeDecisionPending, NoticeDecisionDecided, NoticeClaimReleased, NoticeDispatchExpired, NoticeRunLost, NoticeRunFinished,
-	NoticeRunPROpened,
+	NoticeRunPROpened, NoticeIntentQueued,
 }
 
 // SymbolKinds mirrors session_symbols_kind_check. Package symbols owns the
