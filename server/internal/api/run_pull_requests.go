@@ -114,3 +114,21 @@ func ackRunPullRequest(c *call) (int, any, error) {
 	}
 	return http.StatusOK, out, nil
 }
+
+// recordRunPullRequestEvent takes the App's report of one pull_request or
+// pull_request_review webhook on a run pull request (ADR-0025). Another
+// org's project, an unknown branch, or another number reads as missing.
+func recordRunPullRequestEvent(c *call) (int, any, error) {
+	if _, err := c.authorize(c.orgResource()); err != nil {
+		return 0, nil, err
+	}
+	var in runners.PREvent
+	if err := c.decode(&in); err != nil {
+		return 0, nil, err
+	}
+	out, err := c.s.d.Runners.RecordPullRequestEvent(c.r.Context(), c.p, in)
+	if err != nil {
+		return 0, nil, err
+	}
+	return http.StatusOK, out, nil
+}

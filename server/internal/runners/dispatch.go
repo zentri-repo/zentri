@@ -485,6 +485,9 @@ func (s *Service) Finish(ctx context.Context, r Runner, sessionID uuid.UUID, in 
 		if err := sessions.SetSkillsVersionTx(ctx, tx, sessionID, in.SkillsVersion); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, `UPDATE sessions SET run_outcome = $2 WHERE id = $1`, sessionID, string(in.Outcome)); err != nil {
+			return fmt.Errorf("runners: run outcome: %w", err)
+		}
 		detail := map[string]any{"session_id": sessionID.String(), "outcome": string(in.Outcome)}
 		var retroOf *uuid.UUID
 		if err := tx.QueryRow(ctx, `SELECT retro_of_session_id FROM intents WHERE id = $1`, intentID).Scan(&retroOf); err != nil {

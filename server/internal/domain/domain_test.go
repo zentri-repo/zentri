@@ -76,6 +76,11 @@ func TestEnumsMatchMigrations(t *testing.T) {
 		// 00023, the retro queue.
 		"retro_queue_outcome_check": strs(domain.RunPROutcomes),
 		"retro_queue_status_check":  strs(domain.RetroStatuses),
+
+		// 00027, factory metrics.
+		"sessions_run_outcome_check":         strs(domain.RunOutcomes),
+		"run_pull_requests_merge_kind_check": strs(domain.MergeKinds),
+		"run_pr_reviews_state_check":         strs(domain.ReviewStates),
 	}
 
 	// Later migrations may redefine a constraint, so the last definition wins.

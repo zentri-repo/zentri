@@ -1100,6 +1100,8 @@ Show what coordination saved the project.
 
 Show the project's value metrics over the last N days: duplicate work prevented, file conflicts avoided, answers reused, how fast people answer, and where questions and decisions stand, and the sessions of each skill version with their repeat questions and refused claims. Each counts events in the window.
 
+The factory section covers runner runs: runs per request and how they ended, lead time from request to pull request to merge, auto-merged against human-merged pull requests, and human review. Merge and review numbers come from the GitHub App and show as unavailable until it reports them.
+
 ```text
 zt stats [flags]
 ```

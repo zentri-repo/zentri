@@ -158,9 +158,41 @@ Decisions: 0 pending review, 2 approved, 0 rejected, 1 accepted as low risk
   ...
 Model routing: 0 cheap, 0 frontier, 0 on the agent's own model
   ...
+
+Factory, runner runs:
+Runs: 6 for 4 requests, at most 2 for one request
+  ...
+Run outcomes: 4 done, 1 needs a person, 1 failed, 0 lost, 0 running
+  ...
+Runs by credential: 2 on a person's own, 4 on the project's service credential
+  ...
+Run pull requests: 5 opened, 0 waiting for the GitHub App, 0 given up
+  ...
+Request to pull request: median ..., 90th percentile ..., over 5 pull requests
+  ...
+Pull request to merge: median ..., 90th percentile ..., over 3 merges
+  ...
+Merges: 2 auto-merged, 1 merged by a person, 0 merged by a bot, 1 closed unmerged
+  ...
+Human review: unavailable: the GitHub App has reported no review for this project
+  ...
 ```
 
 The numbers above are examples. The same data is at `GET /v1/projects/{project_id}/stats`. See [the CLI reference](/reference/cli/).
+
+### Factory metrics
+
+The factory block counts runner runs (`zentri runner`) and their pull requests. The coordinator knows the runs and when the GitHub App opened each pull request. What happens on GitHub after that comes from the GitHub App, when it runs with a `runs:pr` token: it reports each run pull request's state and the reviews people submit. It sends times, IDs, and kinds only, never logins or text.
+
+| Line | Source |
+| --- | --- |
+| Runs, outcomes, credentials | Runner sessions started in the window. Lost means the coordinator ended a run that went silent or passed its deadline. |
+| Run pull requests | The pull request queue of runs that pushed a branch. |
+| Request to pull request | From the request to the App opening the pull request. |
+| Pull request to merge, request to merge, merges | The App's pull request events. Auto-merged means GitHub's auto-merge was on, from GitHub's own `auto_merge` field, never a guess. |
+| Human review, ready to last approval | The App's review events. Ready to last approval is wall-clock time from ready for review to the last approval a person gave before the merge. It is time waited, not time spent reviewing. |
+
+A line with no data source says `unavailable` and why, never zero. The merge lines stay unavailable until the App has reported an event for the project, and the review lines until it has reported a review, which needs the App subscribed to the **Pull request review** event. In `--json` those fields are `null`. Pull requests merged before the App reported have no merge time.
 
 ## Telemetry
 

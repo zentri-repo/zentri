@@ -48,7 +48,8 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) er
 	log := slog.New(slog.NewJSONHandler(stderr, nil))
 
 	gh := app.NewGitHubClient(cfg.GitHubAPIURL, cfg.AppID, cfg.PrivateKey)
-	h := app.NewHandler(app.HandlerConfig{
+	opening := cfg.PRToken.Reveal() != ""
+	hc := app.HandlerConfig{
 		WebhookSecret: cfg.WebhookSecret,
 		Repos:         cfg.Repos,
 		GitHub:        gh,
@@ -56,7 +57,13 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) er
 		Logger:        log,
 		Automerge:     cfg.AutomergeCheck,
 		AppID:         cfg.AppID,
-	})
+	}
+	if opening {
+		// The App reports run pull request events with the same runs:pr
+		// token it opens them with (ADR-0025).
+		hc.Events = app.NewCoordinatorClient(cfg.ServerURL, cfg.PRToken)
+	}
+	h := app.NewHandler(hc)
 	mux := http.NewServeMux()
 	mux.Handle("/webhook", h)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -78,7 +85,6 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) er
 	defer stop()
 	served := make(chan error, 1)
 	go func() { served <- srv.ListenAndServe() }()
-	opening := cfg.PRToken.Reveal() != ""
 	log.Info("listening", "addr", cfg.Addr, "app_id", cfg.AppID, "repositories", cfg.Repos.Len(),
 		"opens_pull_requests", opening, "automerge_check", cfg.AutomergeCheck, "version", version.Version)
 

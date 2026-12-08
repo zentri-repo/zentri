@@ -579,8 +579,16 @@ want_code 0 stats-lea
 jq -e '.answers_reused == 1 and .time_to_answer.count == 1 and .questions == {open: 0, answered: 2, expired: 0}
     and .decisions.approved == 1 and .decisions.pending == 0' "$tmp/out/stats-lea.out" >/dev/null ||
   fail "zt stats: $(out stats-lea)"
+# No runner ran and no GitHub App reported: the factory counts are zero, and
+# the GitHub numbers are null, never zero (ADR-0025).
+jq -e '.factory.runs.total == 0 and .factory.lead_time.request_to_pr.count == 0
+    and .factory.merges == null and .factory.human_review == null
+    and .factory.lead_time.pr_to_merge == null and .factory.lead_time.request_to_merge == null' \
+  "$tmp/out/stats-lea.out" >/dev/null || fail "zt stats factory: $(out stats-lea)"
 zt_as lea stats-text stats
 want_code 0 stats-text
+grep -q '^Merges: unavailable: the GitHub App has reported no pull request event' "$tmp/out/stats-text.out" ||
+  fail "zt stats factory text: $(out stats-text)"
 sed 's/^/    | /' "$tmp/out/stats-text.out"
 
 # --- 4. zt done refuses uncommitted work -------------------------------------------------

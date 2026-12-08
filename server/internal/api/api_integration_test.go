@@ -315,9 +315,10 @@ func TestAuthorizationEveryRoute(t *testing.T) {
 		"getDispatchSettings":    "1 1 1 1 1 1 0 0 0 0 0",
 		"updateDispatchSettings": "1 1 0 0 0 0 0 0 0 0 0",
 		// Only the GitHub App's runs:pr token opens runner pull requests
-		// (ADR-0019, D3).
-		"leaseRunPullRequests": "0 0 0 0 0 0 0 0 0 0 0",
-		"ackRunPullRequest":    "0 0 0 0 0 0 0 0 0 0 0",
+		// (ADR-0019, D3) and reports what happens to them (ADR-0025).
+		"leaseRunPullRequests":      "0 0 0 0 0 0 0 0 0 0 0",
+		"ackRunPullRequest":         "0 0 0 0 0 0 0 0 0 0 0",
+		"recordRunPullRequestEvent": "0 0 0 0 0 0 0 0 0 0 0",
 		// Every session of the project searches the knowledge base. People
 		// read it, engineers add to it, and a document's author or a lead
 		// removes it (ADR-0024). The document is the owner's.

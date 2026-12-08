@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -114,5 +115,83 @@ func TestEndToEnd(t *testing.T) {
 	out = runs[1]["output"].(map[string]any)
 	if runs[1]["conclusion"] != "failure" || out["title"] != "Zentri merge check could not run" {
 		t.Fatalf("check run = %v, want a failure", runs[1])
+	}
+}
+
+// TestEndToEndReportsRunPullRequestEvents sends a signed merge and a signed
+// review through the real coordinator client. The coordinator gets the
+// runs:pr token and a body of numbers, times and kinds only (ADR-0025).
+func TestEndToEndReportsRunPullRequestEvents(t *testing.T) {
+	const prToken = "zt_i_SENTINELprtoken7"
+	var mu sync.Mutex
+	var bodies []map[string]any
+	coSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/integrations/github/pull-requests/events" ||
+			r.Header.Get("Authorization") != "Bearer "+prToken {
+			http.Error(w, `{"error":{"code":"forbidden","message":"no"}}`, http.StatusForbidden)
+			return
+		}
+		var m map[string]any
+		dec := json.NewDecoder(r.Body)
+		dec.UseNumber()
+		if err := dec.Decode(&m); err != nil {
+			http.Error(w, `{"error":{"code":"invalid","message":"json"}}`, http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		bodies = append(bodies, m)
+		mu.Unlock()
+		_, _ = io.WriteString(w, `{"applied":true}`)
+	}))
+	defer coSrv.Close()
+	base, err := url.Parse(coSrv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := app.NewHandler(app.HandlerConfig{
+		WebhookSecret: app.NewSecret(testSecret),
+		Repos:         testRepos(t),
+		GitHub:        &app.MockGitHub{},
+		Coordinator:   &app.MockCoordinator{},
+		Events:        app.NewCoordinatorClient(base, app.NewSecret(prToken)),
+	})
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	post := func(event string, body []byte) {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodPost, srv.URL, strings.NewReader(string(body)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("X-GitHub-Event", event)
+		req.Header.Set(app.SignatureHeader, sign(testSecret, body))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		h.Wait()
+		if resp.StatusCode != http.StatusAccepted {
+			t.Fatalf("%s status = %d, want 202", event, resp.StatusCode)
+		}
+	}
+	post("pull_request", prEvent(t, "closed", prState(map[string]any{"closed_at": merged, "merged_at": merged,
+		"merged_by": map[string]any{"login": "ana", "type": "User"}, "auto_merge": map[string]any{"merge_method": "squash"}})))
+	post("pull_request_review", reviewEvent(t, "submitted", nil))
+
+	mu.Lock()
+	defer mu.Unlock()
+	want := []string{
+		`{"branch":"zentri/login-abcdef12","number":7,"project_id":"` + testProject + `","state":{"at":"2026-11-20T11:00:00Z","auto_merge":true,"closed_at":"2026-11-20T11:00:00Z","merged_at":"2026-11-20T11:00:00Z","merged_by":"user"}}`,
+		`{"branch":"zentri/login-abcdef12","number":7,"project_id":"` + testProject + `","review":{"id":501,"state":"approved","submitted_at":"2026-11-20T11:00:00Z"}}`,
+	}
+	if len(bodies) != len(want) {
+		t.Fatalf("coordinator got %d events, want %d", len(bodies), len(want))
+	}
+	for i, m := range bodies {
+		b, _ := json.Marshal(m)
+		if string(b) != want[i] {
+			t.Fatalf("event %d =\n%s\nwant\n%s", i, b, want[i])
+		}
 	}
 }

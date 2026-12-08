@@ -321,6 +321,39 @@ const (
 // whose pushed branch gets a pull request.
 var RunPROutcomes = []RunOutcome{RunDone, RunNeedsHuman}
 
+// RunOutcomes mirrors sessions_run_outcome_check.
+var RunOutcomes = []RunOutcome{RunDone, RunFailed, RunNeedsHuman}
+
+// MergeKind is who merged a run pull request (ADR-0025): auto when GitHub
+// auto-merge was on at the merge, human when a person merged by hand, and
+// other for a bot or an unknown account.
+type MergeKind string
+
+// Merge kinds.
+const (
+	MergeAuto  MergeKind = "auto"
+	MergeHuman MergeKind = "human"
+	MergeOther MergeKind = "other"
+)
+
+// MergeKinds mirrors run_pull_requests_merge_kind_check.
+var MergeKinds = []MergeKind{MergeAuto, MergeHuman, MergeOther}
+
+// ReviewState is a human review's state on a run pull request, as GitHub
+// reports it (ADR-0025).
+type ReviewState string
+
+// Review states.
+const (
+	ReviewApproved         ReviewState = "approved"
+	ReviewChangesRequested ReviewState = "changes_requested"
+	ReviewCommented        ReviewState = "commented"
+	ReviewDismissed        ReviewState = "dismissed"
+)
+
+// ReviewStates mirrors run_pr_reviews_state_check.
+var ReviewStates = []ReviewState{ReviewApproved, ReviewChangesRequested, ReviewCommented, ReviewDismissed}
+
 // RetroStatus is the state of a retro_queue row (ADR-0023, E2): pending
 // until the sweep registers its retro intent, then queued, or skipped when
 // registration refused it.
