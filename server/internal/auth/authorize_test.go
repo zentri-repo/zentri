@@ -157,6 +157,7 @@ var expected = map[Action]string{
 	RunnerReport:           "............F.",
 	RunPullRequestsLease:   "..............",
 	RunPullRequestsAck:     "..............",
+	RunPullRequestsEvent:   "..............",
 	RunnerProvidersReport:  "............F.",
 	RunnerMappingSet:       "FFFFF.........",
 	IntentsDispatch:        "FFFF..........",
@@ -433,7 +434,7 @@ func TestRunPullRequestActionsNeedTheRunsPRScope(t *testing.T) {
 	app := Principal{Kind: domain.TokenIntegration, OrgID: f.org, Scopes: []string{ScopeRunsPR}}
 	checker := Principal{Kind: domain.TokenIntegration, OrgID: f.org, Scopes: []string{ScopeChecksRead}}
 	admin := f.principals()["admin-token"]
-	for _, a := range []Action{RunPullRequestsLease, RunPullRequestsAck} {
+	for _, a := range []Action{RunPullRequestsLease, RunPullRequestsAck, RunPullRequestsEvent} {
 		if g := Authorize(app, a, res); g != Full {
 			t.Errorf("%s: the GitHub App got %v", a, g)
 		}

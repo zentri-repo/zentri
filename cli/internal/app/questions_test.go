@@ -527,6 +527,100 @@ func TestStatsSaysOneAnswer(t *testing.T) {
 	}
 }
 
+// The factory section prints each runner metric, and says unavailable,
+// never zero, for a metric with no data source (ADR-0025).
+func TestStatsSaysFactoryMetrics(t *testing.T) {
+	base := func() map[string]any {
+		return map[string]any{
+			"project_id": projectID, "days": 30, "since": "2026-10-25T10:00:00Z", "until": "2026-11-24T10:00:00Z",
+			"time_to_answer": map[string]any{"count": 0}, "skills": []any{},
+			"duplicates_prevented": 0, "conflicts_avoided": 0, "answers_reused": 0, "retros_opened": 0,
+			"questions": map[string]any{"open": 0, "answered": 0, "expired": 0},
+			"decisions": map[string]any{"pending": 0, "approved": 0, "rejected": 0, "auto_accepted": 0},
+			"routing":   map[string]any{"cheap": 0, "frontier": 0, "skipped": 0},
+		}
+	}
+	full := base()
+	full["factory"] = map[string]any{
+		"runs": map[string]any{"total": 5, "requests": 4, "max_per_request": 2,
+			"outcomes":       map[string]any{"done": 1, "needs_human": 1, "failed": 1, "lost": 1, "running": 1, "unknown": 0},
+			"provider_kinds": map[string]any{"user": 4, "service": 1}},
+		"pull_requests": map[string]any{"pending": 1, "opened": 2, "dead": 0},
+		"lead_time": map[string]any{
+			"request_to_pr":    map[string]any{"count": 2, "p50_seconds": 600, "p90_seconds": 3600},
+			"pr_to_merge":      map[string]any{"count": 1, "p50_seconds": 1800, "p90_seconds": 1800},
+			"request_to_merge": map[string]any{"count": 0},
+		},
+		"merges": map[string]any{"auto": 3, "human": 1, "other": 0, "closed_unmerged": 2},
+		"human_review": map[string]any{"merged_with_approval": 1, "merged_without_approval": 3, "reviews": 4,
+			"ready_to_approval": map[string]any{"count": 1, "p50_seconds": 540, "p90_seconds": 540}},
+	}
+	empty := base()
+	empty["factory"] = map[string]any{
+		"runs": map[string]any{"total": 0, "requests": 0, "max_per_request": 0,
+			"outcomes":       map[string]any{"done": 0, "needs_human": 0, "failed": 0, "lost": 0, "running": 0, "unknown": 0},
+			"provider_kinds": map[string]any{"user": 0, "service": 0}},
+		"pull_requests": map[string]any{"pending": 0, "opened": 0, "dead": 0},
+		"lead_time":     map[string]any{"request_to_pr": map[string]any{"count": 0}, "pr_to_merge": nil, "request_to_merge": nil},
+		"merges":        nil, "human_review": nil,
+	}
+	for _, tc := range []struct {
+		name  string
+		stats map[string]any
+		want  []string
+	}{
+		{"full", full, []string{
+			"Runs: 5 for 4 requests, at most 2 for one request\n",
+			"Run outcomes: 1 done, 1 needs a person, 1 failed, 1 lost, 1 running\n",
+			"Runs by credential: 4 on a person's own, 1 on the project's service credential\n",
+			"Run pull requests: 2 opened, 1 waiting for the GitHub App, 0 given up\n",
+			"Request to pull request: median 10m, 90th percentile 1h 0m, over 2 pull requests\n",
+			"Pull request to merge: median 30m, 90th percentile 30m, over 1 merge\n",
+			"Request to merge: none in the window\n",
+			"Merges: 3 auto-merged, 1 merged by a person, 0 merged by a bot, 2 closed unmerged\n",
+			"Human review: 1 merged with an approval, 3 without, 4 reviews\n",
+			"Ready to last approval: median 9m, 90th percentile 9m, over 1 approval\n",
+		}},
+		{"no GitHub events", empty, []string{
+			"Request to pull request: none in the window\n",
+			"Pull request to merge: unavailable: the GitHub App has reported no pull request event",
+			"Merges: unavailable: the GitHub App has reported no pull request event",
+			"Human review: unavailable: the GitHub App has reported no review",
+			"Ready to last approval: unavailable\n",
+		}},
+		{"old coordinator", base(), []string{"Factory metrics: unavailable: the coordinator is older than M9 G\n"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.login()
+			h.api.handle("GET /v1/projects/{id}/stats", reply(200, tc.stats))
+			out, _, err := h.run("stats")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(out, want) {
+					t.Fatalf("stats lack %q:\n%s", want, out)
+				}
+			}
+			if tc.name != "full" && strings.Contains(out, "Merges: 0") {
+				t.Fatalf("an unavailable metric printed as zero:\n%s", out)
+			}
+			out, _, err = h.run("stats", "--json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got any
+			if err := json.Unmarshal([]byte(out), &got); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, asDecoded(t, tc.stats)) {
+				t.Fatalf("--json = %v, want the server's stats %v", got, asDecoded(t, tc.stats))
+			}
+		})
+	}
+}
+
 func TestQuestionAndDecisionJSONIsTheServersObject(t *testing.T) {
 	h := newHarness(t)
 	h.login()

@@ -16,7 +16,7 @@ Create a GitHub App under the organization that owns the repositories.
 - **Webhook secret.** At least 16 bytes. Make one with `openssl rand -hex 32`.
 - **Repository permissions.** Checks: read and write. Pull requests: read, or read and write if the App opens runner pull requests. Metadata: read, which GitHub requires. Nothing else.
 - **Organization and account permissions.** None.
-- **Events.** Pull request and Check run. The App answers `ping` and ignores every other event. Check run makes the Re-run button work.
+- **Events.** Pull request and Check run, and Pull request review if the App reports factory metrics. The App answers `ping` and ignores every other event. Check run makes the Re-run button work.
 - **Where it can be installed.** Only on this account.
 
 Then do the following.
@@ -97,8 +97,8 @@ Put a TLS proxy in front of it, such as Caddy or nginx, and expose only `/webhoo
 
 1. A body over 25 MiB gets 413.
 2. A missing, malformed, or wrong `X-Hub-Signature-256` gets 401. The App checks the signature over the raw body, in constant time, before it parses anything.
-3. `ping` gets 200. Any event other than `pull_request` and `check_run` gets 200 and is ignored.
-4. The actions `opened`, `synchronize`, `reopened`, and `ready_for_review` run the check. Other actions get 200 and are ignored.
+3. `ping` gets 200. Any event other than `pull_request`, `pull_request_review`, and `check_run` gets 200 and is ignored.
+4. The actions `opened`, `synchronize`, `reopened`, and `ready_for_review` run the check. With `-pr-token-file`, any `pull_request` action on a run pull request is also reported first (see [Factory metrics](#factory-metrics)). Other actions get 200 and are ignored.
 5. A payload with a bad repository name, pull request number, ref, commit SHA, or installation ID gets 400.
 6. A `check_run` with the action `rerequested` on `zentri/merge-check`, or on `zentri/automerge-eligible` when that check is on, reruns that one check. The check run must come from this App and name a pull request of this repository whose head is still its commit. Otherwise the App answers 200 and does nothing. GitHub names no pull request for a commit on a fork, so Re-run there does nothing; push instead.
 7. The App answers 202 and runs the check in the background, because GitHub waits only 10 seconds for an answer. It runs at most 4 checks at once. A delivery past that gets 503, and no check run.
@@ -126,3 +126,13 @@ With `-pr-token-file`, the App polls the coordinator every `-poll-interval` for 
 3. It finds the App's installation on that repository, and asks for an installation token narrowed to the repository and to pull requests write and metadata read.
 4. If the branch already has a pull request, open or closed, it reports that one. Otherwise it opens one from the branch onto the default branch, with the coordinator's title and report body, as a draft when the coordinator says so, and with maintainers unable to push to the branch.
 5. It acks the row `opened` with the number and URL, `failed` when GitHub refuses with 422, or `retry` for any other error. The coordinator retries after 1 minute, doubling up to 1 hour, and gives up after 12 attempts. The intent's owner gets the link as the notice `run_pr_opened`.
+
+## Factory metrics
+
+With `-pr-token-file`, the App also reports what happens to run pull requests, for the factory section of `zt stats` ([ADR-0025](../../../docs/adr/0025-factory-metrics.md)). It uses the same `runs:pr` token and needs no new permission. Subscribe the App to the **Pull request review** event for review numbers.
+
+1. It reports only a pull request whose head is a run branch (`zentri/<slug>-<8 hex>`) in the same repository, in a repository the map names. A fork's head, any other branch, and an unmapped repository are not reported.
+2. After every `pull_request` action it posts the state to `POST /v1/integrations/github/pull-requests/events`: GitHub's `updated_at`, `closed_at`, `merged_at`, whether `auto_merge` is set, whether the merger's account is a `User` or a bot, and the ready time for `opened` (not a draft) and `ready_for_review`.
+3. After a `pull_request_review` with the action `submitted` or `dismissed`, by an account of type `User`, it posts the review's ID, state, and `submitted_at`. A pending review, an edit, and a bot's review are not reported.
+4. It sends no login, title, body, comment, or label. A payload missing a time or ID gets 400 for a review; for a `pull_request` the event is not reported and the check still runs.
+5. The report runs in the background within the in-flight cap, before the check. The coordinator answers 404 for a pull request it did not queue, and the App logs that at info and moves on. Redelivering a webhook is safe: the coordinator applies events in GitHub's order and ignores repeats.

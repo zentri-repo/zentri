@@ -619,6 +619,61 @@ type ProjectStats struct {
 	RetrosOpened int `json:"retros_opened"`
 	// Skills are the window's sessions by skill version (ADR-0023).
 	Skills []SkillCounts `json:"skills"`
+	// Factory is the runner metrics (ADR-0025). A coordinator older than
+	// M9 G sends none.
+	Factory *FactoryStats `json:"factory,omitempty"`
+}
+
+// Dist is a duration distribution in seconds. The percentiles are absent
+// when Count is zero.
+type Dist struct {
+	Count      int      `json:"count"`
+	P50Seconds *float64 `json:"p50_seconds,omitempty"`
+	P90Seconds *float64 `json:"p90_seconds,omitempty"`
+}
+
+// FactoryStats is the runner metrics. A nil section has no data source yet:
+// the GitHub App has reported no event of that kind for the project.
+type FactoryStats struct {
+	Runs struct {
+		Total         int `json:"total"`
+		Requests      int `json:"requests"`
+		MaxPerRequest int `json:"max_per_request"`
+		Outcomes      struct {
+			Done       int `json:"done"`
+			NeedsHuman int `json:"needs_human"`
+			Failed     int `json:"failed"`
+			Lost       int `json:"lost"`
+			Running    int `json:"running"`
+			Unknown    int `json:"unknown"`
+		} `json:"outcomes"`
+		ProviderKinds struct {
+			User    int `json:"user"`
+			Service int `json:"service"`
+		} `json:"provider_kinds"`
+	} `json:"runs"`
+	PullRequests struct {
+		Pending int `json:"pending"`
+		Opened  int `json:"opened"`
+		Dead    int `json:"dead"`
+	} `json:"pull_requests"`
+	LeadTime struct {
+		RequestToPR    Dist  `json:"request_to_pr"`
+		PRToMerge      *Dist `json:"pr_to_merge"`
+		RequestToMerge *Dist `json:"request_to_merge"`
+	} `json:"lead_time"`
+	Merges *struct {
+		Auto           int `json:"auto"`
+		Human          int `json:"human"`
+		Other          int `json:"other"`
+		ClosedUnmerged int `json:"closed_unmerged"`
+	} `json:"merges"`
+	HumanReview *struct {
+		MergedWithApproval    int  `json:"merged_with_approval"`
+		MergedWithoutApproval int  `json:"merged_without_approval"`
+		Reviews               int  `json:"reviews"`
+		ReadyToApproval       Dist `json:"ready_to_approval"`
+	} `json:"human_review"`
 }
 
 // SkillCounts are the window's sessions that ran one skill version, the

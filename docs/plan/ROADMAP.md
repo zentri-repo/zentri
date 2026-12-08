@@ -297,13 +297,15 @@ Decided by the owner on 2026-12-02:
   - [x] F1 built on 2026-12-07 ([ADR-0024](../adr/0024-curated-knowledge-base.md)). `zentri_search_context` and `zt context search` rank a project's accepted decisions, answered questions, latest PRDs and documents in one union query, by cosine when the model matches and by trigrams otherwise. `zt context add | ls | show | rm` manage documents of at most 64 KiB, redacted before they are stored or embedded, with their author and a `context.add` or `context.remove` audit row. Engineers add; the author or a lead removes. PRD revisions gain embeddings (migration 00025). Threats T96 to T99.
   - [x] F2 built on 2026-12-07 ([ADR-0024, F2 as built](../adr/0024-curated-knowledge-base.md#f2-as-built)). Each session may receive a project-set number of bytes of knowledge-base results, 64 KiB by default, 0 to 1 MiB, set by a lead with `zt context budget set`. Results are a ranked prefix that fits, with a note when the budget held some back, and a spent session is answered without a search. The charge is locked per session. `zt status` shows bytes used and the items served, and `GET /v1/sessions/{session_id}/context-usage` serves them to the owner, viewers and above, and the session itself. Migration 00026. Threats T100 to T103.
   - [ ] Not done: the Slack add action, chunking, and a re-embed sweep.
-- [ ] G. Factory metrics. `zt stats` gains:
+- [~] G. Factory metrics. `zt stats` gains:
   - lead time from request to pull request to merge;
   - auto-merged against human-merged pull requests;
   - human review minutes, runs per request, outcomes;
   - runs by provider kind.
 
   Spend reports across projects stay `ee/`.
+  - [x] Built on 2026-12-07 ([ADR-0025](../adr/0025-factory-metrics.md)). Sessions keep the runner's outcome (`run_outcome`, backfilled from the audit log). With its `runs:pr` token, the GitHub App reports each run pull request's state after every `pull_request` action, and people's reviews, to `POST /v1/integrations/github/pull-requests/events`: times, `auto_merge`, the merger's account kind and review IDs, never text. The coordinator keeps only pull requests it queued, orders states by GitHub's `updated_at`, treats a merge as final and keys reviews by ID, at most 200 a pull request (migration 00027). `zt stats` and the stats API gain `factory`: runs, requests, outcomes and provider kinds; pull requests by status; request to pull request to merge as median and 90th percentile; auto, human and other merges; and human review, defined as wall-clock time from ready for review to the last approval before merge. A GitHub number the App has not reported is `null` and prints as unavailable. Threats T104 to T109.
+  - [ ] Not done: no real GitHub installation has reported an event, and the owner must subscribe the App to Pull request review ([NEEDS.md](NEEDS.md)). Pull requests merged before the App reports have no merge facts; nothing backfills from GitHub's API.
 
 ## Known limitations and stubs
 

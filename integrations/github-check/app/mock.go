@@ -108,3 +108,27 @@ func (m *MockCoordinator) Calls() []MockMergeCheck {
 	defer m.mu.Unlock()
 	return slices.Clone(m.calls)
 }
+
+// MockEvents is an in-memory PREvents. It returns Err and records every
+// event.
+type MockEvents struct {
+	Err error
+
+	mu     sync.Mutex
+	events []RunPREvent
+}
+
+// RecordPullRequestEvent implements PREvents.
+func (m *MockEvents) RecordPullRequestEvent(_ context.Context, ev RunPREvent) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.events = append(m.events, ev)
+	return m.Err
+}
+
+// Events returns the recorded events in order.
+func (m *MockEvents) Events() []RunPREvent {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.events)
+}

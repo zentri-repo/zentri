@@ -2491,6 +2491,37 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         "429": { $ref: "#/components/responses/TooMany" }
+  /v1/integrations/github/pull-requests/events:
+    post:
+      operationId: recordRunPullRequestEvent
+      tags: [runners]
+      summary: Report a GitHub event on a run pull request (the GitHub App, runs:pr)
+      description: |
+        The App sends one call per verified `pull_request` or
+        `pull_request_review` webhook on a run branch (ADR-0025). The pull
+        request must be one the coordinator queued: the project and branch
+        match a row in the token's org, and the number matches once the row
+        is acked. Anything else gets 404. State events apply in the order of
+        GitHub's `updated_at`, and a merge is final. Reviews are kept by
+        GitHub review ID, at most 200 per pull request, with no login or
+        text. A repeat returns `applied: false`. A merge is audited as
+        `run.pull_request` with outcome `merged`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RunPREventInput" }
+      responses:
+        "200":
+          description: Whether the event changed anything.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunPREventResult" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
   /v1/admin/license:
     get:
       operationId: getLicense
@@ -4265,7 +4296,7 @@ components:
     ProjectStats:
       type: object
       required: [project_id, days, since, until, duplicates_prevented, conflicts_avoided, answers_reused,
-                 time_to_answer, questions, decisions, routing, retros_opened, skills]
+                 time_to_answer, questions, decisions, routing, retros_opened, skills, factory]
       properties:
         project_id: { type: string, format: uuid }
         days: { type: integer }
@@ -4316,6 +4347,85 @@ components:
               sessions: { type: integer, minimum: 0 }
               repeat_questions: { type: integer, minimum: 0, description: "Those sessions' questions answered by reuse." }
               refused_claims: { type: integer, minimum: 0, description: "Those sessions' refused claim requests, from requester-side claim_conflict notices." }
+        factory: { $ref: "#/components/schemas/FactoryStats" }
+    Dist:
+      type: object
+      required: [count]
+      description: Durations in seconds. The percentiles are absent when count is 0.
+      properties:
+        count: { type: integer, minimum: 0 }
+        p50_seconds: { type: number }
+        p90_seconds: { type: number }
+    FactoryStats:
+      type: object
+      required: [runs, pull_requests, lead_time, merges, human_review]
+      description: Runner metrics (ADR-0025). A null section has no data source yet, which is not zero.
+      properties:
+        runs:
+          type: object
+          required: [total, requests, max_per_request, outcomes, provider_kinds]
+          description: Runner sessions started in the window.
+          properties:
+            total: { type: integer, minimum: 0 }
+            requests: { type: integer, minimum: 0, description: "Intents those runs ran for." }
+            max_per_request: { type: integer, minimum: 0 }
+            outcomes:
+              type: object
+              required: [done, needs_human, failed, lost, running, unknown]
+              properties:
+                done: { type: integer, minimum: 0 }
+                needs_human: { type: integer, minimum: 0 }
+                failed: { type: integer, minimum: 0 }
+                lost: { type: integer, minimum: 0, description: "Ended by the coordinator for silence or the deadline." }
+                running: { type: integer, minimum: 0 }
+                unknown: { type: integer, minimum: 0, description: "Ended before outcomes were kept, with no audit entry." }
+            provider_kinds:
+              type: object
+              required: [user, service]
+              properties:
+                user: { type: integer, minimum: 0 }
+                service: { type: integer, minimum: 0 }
+        pull_requests:
+          type: object
+          required: [pending, opened, dead]
+          description: Run pull requests queued in the window, by status now.
+          properties:
+            pending: { type: integer, minimum: 0 }
+            opened: { type: integer, minimum: 0 }
+            dead: { type: integer, minimum: 0 }
+        lead_time:
+          type: object
+          required: [request_to_pr, pr_to_merge, request_to_merge]
+          properties:
+            request_to_pr: { $ref: "#/components/schemas/Dist" }
+            pr_to_merge:
+              description: Null until the App has reported a pull request event for the project.
+              oneOf: [{ $ref: "#/components/schemas/Dist" }, { type: "null" }]
+            request_to_merge:
+              description: Null until the App has reported a pull request event for the project.
+              oneOf: [{ $ref: "#/components/schemas/Dist" }, { type: "null" }]
+        merges:
+          description: Run pull requests merged or closed in the window. Null until the App has reported a pull request event for the project.
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [auto, human, other, closed_unmerged]
+              properties:
+                auto: { type: integer, minimum: 0, description: "GitHub auto-merge was on at the merge." }
+                human: { type: integer, minimum: 0, description: "A person merged by hand." }
+                other: { type: integer, minimum: 0, description: "A bot merged without auto-merge." }
+                closed_unmerged: { type: integer, minimum: 0 }
+        human_review:
+          description: Run pull requests merged in the window. Null until the App has reported a review for the project.
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [merged_with_approval, merged_without_approval, reviews, ready_to_approval]
+              properties:
+                merged_with_approval: { type: integer, minimum: 0 }
+                merged_without_approval: { type: integer, minimum: 0 }
+                reviews: { type: integer, minimum: 0, description: "Human reviews submitted in the window." }
+                ready_to_approval: { $ref: "#/components/schemas/Dist" }
     RetroSignals:
       type: object
       required: [questions, repeat_questions, claim_conflicts, unclaimed_edits, failed_checks]
@@ -4490,6 +4600,40 @@ components:
       properties:
         status: { $ref: "#/components/schemas/RunPRStatus" }
         next_attempt_at: { type: string, format: date-time, description: "When a pending row is due again." }
+    RunPREventInput:
+      type: object
+      required: [project_id, branch, number]
+      additionalProperties: false
+      description: Exactly one of state and review.
+      properties:
+        project_id: { type: string, format: uuid }
+        branch: { type: string, pattern: "^zentri/[a-z0-9-]{1,200}-[0-9a-f]{8}$" }
+        number: { type: integer, minimum: 1 }
+        state:
+          type: object
+          required: [at, auto_merge]
+          additionalProperties: false
+          properties:
+            at: { type: string, format: date-time, description: "GitHub's updated_at. Orders the events." }
+            ready_at: { type: string, format: date-time, description: "When the pull request was ready for review, if this event shows it." }
+            closed_at: { type: string, format: date-time }
+            merged_at: { type: string, format: date-time, description: "Needs closed_at and merged_by." }
+            merged_by: { type: string, enum: [user, bot] }
+            auto_merge: { type: boolean, description: "GitHub auto-merge is on." }
+        review:
+          type: object
+          required: [id, state, submitted_at]
+          additionalProperties: false
+          description: A review by a person. The App drops reviews by bots.
+          properties:
+            id: { type: integer, format: int64, minimum: 1 }
+            state: { type: string, enum: [approved, changes_requested, commented, dismissed] }
+            submitted_at: { type: string, format: date-time }
+    RunPREventResult:
+      type: object
+      required: [applied]
+      properties:
+        applied: { type: boolean }
     LicenseFile:
       type: object
       required: [v, kid, claims, sig]

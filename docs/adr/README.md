@@ -30,3 +30,4 @@ To propose a decision, copy `template.md` to the next free number, set the statu
 | [0022](0022-automerge-eligibility.md) | Auto-merge eligibility: a second, fail-closed check that a lead turns on, with budgets CI reports | Accepted (M9 slice C; the GitHub App does not run the eligibility check yet) |
 | [0023](0023-workflow-skills-and-retro.md) | Workflow skills: three skills in every kit, repo-local overrides, and a skill version on each session | Accepted (M9 slice E1; the E2 retro is not built) |
 | [0024](0024-curated-knowledge-base.md) | Curated knowledge base: one ranked query over four project sources, and documents people add | Accepted (M9 slice F1) |
+| [0025](0025-factory-metrics.md) | Factory metrics: run outcomes the coordinator keeps, and pull request facts the GitHub App reports | Accepted (M9 slice G; no real GitHub installation has reported yet) |

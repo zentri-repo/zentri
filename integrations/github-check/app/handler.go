@@ -43,6 +43,9 @@ type HandlerConfig struct {
 	Automerge bool
 	// AppID, when set, is the only App whose check runs a Re-run reruns.
 	AppID int64
+	// Events, when set, takes what happens to run pull requests: their
+	// state and human reviews (ADR-0025). It needs the runs:pr token.
+	Events PREvents
 }
 
 // Handler serves GitHub webhooks. It answers within GitHub's 10-second
@@ -57,6 +60,7 @@ type Handler struct {
 	jobs        sync.WaitGroup
 	automerge   bool
 	appID       int64
+	events      PREvents
 }
 
 // NewHandler returns a webhook handler.
@@ -78,6 +82,7 @@ func NewHandler(cfg HandlerConfig) *Handler {
 		slots:       make(chan struct{}, n),
 		automerge:   cfg.Automerge,
 		appID:       cfg.AppID,
+		events:      cfg.Events,
 	}
 }
 
@@ -133,6 +138,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, "pong")
 	case "pull_request":
 		h.pullRequest(w, log, body)
+	case "pull_request_review":
+		h.review(w, log, body)
 	case "check_run":
 		h.checkRun(w, log, body)
 	default:
@@ -147,6 +154,11 @@ func (h *Handler) refuse(w http.ResponseWriter, log *slog.Logger, err error) {
 }
 
 func (h *Handler) pullRequest(w http.ResponseWriter, log *slog.Logger, body []byte) {
+	report, err := h.runPREvent(log, "pull_request", body)
+	if err != nil {
+		// The check may still run; only the report is dropped.
+		log.Warn("pull request event not reported", "reason", err.Error())
+	}
 	pr, handled, err := parsePullRequest(body)
 	if err != nil {
 		log.Warn("pull_request refused", "reason", err.Error())
@@ -154,6 +166,10 @@ func (h *Handler) pullRequest(w http.ResponseWriter, log *slog.Logger, body []by
 		return
 	}
 	if !handled {
+		if report != nil {
+			h.spawn(w, log, report)
+			return
+		}
 		log.Debug("pull_request ignored", "action", cleanLine(pr.Action, 64))
 		reply(w, http.StatusOK, "ignored")
 		return
@@ -162,7 +178,73 @@ func (h *Handler) pullRequest(w http.ResponseWriter, log *slog.Logger, body []by
 	if h.automerge {
 		checks = append(checks, AutomergeCheckName)
 	}
-	h.start(w, log, pr, checks)
+	h.start(w, log, pr, checks, report)
+}
+
+// review reports a person's review of a run pull request.
+func (h *Handler) review(w http.ResponseWriter, log *slog.Logger, body []byte) {
+	report, err := h.runPREvent(log, "pull_request_review", body)
+	switch {
+	case err != nil:
+		log.Warn("pull_request_review refused", "reason", err.Error())
+		reply(w, http.StatusBadRequest, "invalid pull_request_review event")
+	case report == nil:
+		log.Debug("pull_request_review ignored")
+		reply(w, http.StatusOK, "ignored")
+	default:
+		h.spawn(w, log, report)
+	}
+}
+
+// runPREvent returns the job that reports a run pull request event, or nil
+// when the App does not report it: reporting is off, the event is not about
+// a run pull request, or the repository maps to no project.
+func (h *Handler) runPREvent(log *slog.Logger, event string, body []byte) (func(), error) {
+	if h.events == nil {
+		return nil, nil
+	}
+	d, ok, err := parseRunPREvent(event, body)
+	if err != nil || !ok {
+		return nil, err
+	}
+	project, mapped := h.repos.Project(d.Repo)
+	if !mapped {
+		return nil, nil
+	}
+	d.Event.ProjectID = project
+	log = log.With("repo", d.Repo.String(), "pull_request", d.Event.Number, "action", cleanLine(d.Action, 64), "project_id", project)
+	return func() {
+		ctx, cancel := context.WithTimeout(context.Background(), postTimeout)
+		defer cancel()
+		err := h.events.RecordPullRequestEvent(ctx, d.Event)
+		var refused *RefusedError
+		switch {
+		case errors.As(err, &refused) && refused.Status == http.StatusNotFound:
+			log.Info("pull request event not reported: the coordinator did not queue this pull request")
+		case err != nil:
+			log.Error("pull request event not reported", "error", err)
+		default:
+			log.Info("pull request event reported", "event", event)
+		}
+	}, nil
+}
+
+// spawn runs job in the background, within the in-flight cap.
+func (h *Handler) spawn(w http.ResponseWriter, log *slog.Logger, job func()) {
+	select {
+	case h.slots <- struct{}{}:
+	default:
+		log.Warn("too many jobs in flight; redeliver the webhook to run this one")
+		reply(w, http.StatusServiceUnavailable, "busy")
+		return
+	}
+	h.jobs.Add(1)
+	go func() {
+		defer h.jobs.Done()
+		defer func() { <-h.slots }()
+		job()
+	}()
+	reply(w, http.StatusAccepted, "accepted")
 }
 
 // checkRun handles Re-run on one of the App's check runs. It runs that one
@@ -193,11 +275,12 @@ func (h *Handler) checkRun(w http.ResponseWriter, log *slog.Logger, body []byte)
 		reply(w, http.StatusOK, "ignored")
 		return
 	}
-	h.start(w, log, rr.PullRequest, []string{rr.Check})
+	h.start(w, log, rr.PullRequest, []string{rr.Check}, nil)
 }
 
-// start runs checks for pr in the background, within the in-flight cap.
-func (h *Handler) start(w http.ResponseWriter, log *slog.Logger, pr PullRequest, checks []string) {
+// start runs checks for pr in the background, within the in-flight cap,
+// after report when there is one.
+func (h *Handler) start(w http.ResponseWriter, log *slog.Logger, pr PullRequest, checks []string, report func()) {
 	log = log.With("repo", pr.Repo.String(), "pull_request", pr.Number, "head_sha", pr.HeadSHA, "action", pr.Action)
 	project, ok := h.repos.Project(pr.Repo)
 	if !ok {
@@ -206,20 +289,12 @@ func (h *Handler) start(w http.ResponseWriter, log *slog.Logger, pr PullRequest,
 		return
 	}
 	log = log.With("project_id", project)
-	select {
-	case h.slots <- struct{}{}:
-	default:
-		log.Warn("too many checks in flight; redeliver the webhook to run this one")
-		reply(w, http.StatusServiceUnavailable, "busy")
-		return
-	}
-	h.jobs.Add(1)
-	go func() {
-		defer h.jobs.Done()
-		defer func() { <-h.slots }()
+	h.spawn(w, log, func() {
+		if report != nil {
+			report()
+		}
 		h.check(log, pr, project, checks)
-	}()
-	reply(w, http.StatusAccepted, "accepted")
+	})
 }
 
 // check lists the pull request's files once, runs each check, and creates
