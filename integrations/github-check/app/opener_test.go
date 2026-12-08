@@ -121,7 +121,7 @@ func TestOpenPullRequestCreates(t *testing.T) {
 		t.Fatalf("token calls = %+v", toks)
 	}
 	perms, _ := json.Marshal(toks[0].body["permissions"])
-	if string(perms) != `{"metadata":"read","pull_requests":"write"}` {
+	if string(perms) != `{"contents":"read","metadata":"read","pull_requests":"write"}` {
 		t.Fatalf("opener token permissions = %s", perms)
 	}
 }

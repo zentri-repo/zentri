@@ -56,8 +56,10 @@ const (
 )
 
 var tokenPermissions = map[tokenScope]map[string]string{
-	scopeCheck:  {"checks": "write", "pull_requests": "read", "metadata": "read"},
-	scopeOpener: {"pull_requests": "write", "metadata": "read"},
+	scopeCheck: {"checks": "write", "pull_requests": "read", "metadata": "read"},
+	// GitHub answers 422 to a pull request whose head branch the token
+	// cannot read, so the opener needs contents read.
+	scopeOpener: {"pull_requests": "write", "contents": "read", "metadata": "read"},
 }
 
 var userAgent = "zentri-github-check/" + version.Version
