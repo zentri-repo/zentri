@@ -14,7 +14,7 @@ Create a GitHub App under the organization that owns the repositories.
 
 - **Webhook URL.** `https://<host>/webhook`, served through a TLS proxy (see below).
 - **Webhook secret.** At least 16 bytes. Make one with `openssl rand -hex 32`.
-- **Repository permissions.** Checks: read and write. Pull requests: read, or read and write if the App opens runner pull requests. Metadata: read, which GitHub requires. Nothing else.
+- **Repository permissions.** Checks: read and write. Pull requests: read, or read and write if the App opens runner pull requests. Contents: read, only if the App opens runner pull requests, because GitHub refuses a pull request from a branch the App cannot read. Metadata: read, which GitHub requires. Nothing else.
 - **Organization and account permissions.** None.
 - **Events.** Pull request and Check run, and Pull request review if the App reports factory metrics. The App answers `ping` and ignores every other event. Check run makes the Re-run button work.
 - **Where it can be installed.** Only on this account.
@@ -123,7 +123,7 @@ With `-pr-token-file`, the App polls the coordinator every `-poll-interval` for 
 
 1. It checks that the branch is the session's own, `zentri/<slug>-<last 8 characters of the session ID>`. Any other branch fails the row.
 2. It looks up the one repository the repo map names for the row's project. A project that no repository or several map to is retried, so a fix to the map takes effect.
-3. It finds the App's installation on that repository, and asks for an installation token narrowed to the repository and to pull requests write and metadata read.
+3. It finds the App's installation on that repository, and asks for an installation token narrowed to the repository and to pull requests write, contents read, and metadata read.
 4. If the branch already has a pull request, open or closed, it reports that one. Otherwise it opens one from the branch onto the default branch, with the coordinator's title and report body, as a draft when the coordinator says so, and with maintainers unable to push to the branch.
 5. It acks the row `opened` with the number and URL, `failed` when GitHub refuses with 422, or `retry` for any other error. The coordinator retries after 1 minute, doubling up to 1 hour, and gives up after 12 attempts. The intent's owner gets the link as the notice `run_pr_opened`.
 
