@@ -164,7 +164,10 @@ securityContext:
 networkPolicy:
   enabled: false
   # Peers allowed to reach the coordinator's port, as NetworkPolicyPeer
-  # items. Empty allows any source.
+  # items. Empty allows any source. Factory runners run on VMs, not in the
+  # chart; when they reach the Service directly, add their subnet:
+  #   - ipBlock:
+  #       cidr: 10.30.0.0/24
   ingressFrom: []
   # More egress rules for the coordinator, as NetworkPolicyEgressRule items:
   # your own database, a hosted model API, or an OTLP collector. DNS and the

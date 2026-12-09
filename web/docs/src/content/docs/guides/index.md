@@ -36,6 +36,7 @@ Every user brings their own agent credentials. Zentri never collects, proxies, s
 | [Calibrating dedup thresholds](/guides/calibrating-dedup/) | Measure and set the thresholds that decide when two tasks are duplicates. |
 | [Writing OpenShell policies](/guides/openshell-policies/) | Change and check the sandbox policy that limits what an agent can reach. |
 | [Backups](/guides/backups/) | Back up and restore the coordinator's Postgres, its secrets, and the audit chain. |
+| [Running a factory runner](/guides/factory-runner/) | Set up a Linux VM that runs dispatched intents in OpenShell and pushes the branch. |
 
 ## Before any guide
 

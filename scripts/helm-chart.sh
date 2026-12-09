@@ -125,6 +125,9 @@ test_chart() {
   check "annotation numbers and booleans render as strings" grep -qF -- '"prometheus.io/port": "8080"' <<<"$out"
   check "Ingress annotation numbers render as strings" grep -qF -- '"nginx.ingress.kubernetes.io/proxy-read-timeout": "3600"' <<<"$out"
 
+  out=$(render -f "$chart/ci/runner-values.yaml")
+  check "ingressFrom lets the runners' subnet in" grep -qF -- 'cidr: 10.30.0.0/24' <<<"$out"
+
   out=$(render -f "$chart/ci/database-url-values.yaml")
   check "an image digest replaces the tag" grep -qF -- 'image: ghcr.io/zentri-repo/zentri-server@sha256:0000' <<<"$out"
   check "values given as values land in one Secret" [ "$(count '^kind: Secret$' "$out")" = 1 ]

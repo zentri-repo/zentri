@@ -456,3 +456,31 @@ func TestLoadConfig(t *testing.T) {
 		}
 	}
 }
+
+// TestExampleConfig loads the runner guide's example config, and checks that
+// the example systemd unit reads it and may write to its clones.
+func TestExampleConfig(t *testing.T) {
+	dir := filepath.Join("..", "..", "..", "examples", "runner")
+	c, err := LoadConfig(filepath.Join(dir, "runner.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	unit, err := os.ReadFile(filepath.Join(dir, "zentri-runner.service"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(unit), "zt runner run --config /etc/zentri/runner.json\n") {
+		t.Error("the unit does not run zt runner run with /etc/zentri/runner.json")
+	}
+	var writable []string
+	for line := range strings.Lines(string(unit)) {
+		if rest, ok := strings.CutPrefix(line, "ReadWritePaths="); ok {
+			writable = strings.Fields(rest)
+		}
+	}
+	for name, clone := range c.Projects {
+		if !slices.ContainsFunc(writable, func(w string) bool { return clone == w || strings.HasPrefix(clone, w+"/") }) {
+			t.Errorf("projects[%q] = %s is outside the unit's ReadWritePaths %v", name, clone, writable)
+		}
+	}
+}

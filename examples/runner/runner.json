@@ -1,0 +1,9 @@
+{
+  "server": "https://zentri.example.com",
+  "runner_id": "00000000-0000-4000-8000-000000000000",
+  "token_file": "/etc/zentri/runner.token",
+  "projects": {
+    "acme": "/srv/zentri/clones/acme"
+  },
+  "providers": ["anthropic-team", "github-acme"]
+}

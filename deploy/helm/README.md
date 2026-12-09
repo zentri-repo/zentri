@@ -52,11 +52,15 @@ With your own Postgres, make the roles and a Secret first. The docs page has the
 | `service`, `ingress` | How the coordinator is reached. |
 | `resources`, `strategy` | One replica with `Recreate`. Do not change the strategy to `RollingUpdate`. |
 | `podSecurityContext`, `securityContext` | Non-root, read-only root file system, every capability dropped, seccomp `RuntimeDefault`. |
-| `networkPolicy` | One NetworkPolicy per pod. Add your database and model hosts to `extraEgress`. |
+| `networkPolicy` | One NetworkPolicy per pod. Add your database and model hosts to `extraEgress`, and factory runners that reach the Service directly to `ingressFrom`. |
 | `postgresql` | The evaluation Postgres, a one-pod StatefulSet. Not for production. |
 | `ollama` | Ollama for local models. Off by default. |
 
 The chart has no default for any secret. A value given as `value` lands in one Secret the chart makes, and in Helm's release record. Prefer `existingSecret`.
+
+## Factory runners
+
+The chart runs no factory runner (ADR-0019). A runner starts Docker containers through its OpenShell gateway, which in a pod needs privileged mode or Docker in Docker and gives the agent's sandbox a path to the node. Run each runner on a VM of its own; the [runner guide](../../web/docs/src/content/docs/guides/factory-runner.md) sets one up. With `networkPolicy.enabled`, runners that come through the ingress controller are let in by its `ingressFrom` entry; runners that reach a `LoadBalancer` Service with `externalTrafficPolicy: Local` need their subnet as an `ipBlock` in `ingressFrom`. `zentri/ci/runner-values.yaml` is that setup.
 
 ## Pull Ollama models
 
@@ -76,7 +80,7 @@ For the LLM steps on the same Ollama, set `models.llmBaseURL` to `http://zentri-
 | `zentri/values.yaml`, `zentri/values.schema.json` | The settings and their schema |
 | `zentri/templates/` | The objects, `_helpers.tpl` and the checks that refuse bad values, and `NOTES.txt` |
 | `zentri/files/postgres-init/` | Byte copies of `deploy/postgres/init`, which the evaluation Postgres runs on its first start |
-| `zentri/ci/` | Three sets of values that the checks render: your own Postgres from Secrets, your own Postgres from values, and the evaluation Postgres with Ollama and an Ingress |
+| `zentri/ci/` | Four sets of values that the checks render: your own Postgres from Secrets, your own Postgres from values, the evaluation Postgres with Ollama and an Ingress, and a NetworkPolicy that lets factory runners in |
 
 When you change `deploy/postgres/init`, copy the change to `zentri/files/postgres-init`. `make lint-helm` fails until they match.
 

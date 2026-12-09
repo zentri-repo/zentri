@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Apache-2.0
+# Render test: a coordinator that factory runners on VMs reach. Runners go
+# through the ingress controller or, with a LoadBalancer that keeps the
+# client address, straight to the Service from their own subnet. Not real
+# credentials.
+database:
+  url: postgres://zentri_coordinator:ci-app-password@db.example.internal:5432/zentri?sslmode=require
+  migrateUrl: postgres://zentri:ci-owner-password@db.example.internal:5432/zentri?sslmode=require
+dataKey:
+  value: ci-data-key-not-a-real-key
+networkPolicy:
+  enabled: true
+  ingressFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: ingress-nginx
+    # The runner VMs' subnet.
+    - ipBlock:
+        cidr: 10.30.0.0/24
+  extraEgress:
+    - to:
+        - ipBlock:
+            cidr: 10.20.0.0/16
+      ports:
+        - port: 5432
+          protocol: TCP

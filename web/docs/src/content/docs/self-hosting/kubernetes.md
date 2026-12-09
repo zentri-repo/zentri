@@ -143,7 +143,7 @@ helm install zentri deploy/helm/zentri --namespace zentri \
   --wait
 ```
 
-Keep the settings in a values file for real installs. `deploy/helm/zentri/values.yaml` documents every setting, and `deploy/helm/zentri/ci/` has three complete examples.
+Keep the settings in a values file for real installs. `deploy/helm/zentri/values.yaml` documents every setting, and `deploy/helm/zentri/ci/` has four complete examples.
 
 The chart refuses to render, with a message, when it has no database, when it has both a database and `postgresql.enabled`, when a secret is given both ways, or when a setting name is misspelled.
 
@@ -264,6 +264,25 @@ networkPolicy:
 
 Your network plugin must enforce NetworkPolicy. Without that, the objects exist and nothing is blocked.
 
+## Factory runners
+
+The chart runs no [factory runner](/guides/factory-runner/). A runner starts Docker containers through its OpenShell gateway, which in a pod needs privileged mode or Docker in Docker and gives the agent's sandbox a path to the node. Run each runner on a VM of its own instead.
+
+The runner and its sandboxes call the coordinator's URL over HTTPS. Through an Ingress, they arrive from the ingress controller, which `ingressFrom` already lets in. Through a `LoadBalancer` Service that keeps the client's address (`externalTrafficPolicy: Local`), add the runners' subnet:
+
+```yaml
+networkPolicy:
+  enabled: true
+  ingressFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: ingress-nginx
+    - ipBlock:
+        cidr: 10.30.0.0/24
+```
+
+`deploy/helm/zentri/ci/runner-values.yaml` is this setup, rendered and linted in CI.
+
 ## Local models with Ollama
 
 `ollama.enabled=true` runs `ollama/ollama:0.40.19` with its models on a 20Gi volume. With `models.embedder=ollama` and no `models.embedBaseURL`, the coordinator uses it. Pull the models into it once it runs:
@@ -304,6 +323,7 @@ helm uninstall zentri --namespace zentri
 - The evaluation Postgres is for evaluation only. It has no backups and no TLS.
 - `make e2e-helm` installs the chart on kind with the evaluation Postgres. No managed Kubernetes, managed Postgres, Ingress controller or Ollama in a cluster has been tested.
 - The chart has no `PodDisruptionBudget` and no `HorizontalPodAutoscaler`, since it runs one replica.
+- The chart runs no factory runner. See [Factory runners](#factory-runners).
 
 ## Related
 
