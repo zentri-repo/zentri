@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Coordinator, CoordinatorError, SlackUser } from '../coordinator.js';
 import type { Logger } from '../log.js';
-import type { PendingRequests } from '../pending.js';
+import type { ContextDraft, Pending, PendingRequest } from '../pending.js';
 import type { Message, Reply, SlackApi } from '../slack.js';
 
 export interface Deps {
   readonly coordinator: Coordinator;
   readonly slack: SlackApi;
-  readonly pending: PendingRequests;
+  readonly pending: Pending<PendingRequest>;
+  readonly drafts: Pending<ContextDraft>;
   readonly log: Logger;
 }
 

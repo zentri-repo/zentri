@@ -24,6 +24,7 @@ import (
 	"zentri.dev/zentri/server/internal/decisions"
 	"zentri.dev/zentri/server/internal/domain"
 	"zentri.dev/zentri/server/internal/intents"
+	"zentri.dev/zentri/server/internal/kb"
 	"zentri.dev/zentri/server/internal/questions"
 	"zentri.dev/zentri/server/internal/ratelimit"
 	"zentri.dev/zentri/server/internal/runners"
@@ -508,6 +509,65 @@ func TestDelegatedLeadApprovesDecision(t *testing.T) {
 		t.Fatalf("request log = %q", line)
 	}
 	for _, leak := range []string{bot.Token, comment, "U0LENA"} {
+		if strings.Contains(logs, leak) {
+			t.Errorf("the logs hold %q", leak)
+		}
+	}
+}
+
+// A linked engineer adds a Slack message to the knowledge base through the
+// bot (ADR-0024 F3). The document and its audit row name the engineer, and
+// the request log shows the bot. A linked requester and an unlinked Slack
+// user are refused, and nobody removes a document through the bot.
+func TestSlackUserAddsContext(t *testing.T) {
+	w := testdb.NewWorld(t)
+	p := w.Project(t, "web")
+	ben := w.User(t, "ben", domain.RoleEngineer)
+	rita := w.User(t, "rita", domain.RoleRequester)
+	bot := slackBot(t, w)
+	linkSlack(t, w, bot, ben, "T0ACME:U0BEN")
+	linkSlack(t, w, bot, rita, "T0ACME:U0RITA")
+	path := "/v1/projects/" + p.ID.String() + "/context"
+	text := "The staging database restarts every Sunday at 02:00 UTC."
+	body := map[string]any{"title": "Staging restarts", "body": "Added from Slack by @ben.\n\n" + text}
+
+	res := asSlack(t, w, bot.Token, "T0ACME:U0BEN", "POST", path, body)
+	wantStatus(t, res, http.StatusCreated, "")
+	var doc kb.Document
+	res.JSON(t, &doc)
+	if doc.Author.Handle != "ben" || doc.ProjectID != p.ID || doc.Title != "Staging restarts" || doc.Redacted {
+		t.Fatalf("added = %s", res.Body)
+	}
+	var actorKind, actor string
+	if err := w.Owner.QueryRow(testdb.Ctx(t), `SELECT actor_kind, actor_id::text FROM audit_log
+		WHERE action = 'context.add' AND target_id = $1`, doc.ID.String()).Scan(&actorKind, &actor); err != nil {
+		t.Fatal(err)
+	}
+	if actorKind != "user" || actor != ben.P.UserID.String() {
+		t.Fatalf("add audit actor = %s %s, want ben", actorKind, actor)
+	}
+
+	w.Clock.Advance(time.Second)
+	wantStatus(t, asSlack(t, w, bot.Token, "T0ACME:U0RITA", "POST", path, body), http.StatusForbidden, "forbidden")
+	wantStatus(t, asSlack(t, w, bot.Token, "T0ACME:U0NOBODY", "POST", path, body), http.StatusForbidden, "slack_user_not_linked")
+	w.Clock.Advance(time.Second)
+	wantStatus(t, asSlack(t, w, bot.Token, "T0ACME:U0BEN", "DELETE", path+"/"+doc.ID.String(), nil),
+		http.StatusForbidden, "forbidden")
+	if n := count(t, w, `SELECT count(*) FROM context_documents WHERE project_id = $1`, p.ID); n != 1 {
+		t.Fatalf("documents = %d, want 1", n)
+	}
+
+	logs := w.Logs.String()
+	var line string
+	for l := range strings.SplitSeq(logs, "\n") {
+		if strings.Contains(l, `"route":"/v1/projects/{project_id}/context"`) && strings.Contains(l, `"status":201`) {
+			line = l
+		}
+	}
+	if !strings.Contains(line, `"via":"slack"`) || !strings.Contains(line, `"token_id":"`+bot.P.TokenID.String()+`"`) {
+		t.Fatalf("request log = %q", line)
+	}
+	for _, leak := range []string{bot.Token, text, "U0BEN"} {
 		if strings.Contains(logs, leak) {
 			t.Errorf("the logs hold %q", leak)
 		}

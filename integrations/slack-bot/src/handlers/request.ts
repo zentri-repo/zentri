@@ -107,7 +107,7 @@ export async function handleResolve(deps: Deps, input: ResolveInput, ack: Ack): 
     logOutcome(deps, { requestId: input.requestId, action, outcome: taken.reason });
     return;
   }
-  const { request } = taken;
+  const request = taken.value;
   const registered = await deps.coordinator.registerIntent(input.user, {
     projectId: request.projectId,
     prompt: request.prompt,

@@ -7,7 +7,7 @@ import { Coordinator, type SlackUser } from '../../src/coordinator.js';
 import { startFakeSlack, type FakeSlack } from '../../src/fake/server.js';
 import type { Deps } from '../../src/handlers/deps.js';
 import { jsonLogger } from '../../src/log.js';
-import { PendingRequests } from '../../src/pending.js';
+import { Pending } from '../../src/pending.js';
 import { webSlackApi } from '../../src/slack.js';
 import { startFakeCoordinator, type FakeCoordinator } from './fake-coordinator.js';
 
@@ -61,7 +61,8 @@ export async function startHarness(): Promise<Harness> {
         responseOrigin: new URL(slack.url).origin,
         timeoutMs: 2000,
       }),
-      pending: new PendingRequests(),
+      pending: new Pending(),
+      drafts: new Pending(),
       log,
     },
     coordinator,

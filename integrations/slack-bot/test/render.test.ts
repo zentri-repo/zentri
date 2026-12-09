@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { RESOLUTIONS, type IntentCheck } from '../src/coordinator.js';
 import { renderDelivery } from '../src/outbox.js';
 import {
   ACTION,
   answerModal,
+  CONTEXT_SHORTCUT,
   choicesMessage,
   decisionMessage,
   LIMITS,
@@ -275,5 +277,16 @@ describe('runner notices', () => {
     expect(heading('done')).toContain('finished your work');
     expect(heading('needs_human')).toContain('needs a person');
     expect(heading('failed')).toContain('could not finish');
+  });
+});
+
+describe('manifest.yaml', () => {
+  it('declares the message shortcut the bot listens for', () => {
+    const manifest = readFileSync(new URL('../manifest.yaml', import.meta.url), 'utf8');
+    expect(manifest).toMatch(
+      new RegExp(
+        `- name: Add to Zentri context\\n\\s+type: message\\n\\s+callback_id: ${CONTEXT_SHORTCUT}\\n`,
+      ),
+    );
   });
 });

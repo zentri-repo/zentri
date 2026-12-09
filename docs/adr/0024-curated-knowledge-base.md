@@ -72,7 +72,27 @@ Built on 2026-12-07. A project caps how many bytes of knowledge-base results eac
 
 7. **Who reads it.** `GET /v1/sessions/{session_id}/context-usage` (`session_context.read`) answers the session's own token, its owner, and viewers and above in the session's org, the same rule as reading the session. Another session's token is 403. `zt status` reads it for each live session it lists and prints the bytes used of the limit, the item count, and the five newest items with kind, short ID, bytes and a title cut to 120 characters; `zt status SESSION` lists them all. A viewer already reads the session and could run the same search, so the list tells a viewer nothing the role could not read.
 
-8. **Left out.** The Slack action that adds a message as a document, chunking long documents with bulk ingestion through the same path, and a sweep that re-embeds rows of an old model stay unbuilt. Bulk ingestion of Slack, Teams or transcripts stays out, as the owner decided.
+8. **Left out.** Chunking long documents with bulk ingestion through the same path, and a sweep that re-embeds rows of an old model, stay unbuilt. F3 built the Slack action that adds a message as a document. Bulk ingestion of Slack, Teams or transcripts stays out, as the owner decided.
+
+### F3 as built
+
+Built on 2026-12-09. A linked engineer adds one Slack message to a project's knowledge base on purpose, with the message shortcut "Add to Zentri context".
+
+1. **The shortcut.** `manifest.yaml` declares a message shortcut with callback ID `zentri_add_context`. It needs no scope beyond `commands`. A Slack app made from an older manifest gets it only once the manifest is applied again.
+
+2. **What the bot keeps.** The bot reads only the message's text. Files, attachments, the channel and the timestamps are dropped when the payload is parsed. Mentions keep their label and lose their Slack ID, so `<@U…>` becomes `@someone` and `<#C…|ops>` becomes `#ops`. A link keeps its label and URL. A message with no text is refused at once and opens no modal.
+
+3. **Held in memory.** The text waits in the bot's memory under a random key, the same store `/zentri request` uses. It lives 15 minutes and only the person who used the shortcut can take it. It is never logged. The modal's `private_metadata` holds only the key.
+
+4. **The modal.** It lists the person's projects from `GET /v1/projects` and a one-line title. The title starts as the message's first line with text, cut to 200 bytes on a character boundary, or "Slack message" if there is none. A blank title or one over 200 bytes keeps the modal open with the reason.
+
+5. **The document.** The body is the line `Added from Slack by @<handle>.`, a blank line, then the text. The handle is the person's Zentri handle from `GET /v1/me`, never a Slack name or ID. The document holds no Slack IDs, channel, timestamps or permalinks. The bot sends `POST /v1/projects/{project_id}/context` with the bot token and the verified Slack user, so the coordinator's secret scan redacts the text before it is stored or embedded, as for any document.
+
+6. **Who may add.** `context.add` joins the actions a delegated principal may take (ADR-0010 section 3.4). Its own rule still applies to the linked person, so an engineer, lead or admin adds and a requester or viewer is refused. The audit row names the person, and the request log adds `via=slack` and the bot's token ID. No other action joins the list, so the bot still cannot read, search or remove a document.
+
+7. **Size.** A body over 64 KiB is refused with a reason and never cut. The bot checks the text when the shortcut runs and the whole body before it sends it. A 413 or 422 from the coordinator, such as a body that grows past the limit once its secrets are redacted, is shown in plain words.
+
+8. **Replies.** Every outcome goes only to the person, as an ephemeral message through the shortcut's `response_url`. Success names the project and the title, and says so when a secret was redacted. Each refusal says why: not linked, only an engineer or above may add, too large, or Zentri not reachable.
 
 ## Consequences
 

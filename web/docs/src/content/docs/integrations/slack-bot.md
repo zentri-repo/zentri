@@ -20,7 +20,7 @@ The bot decides nothing. It translates between Slack and the coordinator's REST 
 - **Messages to Slack.** The coordinator writes each notice for a linked user to an outbox: questions, decisions, someone watching your work instead of starting a duplicate, a duplicate escalated to you as a lead, and queued work whose blocker ended. The bot leases rows, posts them as direct messages from the app, and acknowledges each one. The coordinator deletes a delivery's row 30 days after it was queued.
 - **The coordinator never calls Slack** and holds no Slack credential. Only the bot holds the Slack tokens.
 
-A linked user acting through Slack can only read projects, check and register work, read and answer questions, read and review decisions, and unlink. Everything else is denied through Slack: tokens, users, invites, sessions, claims, the merge check, and MCP. Work asked for from Slack never starts an agent. It waits in the queue.
+A linked user acting through Slack can only read projects, check and register work, read and answer questions, read and review decisions, add a message to the knowledge base as an engineer or above, and unlink. Everything else is denied through Slack: tokens, users, invites, sessions, claims, the merge check, and MCP. Work asked for from Slack never starts an agent. It waits in the queue.
 
 ## What people can do
 
@@ -30,6 +30,7 @@ A linked user acting through Slack can only read projects, check and register wo
 | `/zentri request <project> <what you need>` | Checks the request against work in progress. New work is registered and waits in the queue. Matching work shows the matches and a button for each choice the coordinator allows. |
 | **Answer** on a question | Opens a form. Your answer goes to the agent that asked. |
 | **Approve** or **Reject** on a decision | Records your review. The message shows the outcome in place of the buttons. |
+| **Add to Zentri context** on a message | Opens a form to pick a project and a one-line title, then adds the message's text to that project's knowledge base as you. Only engineers and above may add. The document starts "Added from Slack by @your-handle." and holds no Slack IDs, channel or time. Files and attachments are left out, and a message over 64 KiB is refused. Secrets are redacted before the text is stored. A private reply says how it went. |
 | `/zentri unlink` | Removes the link. |
 | `/zentri help` | Lists the commands. |
 
@@ -146,7 +147,8 @@ On the coordinator, `ZENTRI_SLACK_RETRY_BASE` sets the first retry delay of a fa
 - **A row leased before you unlink** may still post once.
 - **The per-user limit trusts the bot.** It is keyed by the Slack user the bot names. A bot host in an attacker's hands can name a new user for each call, so there the bot token's limit, 10 a second with bursts of 30, is the only cap on link-code guesses.
 - **A rare link race.** Two codes for one Zentri user, redeemed at the same instant from two Slack accounts, can refuse the second with `slack_user_linked` although that account is free. A new code links it.
-- **Pending work requests live in the bot's memory** for 15 minutes. A button clicked after that, or after a bot restart, is refused. Ask again.
+- **Pending work requests live in the bot's memory** for 15 minutes. A button clicked after that, or after a bot restart, is refused. Ask again. A message held for **Add to Zentri context** lives there for 15 minutes too, for its author only, and is never logged.
+- **An app made from an older manifest** has no **Add to Zentri context** shortcut. Apply `manifest.yaml` again in the app's settings.
 
 ## Related pages
 

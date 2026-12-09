@@ -528,3 +528,32 @@ func TestDelegatedDispatchFollowsTheDispatchRule(t *testing.T) {
 		}
 	}
 }
+
+func TestDelegatedContextAddFollowsTheAddRule(t *testing.T) {
+	f := newFixture()
+	res := Resource{OrgID: f.org, ProjectID: f.project, OwnerUserID: f.owner}
+	bot := Principal{TokenID: uuid.New(), Kind: domain.TokenIntegration, OrgID: f.org, Scopes: []string{ScopeSlackActAsVerifiedUser}}
+	for _, c := range []struct {
+		name string
+		p    Principal
+		want Grant
+	}{
+		{"lead", Delegate(bot, uuid.New(), "lead", domain.RoleLead), Full},
+		{"engineer", Delegate(bot, uuid.New(), "eng", domain.RoleEngineer), Full},
+		{"requester", Delegate(bot, uuid.New(), "req", domain.RoleRequester), Deny},
+		{"viewer", Delegate(bot, uuid.New(), "view", domain.RoleViewer), Deny},
+	} {
+		if g := Authorize(c.p, ContextAdd, res); g != c.want {
+			t.Errorf("delegated %s add got %v, want %v", c.name, g, c.want)
+		}
+	}
+	// Removing stays out of reach, even for the document's author or a lead.
+	for _, p := range []Principal{
+		Delegate(bot, f.owner, "owner", domain.RoleEngineer),
+		Delegate(bot, uuid.New(), "lead", domain.RoleLead),
+	} {
+		if g := Authorize(p, ContextRemove, res); g != Deny {
+			t.Errorf("delegated %s remove got %v, want Deny", p.Handle, g)
+		}
+	}
+}

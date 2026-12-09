@@ -2,10 +2,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { handleCommand } from '../src/handlers/commands.js';
+import { handleContextShortcut, handleContextSubmit } from '../src/handlers/context.js';
+import type { Deps } from '../src/handlers/deps.js';
 import { handleReview } from '../src/handlers/decisions.js';
 import { handleDispatch } from '../src/handlers/dispatch.js';
 import { handleAnswerClick, handleAnswerSubmit } from '../src/handlers/questions.js';
 import { handleResolve } from '../src/handlers/request.js';
+import { type ContextDraft, Pending } from '../src/pending.js';
 import type { Message } from '../src/slack.js';
 import { ALICE, BOB, type Harness, noAck, startHarness } from './support/harness.js';
 
@@ -405,5 +408,246 @@ describe('questions', () => {
 
     expect(viewAcks).toEqual([`Too many requests. Try again in ${String(seconds)} s.`]);
     expect(h.slack.calls()).toEqual([]);
+  });
+});
+
+describe('add to Zentri context', () => {
+  // A Slack message as Slack sends it: a mention, an escaped character and a link.
+  const SLACK_TEXT =
+    'Staging restarts every Sunday at 02:00 UTC.\nAsk <@U0OTHER001> before a deploy &amp; read <https://status.example.com|the status page>.';
+  const PLAIN_TEXT =
+    'Staging restarts every Sunday at 02:00 UTC.\nAsk @someone before a deploy & read the status page (https://status.example.com).';
+  const contextPath = '/v1/projects/p1/context';
+
+  const OpenedView = z.object({
+    trigger_id: z.string(),
+    view: z.object({
+      callback_id: z.string(),
+      private_metadata: z.string(),
+      blocks: z.array(
+        z.object({
+          block_id: z.string().optional(),
+          element: z
+            .object({
+              initial_value: z.string().optional(),
+              options: z.array(z.object({ value: z.string() })).optional(),
+            })
+            .optional(),
+        }),
+      ),
+    }),
+  });
+
+  function openedView() {
+    return OpenedView.parse(h.slack.calls().find((call) => call.method === 'views.open')?.args);
+  }
+
+  function shortcut({
+    text = SLACK_TEXT,
+    deps = h.deps,
+  }: { text?: string; deps?: Deps } = {}): Promise<void> {
+    return handleContextShortcut(
+      deps,
+      { user: ALICE, requestId: 'req-1', triggerId: 'trigger-1', responseUrl, text },
+      noAck,
+    );
+  }
+
+  async function submit({
+    key = openedView().view.private_metadata,
+    user = ALICE,
+    title = 'Staging restarts',
+    deps = h.deps,
+  }: { key?: string; user?: typeof ALICE; title?: string; deps?: Deps } = {}) {
+    const acks: (string | undefined)[] = [];
+    await handleContextSubmit(
+      deps,
+      { user, requestId: 'req-2', key, projectId: 'p1', title },
+      (error) => {
+        acks.push(error);
+        return Promise.resolve();
+      },
+    );
+    return acks;
+  }
+
+  function routeAdd(redacted = false) {
+    h.coordinator.route('GET', '/v1/me', {
+      status: 200,
+      body: { token_id: 't1', kind: 'integration', org_id: 'o1', handle: 'alice', scopes: [] },
+    });
+    h.coordinator.route('POST', contextPath, ({ body }) => ({
+      status: 201,
+      body: {
+        id: 'd1',
+        project_id: 'p1',
+        title: z.object({ title: z.string() }).parse(body).title,
+        bytes: 100,
+        author: { handle: 'alice' },
+        redacted,
+        embedded: true,
+        created_at: '2026-12-09T10:00:00Z',
+      },
+    }));
+  }
+
+  const posts = () => h.coordinator.requests.filter((request) => request.method === 'POST');
+
+  beforeEach(() => {
+    routeProjects();
+  });
+
+  it('holds the message and opens a modal with the projects and a title', async () => {
+    await shortcut();
+
+    const { trigger_id, view } = openedView();
+    expect(trigger_id).toBe('trigger-1');
+    expect(view.callback_id).toBe('zentri_context_view');
+    expect(view.private_metadata).toMatch(/^[A-Za-z0-9_-]{24}$/);
+    const project = view.blocks.find((block) => block.block_id === 'project');
+    expect(project?.element?.options).toEqual([expect.objectContaining({ value: 'p1' })]);
+    const title = view.blocks.find((block) => block.block_id === 'title');
+    expect(title?.element?.initial_value).toBe('Staging restarts every Sunday at 02:00 UTC.');
+    expect(h.coordinator.requests.map((request) => request.path)).toEqual(['/v1/projects']);
+    expect(h.logs.join('')).not.toContain('Sunday');
+  });
+
+  it('cuts the title to 200 bytes without splitting a character', async () => {
+    await shortcut({ text: `${'é'.repeat(150)}\nmore` });
+
+    const title = openedView().view.blocks.find((block) => block.block_id === 'title');
+    expect(title?.element?.initial_value).toBe('é'.repeat(100));
+  });
+
+  it('adds the message as the linked user, with no Slack IDs, and says so to that user', async () => {
+    routeAdd();
+    await shortcut();
+    const acks = await submit();
+
+    expect(acks).toEqual([undefined]);
+    const [added] = posts();
+    expect(added).toMatchObject({
+      path: contextPath,
+      slackUser: 'T0TEAM0001:U0ALICE001',
+      body: { title: 'Staging restarts', body: `Added from Slack by @alice.\n\n${PLAIN_TEXT}` },
+    });
+    expect(JSON.stringify(added?.body)).not.toMatch(/U0|C0FAKE|1700000000/);
+    expect(lastReply()).toMatchObject({ response_type: 'ephemeral', replace_original: false });
+    expect(lastReply().text).toBe('Added *Staging restarts* to the knowledge base of *web*.');
+    const logs = h.logs.join('');
+    for (const leak of ['Sunday', 'deploy', 'status.example.com', 'U0OTHER001']) {
+      expect(logs).not.toContain(leak);
+    }
+    expect(logs).toContain('"action":"context_add","outcome":"ok"');
+  });
+
+  it('notes a redacted secret', async () => {
+    routeAdd(true);
+    await shortcut();
+    await submit();
+
+    expect(JSON.stringify(lastReply().blocks)).toContain('redacted it before storing it');
+  });
+
+  it('refuses a message with no text and opens no modal', async () => {
+    await shortcut({ text: '  \n ' });
+
+    expect(h.slack.calls().map((call) => call.method)).toEqual(['response_url']);
+    expect(lastReply().text).toContain('no text to add');
+    expect(h.coordinator.requests).toEqual([]);
+  });
+
+  it('refuses a message over 64 KiB without a call, and never cuts it', async () => {
+    await shortcut({ text: 'é'.repeat(33_000) });
+
+    expect(h.slack.calls().map((call) => call.method)).toEqual(['response_url']);
+    expect(lastReply().text).toContain('too large');
+    expect(h.coordinator.requests).toEqual([]);
+  });
+
+  it('refuses a message the header pushes over 64 KiB, before it adds anything', async () => {
+    routeAdd();
+    await shortcut({ text: 'a'.repeat(64 * 1024 - 10) });
+    await submit();
+
+    expect(posts()).toEqual([]);
+    expect(lastReply().text).toContain('too large');
+  });
+
+  it.each([
+    [403, 'forbidden', 'Only an engineer or above may add to the knowledge base.'],
+    [413, 'body_too_large', 'too large for the knowledge base'],
+    [
+      422,
+      'invalid_request',
+      'Zentri could not add this message: the document is too long once its secrets are redacted',
+    ],
+    [403, 'slack_user_not_linked', 'not linked'],
+  ])('shows a %i %s refusal to the user only', async (status, code, says) => {
+    routeAdd();
+    h.coordinator.route('POST', contextPath, {
+      status,
+      body: {
+        error: {
+          code,
+          message: 'the document is too long once its secrets are redacted; shorten it',
+        },
+      },
+    });
+    await shortcut();
+    const acks = await submit();
+
+    expect(acks).toEqual([undefined]);
+    expect(lastReply()).toMatchObject({ response_type: 'ephemeral' });
+    expect(lastReply().text).toContain(says);
+  });
+
+  it('tells an unlinked user how to link, and opens no modal', async () => {
+    h.coordinator.route('GET', '/v1/projects', {
+      status: 403,
+      body: { error: { code: 'slack_user_not_linked', message: 'not linked' } },
+    });
+    await shortcut();
+
+    expect(h.slack.calls().map((call) => call.method)).toEqual(['response_url']);
+    expect(lastReply().text).toContain('zt slack link');
+  });
+
+  it('refuses a submit by another user, and keeps the message for its owner', async () => {
+    routeAdd();
+    await shortcut();
+    const key = openedView().view.private_metadata;
+
+    expect(await submit({ key, user: BOB })).toEqual([
+      'Only the person who used the shortcut can add this message.',
+    ]);
+    expect(posts()).toEqual([]);
+    expect(await submit({ key })).toEqual([undefined]);
+    expect(posts()).toHaveLength(1);
+  });
+
+  it('refuses a submit after 15 minutes', async () => {
+    routeAdd();
+    let now = 1_700_000_000_000;
+    const deps: Deps = { ...h.deps, drafts: new Pending<ContextDraft>({ now: () => now }) };
+    await shortcut({ deps });
+    now += 15 * 60_000;
+
+    expect(await submit({ deps })).toEqual([
+      'This expired. Use Add to Zentri context on the message again.',
+    ]);
+    expect(posts()).toEqual([]);
+  });
+
+  it('keeps the modal open for a blank title, and the message stays held', async () => {
+    routeAdd();
+    await shortcut();
+
+    expect(await submit({ title: '   ' })).toEqual(['Write a title first.']);
+    expect(await submit({ title: 'é'.repeat(101) })).toEqual([
+      'The title holds at most 200 bytes.',
+    ]);
+    expect(await submit()).toEqual([undefined]);
+    expect(posts()).toHaveLength(1);
   });
 });

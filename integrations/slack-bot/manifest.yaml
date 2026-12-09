@@ -35,6 +35,13 @@ features:
       description: Link your account, ask for work, or get help
       usage_hint: link <code> | request <project> <what you need> | unlink | help
       should_escape: false
+  shortcuts:
+    # A message shortcut adds one message to a project's knowledge base
+    # (ADR-0024 F3). It needs no scope beyond commands.
+    - name: Add to Zentri context
+      type: message
+      callback_id: zentri_add_context
+      description: Add this message to a project's knowledge base
 oauth_config:
   scopes:
     bot:

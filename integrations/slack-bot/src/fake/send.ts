@@ -60,13 +60,46 @@ export function actionBody({
   });
 }
 
+/** shortcutBody is a message shortcut on a message with text, as Slack sends it. */
+export function shortcutBody({
+  team,
+  user,
+  responseUrl,
+  callbackId = 'zentri_add_context',
+  text,
+  channel = 'C0FAKE0000',
+  ts = '1700000000.000200',
+}: Actor & { callbackId?: string; text: string; channel?: string; ts?: string }): string {
+  return payloadBody({
+    type: 'message_action',
+    team: { id: team },
+    user: { id: user, team_id: team },
+    api_app_id: 'A0FAKE0000',
+    callback_id: callbackId,
+    trigger_id: `trigger-${randomUUID()}`,
+    response_url: responseUrl,
+    action_ts: ts,
+    message_ts: ts,
+    channel: { id: channel },
+    message: { type: 'message', user: 'U0AUTHOR00', ts, text },
+  });
+}
+
+export type ViewValues = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+
 export function viewBody({
   team,
   user,
   callbackId = 'zentri_answer_view',
   metadata,
-  value,
-}: Omit<Actor, 'responseUrl'> & { callbackId?: string; metadata: string; value: string }): string {
+  value = '',
+  values = { answer: { text: { type: 'plain_text_input', value } } },
+}: Omit<Actor, 'responseUrl'> & {
+  callbackId?: string;
+  metadata: string;
+  value?: string;
+  values?: ViewValues;
+}): string {
   return payloadBody({
     type: 'view_submission',
     team: { id: team },
@@ -78,7 +111,7 @@ export function viewBody({
       type: 'modal',
       callback_id: callbackId,
       private_metadata: metadata,
-      state: { values: { answer: { text: { type: 'plain_text_input', value } } } },
+      state: { values },
     },
   });
 }
