@@ -8,7 +8,7 @@ import { type Config, ConfigError, loadConfig } from './config.js';
 import { Coordinator } from './coordinator.js';
 import { jsonLogger, type Logger } from './log.js';
 import { runOutbox } from './outbox.js';
-import { PendingRequests } from './pending.js';
+import { Pending } from './pending.js';
 import { HttpReceiver } from './receiver.js';
 import { webSlackApi } from './slack.js';
 import { RequestVerifier } from './verify.js';
@@ -64,7 +64,7 @@ async function main(): Promise<void> {
   });
   const app = createApp({
     config,
-    deps: { coordinator, slack, pending: new PendingRequests(), log },
+    deps: { coordinator, slack, pending: new Pending(), drafts: new Pending(), log },
     receiver: receiverFor(config, log),
   });
 

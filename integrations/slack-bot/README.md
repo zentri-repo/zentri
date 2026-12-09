@@ -13,6 +13,7 @@ The bot decides nothing. It sends each request to the coordinator as the Slack u
 | **Answer** on a question | Opens a form. Your answer goes to the agent that asked, and the message shows it. |
 | **Approve** or **Reject** on a decision | Records your review. The message shows the outcome in place of the buttons. |
 | **Dispatch** on a queued request | Sends the request to a factory runner as you ([ADR-0019](../../docs/adr/0019-factory-runner.md#slack-dispatch-as-built)). Only leads get the button, and the coordinator still checks that you may dispatch it. The message shows "Dispatched" in place of the button, or a private reply says why it could not. |
+| **Add to Zentri context** on a message | Opens a form to pick one of your projects and a one-line title, then adds the message's text to that project's knowledge base as you ([ADR-0024](../../docs/adr/0024-curated-knowledge-base.md#f3-as-built)). Only engineers and above may add. The document starts "Added from Slack by @your-handle." and holds no Slack IDs, channel or time. Files and attachments are left out, and a message over 64 KiB is refused. The coordinator redacts secrets before it stores the text. The bot holds the text for 15 minutes, for you only, and never logs it. A private reply says how it went. |
 | `/zentri unlink` | Removes the link. |
 | `/zentri help` | Lists the commands. |
 

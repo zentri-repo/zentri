@@ -82,6 +82,7 @@ The Slack bot ([ADR-0010](../adr/0010-slack-bot.md)) needs these to run in a rea
 | --- | --- |
 | A test Slack workspace where you may install apps | You create the app there. |
 | The Slack app, created from `integrations/slack-bot/manifest.yaml` and installed to the workspace | Slack. First set the request URLs. For Socket Mode, change the lines that the manifest's comments name. |
+| For a Slack app created before M9 slice F3: `manifest.yaml` applied again in the app's settings | Slack. The message shortcut "Add to Zentri context" is new in the manifest, and an existing app does not show it until then. It needs no new scope. |
 | The bot token (`xoxb-`) | A `0600` file named in `SLACK_BOT_TOKEN_FILE`. |
 | For Socket Mode, opt-in with `SLACK_MODE=socket`: an app-level token (`xapp-`) with the scope `connections:write` | A `0600` file named in `SLACK_APP_TOKEN_FILE`. |
 | For HTTP mode, the default: the signing secret, and a public HTTPS URL that reaches the bot's `/slack/events` | The secret goes in a `0600` file named in `SLACK_SIGNING_SECRET_FILE`. The URL goes in the manifest's slash command `url` and `settings.interactivity.request_url`. |

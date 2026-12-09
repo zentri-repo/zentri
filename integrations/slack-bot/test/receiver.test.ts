@@ -3,7 +3,7 @@ import type { App } from '@slack/bolt';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { createApp } from '../src/app.js';
-import { actionBody, commandBody, send, viewBody } from '../src/fake/send.js';
+import { actionBody, commandBody, send, shortcutBody, viewBody } from '../src/fake/send.js';
 import { HttpReceiver } from '../src/receiver.js';
 import { questionMessage } from '../src/render.js';
 import { RequestVerifier } from '../src/verify.js';
@@ -216,6 +216,79 @@ describe('HTTP receiver end to end', () => {
     await vi.waitFor(() => {
       expect(h.slack.calls().map((call) => call.method)).toContain('chat.update');
     });
+  });
+
+  it('adds a message to the knowledge base from the shortcut over signed HTTP', async () => {
+    h.coordinator.route('GET', '/v1/projects', {
+      status: 200,
+      body: { projects: [{ id: 'p1', name: 'web' }] },
+    });
+    const who = actor();
+    const shortcut = await post(
+      shortcutBody({ ...who, text: 'Deploys freeze on Fridays.\nAsk <@U0LEAD0001> first.' }),
+    );
+    expect([shortcut.status, shortcut.body]).toEqual([200, '']);
+    const opened = await vi.waitFor(() => {
+      const call = h.slack.calls().find((candidate) => candidate.method === 'views.open');
+      if (call === undefined) {
+        throw new Error('waiting for views.open');
+      }
+      return z
+        .object({ view: z.object({ callback_id: z.string(), private_metadata: z.string() }) })
+        .parse(call.args);
+    });
+    expect(opened.view.callback_id).toBe('zentri_context_view');
+
+    h.coordinator.route('GET', '/v1/me', {
+      status: 200,
+      body: { token_id: 't1', kind: 'integration', org_id: 'o1', handle: 'alice', scopes: [] },
+    });
+    h.coordinator.route('POST', '/v1/projects/p1/context', {
+      status: 201,
+      body: { id: 'd1', title: 'Deploy freeze', redacted: false, author: { handle: 'alice' } },
+    });
+    const values = {
+      project: { project: { type: 'static_select', selected_option: { value: 'p1' } } },
+      title: { title: { type: 'plain_text_input', value: ' ' } },
+    };
+    const blank = await post(
+      viewBody({
+        team: TEAM,
+        user: ALICE.userId,
+        callbackId: 'zentri_context_view',
+        metadata: opened.view.private_metadata,
+        values,
+      }),
+    );
+    expect(JSON.parse(blank.body)).toEqual({
+      response_action: 'errors',
+      errors: { title: 'Write a title first.' },
+    });
+
+    const submitted = await post(
+      viewBody({
+        team: TEAM,
+        user: ALICE.userId,
+        callbackId: 'zentri_context_view',
+        metadata: opened.view.private_metadata,
+        values: {
+          ...values,
+          title: { title: { type: 'plain_text_input', value: 'Deploy freeze' } },
+        },
+      }),
+    );
+    expect([submitted.status, submitted.body]).toEqual([200, '']);
+    const reply = await nextReply(1);
+    expect(reply.text).toBe('Added *Deploy freeze* to the knowledge base of *web*.');
+    expect(h.coordinator.requests.at(-1)).toMatchObject({
+      path: '/v1/projects/p1/context',
+      slackUser: `${TEAM}:${ALICE.userId}`,
+      body: {
+        title: 'Deploy freeze',
+        body: 'Added from Slack by @alice.\n\nDeploys freeze on Fridays.\nAsk @someone first.',
+      },
+    });
+    expect(h.logs.join('')).not.toContain('Fridays');
   });
 
   it('answers 404 for a request no listener acknowledges', async () => {

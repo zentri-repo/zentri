@@ -8,6 +8,7 @@ import {
   type Decision,
   type Dispatched,
   type IntentCheck,
+  type Project,
   type Question,
   type Resolution,
 } from './coordinator.js';
@@ -23,6 +24,10 @@ export const LIMITS = {
   answer: 2048,
   viewError: 150,
   candidates: 3,
+  options: 100,
+  optionText: 75,
+  contextTitle: 200,
+  preview: 300,
 } as const;
 
 export const ACTION = {
@@ -38,6 +43,17 @@ export const ANSWER_VIEW = {
   callbackId: 'zentri_answer_view',
   blockId: 'answer',
   actionId: 'text',
+} as const;
+
+/** CONTEXT_SHORTCUT is the callback ID of the message shortcut in manifest.yaml. */
+export const CONTEXT_SHORTCUT = 'zentri_add_context';
+
+export const CONTEXT_VIEW = {
+  callbackId: 'zentri_context_view',
+  projectBlockId: 'project',
+  projectActionId: 'project',
+  titleBlockId: 'title',
+  titleActionId: 'title',
 } as const;
 
 const RESOLVE_PREFIX = 'zentri_resolve:';
@@ -483,6 +499,100 @@ export function answerModal({
     ],
   };
 }
+
+export function contextModal({
+  projects,
+  title,
+  preview,
+  metadata,
+}: {
+  projects: readonly Project[];
+  title: string;
+  preview: string;
+  metadata: string;
+}): ModalView {
+  const options = projects.slice(0, LIMITS.options).map((project) => ({
+    text: plain(project.name, LIMITS.optionText),
+    value: project.id,
+  }));
+  const [only] = options;
+  return {
+    type: 'modal',
+    callback_id: CONTEXT_VIEW.callbackId,
+    private_metadata: metadata,
+    title: plain('Add to Zentri', LIMITS.modalTitle),
+    submit: plain('Add', LIMITS.modalTitle),
+    close: plain('Cancel', LIMITS.modalTitle),
+    blocks: [
+      plainSection(truncate(preview, LIMITS.preview)),
+      context(['Zentri adds the text of this message. Files and attachments are left out.']),
+      {
+        type: 'input',
+        block_id: CONTEXT_VIEW.projectBlockId,
+        label: plain('Project', 2000),
+        element: {
+          type: 'static_select',
+          action_id: CONTEXT_VIEW.projectActionId,
+          options,
+          ...(options.length === 1 && only !== undefined ? { initial_option: only } : {}),
+        },
+      },
+      {
+        type: 'input',
+        block_id: CONTEXT_VIEW.titleBlockId,
+        label: plain('Title', 2000),
+        element: {
+          type: 'plain_text_input',
+          action_id: CONTEXT_VIEW.titleActionId,
+          initial_value: title,
+          max_length: LIMITS.contextTitle,
+        },
+      },
+    ],
+  };
+}
+
+export function contextAddedMessage({
+  projectName,
+  title,
+  redacted,
+}: {
+  projectName: string;
+  title: string;
+  redacted: boolean;
+}): Message {
+  const text = `Added *${safe(title, 300)}* to the knowledge base of *${safe(projectName, 100)}*.`;
+  return {
+    text,
+    blocks: [
+      markdownSection(text),
+      ...(redacted
+        ? [context(['Zentri found a secret in the message and redacted it before storing it.'])]
+        : []),
+    ],
+  };
+}
+
+export function contextRefusalMessage(error: CoordinatorError): Message {
+  if (error.kind !== 'refused') {
+    return refusalMessage(error);
+  }
+  switch (error.status) {
+    case 403:
+      return noticeMessage('Only an engineer or above may add to the knowledge base.');
+    case 413:
+      return noticeMessage(CONTEXT_TOO_LARGE);
+    case 422:
+      return noticeMessage(
+        `Zentri could not add this message: ${error.message === '' ? error.code : error.message}`,
+      );
+    default:
+      return refusalMessage(error);
+  }
+}
+
+export const CONTEXT_TOO_LARGE =
+  'This message is too large for the knowledge base. A document holds at most 64 KiB of text. It was not added.';
 
 const LINK_HINT =
   'Your Slack account is not linked to Zentri yet. In a terminal, run `zt slack link` and send `/zentri link <code>` here with the code it prints. No terminal? Ask a Zentri admin for a code.';

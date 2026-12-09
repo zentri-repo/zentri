@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { Config } from './config.js';
 import { Resolution, type SlackUser } from './coordinator.js';
 import { handleCommand } from './handlers/commands.js';
+import { handleContextShortcut, handleContextSubmit } from './handlers/context.js';
 import type { Deps } from './handlers/deps.js';
 import { handleReview } from './handlers/decisions.js';
 import { handleDispatch } from './handlers/dispatch.js';
@@ -12,7 +13,14 @@ import { AnswerMetadata, handleAnswerClick, handleAnswerSubmit } from './handler
 import { handleResolve } from './handlers/request.js';
 import { parseJson } from './json.js';
 import type { Logger } from './log.js';
-import { ACTION, ANSWER_VIEW, questionTextOf, RESOLVE_ACTION } from './render.js';
+import {
+  ACTION,
+  ANSWER_VIEW,
+  CONTEXT_SHORTCUT,
+  CONTEXT_VIEW,
+  questionTextOf,
+  RESOLVE_ACTION,
+} from './render.js';
 import type { Message } from './slack.js';
 import { teamIdOf } from './verify.js';
 
@@ -37,12 +45,26 @@ const ActionBody = z.object({
   actions: z.array(z.object({ action_id: z.string(), value: z.string().default('') })).min(1),
 });
 
+// MessageShortcutBody keeps only the message's text: files, attachments,
+// the channel and the timestamps are dropped here (ADR-0024 F3).
+const MessageShortcutBody = z.object({
+  user: z.object({ id: z.string().min(1) }),
+  trigger_id: z.string().min(1),
+  response_url: z.string().min(1),
+  message: z.object({ text: z.string().default('') }),
+});
+
+const InputState = z.object({
+  value: z.string().nullish(),
+  selected_option: z.object({ value: z.string() }).nullish(),
+});
+
 const ViewBody = z.object({
   user: z.object({ id: z.string().min(1) }),
   view: z.object({
     private_metadata: z.string(),
     state: z.object({
-      values: z.record(z.string(), z.record(z.string(), z.object({ value: z.string().nullish() }))),
+      values: z.record(z.string(), z.record(z.string(), InputState)),
     }),
   }),
 });
@@ -227,6 +249,54 @@ export function createApp({ config, deps, receiver }: AppOptions): App {
         error === undefined
           ? ack()
           : ack({ response_action: 'errors', errors: { [ANSWER_VIEW.blockId]: error } }),
+    );
+  });
+
+  app.shortcut(CONTEXT_SHORTCUT, async ({ body, ack, context }) => {
+    const requestId = requestIdOf(context);
+    const parsed = MessageShortcutBody.safeParse(body);
+    if (!parsed.success) {
+      await ack();
+      malformed('context_shortcut', requestId);
+      return;
+    }
+    await handleContextShortcut(
+      deps,
+      {
+        user: userOf(parsed.data.user.id),
+        requestId,
+        triggerId: parsed.data.trigger_id,
+        responseUrl: parsed.data.response_url,
+        text: parsed.data.message.text,
+      },
+      () => ack(),
+    );
+  });
+
+  app.view(CONTEXT_VIEW.callbackId, async ({ body, ack, context }) => {
+    const requestId = requestIdOf(context);
+    const parsed = ViewBody.safeParse(body);
+    const values = parsed.data?.view.state.values;
+    const projectId =
+      values?.[CONTEXT_VIEW.projectBlockId]?.[CONTEXT_VIEW.projectActionId]?.selected_option?.value;
+    if (!parsed.success || projectId === undefined || parsed.data.view.private_metadata === '') {
+      await ack();
+      malformed('context_view', requestId);
+      return;
+    }
+    await handleContextSubmit(
+      deps,
+      {
+        user: userOf(parsed.data.user.id),
+        requestId,
+        key: parsed.data.view.private_metadata,
+        projectId,
+        title: values?.[CONTEXT_VIEW.titleBlockId]?.[CONTEXT_VIEW.titleActionId]?.value ?? '',
+      },
+      (error) =>
+        error === undefined
+          ? ack()
+          : ack({ response_action: 'errors', errors: { [CONTEXT_VIEW.titleBlockId]: error } }),
     );
   });
 

@@ -90,6 +90,11 @@ const Dispatched = z.object({
 });
 export type Dispatched = z.infer<typeof Dispatched>;
 
+const Me = z.object({ handle: z.string().min(1) });
+
+const ContextDocument = z.object({ id: z.string(), title: z.string(), redacted: z.boolean() });
+export type ContextDocument = z.infer<typeof ContextDocument>;
+
 const Lease = z.object({ deliveries: z.array(z.unknown()) });
 
 const Acked = z.object({ status: z.string() });
@@ -281,6 +286,26 @@ export class Coordinator {
       path: `v1/intents/${encodeURIComponent(intentId)}/dispatch`,
       as,
       body: { agent: 'claude' },
+    });
+  }
+
+  /** handle returns the Zentri handle of the linked user. */
+  async handle(as: SlackUser): Promise<CoordinatorResult<string>> {
+    const result = await this.#expect(Me, { route: 'me.read', method: 'GET', path: 'v1/me', as });
+    return result.ok ? { ok: true, value: result.value.handle } : result;
+  }
+
+  /** addContext adds a document to a project's knowledge base, as the linked user. */
+  addContext(
+    as: SlackUser,
+    { projectId, title, body }: { projectId: string; title: string; body: string },
+  ): Promise<CoordinatorResult<ContextDocument>> {
+    return this.#expect(ContextDocument, {
+      route: 'context.add',
+      method: 'POST',
+      path: `v1/projects/${encodeURIComponent(projectId)}/context`,
+      as,
+      body: { title, body },
     });
   }
 
