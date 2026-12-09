@@ -121,7 +121,7 @@ Built on 2026-12-06. `zentri runner run --config FILE` is the runner process. It
 3. **Headless flags**, checked against each CLI on 2026-12-06: `claude -p --permission-mode bypassPermissions`, `codex exec --dangerously-bypass-approvals-and-sandbox`, `opencode run --standalone --auto`. The route's model is passed as for interactive sessions, and the prompt goes in as a file, never in argv. The bypass flags are safe only because OpenShell is the boundary.
 4. **Providers come from the config file**, not from asking the gateway.
 5. **Finish takes only the session's own branch** (T86): `zentri/<slug>-<last 8 characters of the session ID>`, lower case. Any other branch gets 400.
-6. **Not built in D2.** D3's pull request, and a runner guide and Helm option for the runner host. The runner has run only against the fake `openshell` and CI's stub gateway, not a real runner host.
+6. **Not built in D2.** D3's pull request, and a runner guide and Helm option for the runner host ([Runner guide as built](#runner-guide-as-built) adds them). The runner has run only against the fake `openshell` and CI's stub gateway, not a real runner host.
 
 ## D3 as built
 
@@ -134,7 +134,7 @@ Built on 2026-12-06. Migration `00020` adds `run_pull_requests`. When a run fini
 3. **The draft rule is the report's.** A pull request is a draft when the run ended `needs_human` or the report's `attention` list is not empty: a high-risk decision still proposed or rejected, or a question open or expired (ADR-0020). A high-risk decision that was accepted does not make it a draft (section 5.3 said any high-risk decision).
 4. **The title** is the intent's summary on one line, at most 120 characters, as `zt done --pr` writes it, or the branch when the intent has no summary.
 5. **What fails a row.** A branch that is not the session's own (T86), or GitHub's 422, acks `failed`. A project that no repository or several map to, an installation not found, and any other GitHub error ack `retry`, so a repo map fix or an App install takes effect within the retry budget.
-6. **Not built in D3.** The Slack Dispatch button, the requester's link in Slack (the notice reaches the CLI and the digest), and a runner guide and Helm option. No real runner host or GitHub installation has run D3 end to end. [Slack Dispatch as built](#slack-dispatch-as-built) adds the first two.
+6. **Not built in D3.** The Slack Dispatch button, the requester's link in Slack (the notice reaches the CLI and the digest), and a runner guide and Helm option. No real runner host or GitHub installation has run D3 end to end. [Slack Dispatch as built](#slack-dispatch-as-built) adds the first two, and [Runner guide as built](#runner-guide-as-built) the third.
 
 ## Slack Dispatch as built
 
@@ -151,11 +151,21 @@ The requester's link: the bot shows `run_pr_opened` with a link to the pull requ
 3. **The agent is always `claude`**, the CLI's default. There is no project default agent yet.
 4. **No end-to-end Slack run.** The integration test drives the coordinator through the bot's token, and the bot's tests drive the handler against a fake coordinator and a fake Slack. No real Slack workspace has pressed the button.
 
+## Runner guide as built
+
+Written on 2026-12-08. The guide [Running a factory runner](../../web/docs/src/content/docs/guides/factory-runner.md) sets up one runner on a Linux VM: the host, building `zt` and the sandbox image, the providers on the gateway, `zt runner register`, `map` and `settings set`, the config, a systemd unit, the first dispatch, the network paths, and operating it. `examples/runner/` holds the config and the unit; a test loads the config with `LoadConfig` and checks that the unit runs it and may write to its clones. The Helm chart gains no runner. `networkPolicy.ingressFrom` lets a runner subnet reach the coordinator, `ci/runner-values.yaml` renders and lints that, and `make test-helm` checks the rule.
+
+### Deviations
+
+1. **No runner pod** (Consequences said a Helm values option for the runner). The runner starts containers through its OpenShell gateway, which in a pod needs privileged mode or Docker in Docker and gives the agent's sandbox a path to the node. Each runner gets a VM of its own; the chart only lets it in.
+2. **The runner does not refresh its clones.** Each run starts from the clone's `HEAD`, so the guide has the operator keep the clone current.
+3. **No real host has run it.** The unit and the guide's steps have not run on a VM with a vendor agent.
+
 ## Consequences
 
 - A product manager or designer can ask for work in Slack and get a pull request back, with no engineer at a terminal. A lead's one click, or a listed trigger, replaces a local `zt start`.
 - The promise holds as written. Zentri knows provider names, and OpenShell holds the values.
-- A team must run a runner host with an OpenShell gateway, and must create providers on it. That is more operating work than the CLI alone. The docs need a runner guide and a Helm values option for it ([ADR-0018](0018-helm-chart.md)).
+- A team must run a runner host with an OpenShell gateway, and must create providers on it. That is more operating work than the CLI alone. The [runner guide](#runner-guide-as-built) covers it; the Helm chart ([ADR-0018](0018-helm-chart.md)) runs no runner and only lets one in.
 - Service providers move model cost from each person to the organization. The caps, the expiry, and `zt stats` make that cost visible, but a lead still has to watch it.
 - The GitHub App gains `pull_requests: write`. Teams that would rather not grant it can still push the branch and open the pull request by hand.
 - The GitHub App does not exist yet (ROADMAP, known limitations). Slice D needs one on a test repository before it can run end to end.

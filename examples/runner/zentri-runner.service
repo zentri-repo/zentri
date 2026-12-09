@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# systemd unit for a Zentri factory runner. See
+# https://zentri.dev/guides/factory-runner/ for the host setup.
+#
+# Install:
+#   sudo useradd --system --create-home --home-dir /var/lib/zentri-runner zentri-runner
+#   sudo install -o zentri-runner -m 0600 runner.token /etc/zentri/runner.token
+#   sudo install -m 0644 runner.json /etc/zentri/runner.json
+#   sudo install -m 0644 zentri-runner.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now zentri-runner
+#
+# The runner talks to the OpenShell gateway with the openshell CLI, as this
+# user. If your gateway setup needs the Docker socket for that, the user
+# joins the docker group, which is root on this host in all but name: give
+# the runner a host of its own either way. No such host has run this unit.
+[Unit]
+Description=Zentri factory runner
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=simple
+User=zentri-runner
+Group=zentri-runner
+WorkingDirectory=/var/lib/zentri-runner
+Environment=HOME=/var/lib/zentri-runner
+# Session worktrees live here, beside the clones' objects.
+Environment=ZENTRI_WORKTREE_ROOT=/var/lib/zentri-runner/worktrees
+ExecStart=/usr/local/bin/zt runner run --config /etc/zentri/runner.json
+# SIGTERM: the runner reports a run under way as failed, then exits.
+KillSignal=SIGTERM
+TimeoutStopSec=60
+Restart=on-failure
+RestartSec=30
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+UMask=0077
+ReadWritePaths=/var/lib/zentri-runner /srv/zentri/clones
+
+[Install]
+WantedBy=multi-user.target
