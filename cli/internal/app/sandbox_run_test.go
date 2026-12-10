@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"zentri.dev/zentri/cli/internal/local"
 	"zentri.dev/zentri/cli/internal/sandbox"
 	"zentri.dev/zentri/pkg/launcher"
 	"zentri.dev/zentri/pkg/version"
@@ -260,6 +261,14 @@ func TestSandboxRunClonesRunsTheAgentAndBundlesTheBranch(t *testing.T) {
 	}
 	if fi, err := os.Stat(filepath.Join(e.wt, uploadsDir)); err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o700 {
 		t.Fatalf("uploads dir: %v, %v", fi, err)
+	}
+	// The pre-commit snapshot diffs against the clone's first commit.
+	info, err := local.ReadSessionInfo(e.wt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if base := runGitT(t, "-C", e.src, "rev-parse", sandboxBranch); info.SessionID != sessionID || info.BaseCommit != base || !strings.HasPrefix(info.Server, "http://127.0.0.1:") {
+		t.Fatalf("session.json = %+v, want session %s at base %s", info, sessionID, base)
 	}
 	if got := readT(t, filepath.Join(e.tools, "zentri.log")); got != "hook git pre-commit\n" {
 		t.Fatalf("the zentri pre-commit hook ran as %q", got)
