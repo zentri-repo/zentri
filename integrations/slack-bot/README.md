@@ -26,7 +26,7 @@ Never paste a token into chat or commit it. Put each value in its own file with 
 1. Give the bot a public HTTPS origin, such as `https://zentri-bot.example.com`, that reaches its `PORT`. At <https://api.slack.com/apps>, choose **Create New App**, then **From a manifest**. Pick your workspace and paste [`manifest.yaml`](manifest.yaml) with `https://bot.example.com` replaced by that origin in both URLs. For Socket Mode, change instead the three lines that its comments name.
 2. Install the app to the workspace. Save the **Bot User OAuth Token** (`xoxb-`) to a file such as `~/.zentri/slack/bot-token`.
 3. For HTTP mode, the default, save the **Signing Secret** from **Basic Information** to `~/.zentri/slack/signing-secret`.
-4. For Socket Mode, open **Basic Information**, then **App-Level Tokens**. Generate a token with the scope `connections:write` and save it (`xapp-`) to `~/.zentri/slack/app-token`. Socket Mode has not yet run against real Slack, so it stays opt-in with `SLACK_MODE=socket`.
+4. For Socket Mode, open **Basic Information**, then **App-Level Tokens**. Generate a token with the scope `connections:write` and save it (`xapp-`) to `~/.zentri/slack/app-token`. Socket Mode has run against real Slack once, for linking and the message shortcut, so it stays opt-in with `SLACK_MODE=socket`.
 5. Read the team ID, the bot user ID, and the bot ID with `auth.test`. The header file keeps the token out of your shell history and out of `ps`.
 
    ```sh

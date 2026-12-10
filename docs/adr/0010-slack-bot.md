@@ -1,6 +1,6 @@
 # 0010. The Slack bot: identity links, acting as a linked user, and a delivery outbox
 
-- Status: Accepted. M5 slice B built it against a fake Slack ([As built](#as-built)). No real Slack workspace has run it.
+- Status: Accepted. M5 slice B built it against a fake Slack ([As built](#as-built)). On 2026-12-09 a real workspace ran the bot once, in Socket Mode, with the manifest installed: `/zentri link` refused an expired code and accepted a fresh one, and the message shortcut added a document as the linked engineer.
 - Date: 2026-11-29
 - Deciders: owner (approved M5 slice B on 2026-11-29)
 
@@ -224,7 +224,7 @@ The owner approved four M5 follow-ups on 2026-11-30, recorded in `docs/plan/ROAD
 
 #### Not yet verified
 
-- Socket Mode, now opt-in, still has not run, and no real Slack workspace has run the bot.
+- Socket Mode, now opt-in, ran against a real workspace on 2026-12-09 for linking and the message shortcut only. HTTP mode has not run against real Slack.
 - A migration role that is not a superuser. Migration `00012` gives the function to `zentri_retention`, which needs a superuser or a member of that role. The Compose database owner is a superuser.
 - CI has not run the branch.
 
@@ -268,4 +268,4 @@ Checked on 2026-11-29.
 Checked against the code at `1892786` and CI before launch:
 
 - **CI runs the slice.** Every "Nothing is pushed" and "CI has not run" line in As built predates the push. The `e2e` workflow runs `make e2e`, which includes `scripts/e2e-m5b.sh`, and it passed on `main` at `758e347` on 2026-11-30.
-- **Socket Mode is opt-in, not the default.** `SLACK_MODE` defaults to `http` (`integrations/slack-bot/src/config.ts`), as the 2026-11-30 note under section 3 says. Socket Mode still has not run against real Slack, and no real Slack workspace has run the bot.
+- **Socket Mode is opt-in, not the default.** `SLACK_MODE` defaults to `http` (`integrations/slack-bot/src/config.ts`), as the 2026-11-30 note under section 3 says. Socket Mode ran against a real workspace once, on 2026-12-09, for linking and the message shortcut. One run does not make it the default.
