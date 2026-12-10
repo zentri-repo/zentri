@@ -276,3 +276,39 @@ func TestOpenShellUncommittedOfGoneSandbox(t *testing.T) {
 		t.Fatalf("Uncommitted of a gone sandbox = %q, %v", got, err)
 	}
 }
+
+// AgentLog downloads the terminal the agent left, and refuses what is not
+// a regular file of at most maxAgentLog bytes.
+func TestOpenShellAgentLog(t *testing.T) {
+	e := setupOpenShell(t)
+	h := e.launch(t)
+	e.setPhase(t, h.Name, "Completed")
+	p := e.sandboxFile(SandboxHomeLog)
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("Invalid API key\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := e.o.AgentLog(context.Background(), h); err != nil || string(got) != "Invalid API key\n" {
+		t.Fatalf("AgentLog = %q, %v", got, err)
+	}
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/etc/passwd", p); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := e.o.AgentLog(context.Background(), h); err == nil {
+		t.Fatalf("AgentLog of a symlink = %q", got)
+	}
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, bytes.Repeat([]byte("x"), maxAgentLog+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.o.AgentLog(context.Background(), h); err == nil {
+		t.Fatal("AgentLog read an oversize log")
+	}
+}

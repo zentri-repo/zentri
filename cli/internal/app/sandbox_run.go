@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -36,6 +37,7 @@ type sandboxLayout struct {
 	Ready             string // uploaded last
 	HomeBundle        string // what Stop downloads
 	HomeStatus        string // what Uncommitted downloads once the agent has exited
+	HomeLog           string // the agent's terminal, for the runner to keep
 	PushStatus        string // what the runner downloads after a push
 	Zentri, Git, Tmux string
 	ReadyWait, Poll   time.Duration
@@ -50,6 +52,7 @@ func systemSandboxLayout() sandboxLayout {
 		Ready:      launcher.SandboxReady,
 		HomeBundle: launcher.SandboxHomeBundle,
 		HomeStatus: launcher.SandboxHomeStatus,
+		HomeLog:    launcher.SandboxHomeLog,
 		PushStatus: launcher.SandboxPushStatus,
 		Zentri:     launcher.SandboxZentri,
 		Git:        launcher.SandboxGit,
@@ -177,13 +180,27 @@ func (d Deps) sandboxRun(ctx context.Context, l sandboxLayout, sid string, argv 
 	}()
 
 	name := launcher.SessionName(sid)
-	if _, err := runTool(ctx, "tmux new-session", l.Tmux, launcher.NewSessionArgs(name, wt, env, argv)...); err != nil {
+	// The agent's pane stays once it exits, so its last screen and history
+	// can be kept. The options go in the same tmux command as the session,
+	// before it starts, so even an agent that exits at once leaves its pane.
+	start := slices.Concat([]string{"set-option", "-g", "remain-on-exit", "on", ";",
+		"set-option", "-g", "history-limit", strconv.Itoa(agentLogLines), ";"},
+		launcher.NewSessionArgs(name, wt, env, argv))
+	if _, err := runTool(ctx, "tmux new-session", l.Tmux, start...); err != nil {
 		return fmt.Errorf("sandbox run: start the agent: %w", err)
 	}
 	fmt.Fprintf(d.Stderr, "zentri: the agent runs in tmux session %s, in %s on branch %s.\n", name, wt, branch)
+	pane := "=" + name + ":"
+	exit := ""
 	for ctx.Err() == nil {
-		// has-session fails once the agent has exited and taken its session.
-		if _, err := runTool(ctx, "tmux has-session", l.Tmux, "has-session", "-t", "="+name); err != nil {
+		// display-message fails once the session is gone, and says 1 and
+		// the exit status once the agent has exited.
+		out, err := runTool(ctx, "tmux display-message", l.Tmux, "display-message", "-p", "-t", pane, "#{pane_dead} #{pane_dead_status}")
+		if err != nil {
+			break
+		}
+		if dead, status, _ := strings.Cut(strings.TrimSpace(out), " "); dead == "1" {
+			exit = status
 			break
 		}
 		select {
@@ -195,6 +212,15 @@ func (d Deps) sandboxRun(ctx context.Context, l sandboxLayout, sid string, argv 
 	// the branch home.
 	home, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
+	if exit != "" {
+		fmt.Fprintf(d.Stderr, "zentri: the agent exited with status %s.\n", exit)
+	}
+	// The agent's terminal is only a help to whoever reads why a run
+	// ended, so failing to keep it does not fail the run.
+	if err := keepAgentLog(home, l, pane, exit); err != nil {
+		fmt.Fprintf(d.Stderr, "zentri: keep the agent's terminal: %v\n", err)
+	}
+	_, _ = runTool(home, "tmux kill-session", l.Tmux, "kill-session", "-t", "="+name)
 	if _, err := gitAt(home, l.Git, wt, "bundle", "create", "--quiet", l.HomeBundle, "refs/heads/"+branch); err != nil {
 		return fmt.Errorf("sandbox run: bundle branch %s for zt done: %w", branch, err)
 	}
@@ -212,6 +238,24 @@ func (d Deps) sandboxRun(ctx context.Context, l sandboxLayout, sid string, argv 
 		fmt.Fprintln(d.Stderr, "zentri: the agent left uncommitted work, and zt done refuses until it is committed or removed.")
 	}
 	return nil
+}
+
+// agentLogLines bounds the agent's tmux history, and so its log.
+const agentLogLines = 5000
+
+// keepAgentLog writes the agent's pane, history included, to l.HomeLog,
+// with its exit status last. capture-pane without -e drops the
+// terminal's escape sequences.
+func keepAgentLog(ctx context.Context, l sandboxLayout, pane, exit string) error {
+	out, err := runTool(ctx, "tmux capture-pane", l.Tmux, "capture-pane", "-p", "-J", "-S", "-", "-t", pane)
+	if err != nil {
+		return err
+	}
+	out = strings.TrimRight(out, "\n") + "\n"
+	if exit != "" {
+		out += "zentri: the agent exited with status " + exit + ".\n"
+	}
+	return writeReplacing(l.HomeLog, []byte(out))
 }
 
 // writeReplacing writes b to a new file and renames it to path, so it

@@ -22,12 +22,19 @@ import (
 const sandboxBranch = "zentri/task-0000bb01" // sessionID ends in 0000bb01
 
 // fakeTmux runs new-session's command in the foreground, in its -c
-// directory with its -e variables, and records its argv. has-session then
-// fails, as it does once the agent has exited.
+// directory with its -e variables, and records the options set before it
+// and its argv. Its output and exit status stand for the dead pane that
+// display-message and capture-pane then report.
 const fakeTmux = `#!/bin/sh
 log=$(dirname "$0")/tmux.log
 case "$1" in
-has-session) echo "has-session $*" >>"$log"; exit 1 ;;
+set-option)
+  while [ $# -gt 0 ] && [ "$1" != new-session ]; do printf '%s\n' "$1" >>"$log.opts"; shift; done ;;
+esac
+case "$1" in
+display-message) [ -f "$log.status" ] || exit 1; echo "1 $(cat "$log.status")"; exit 0 ;;
+capture-pane) printf '%s\n' "$*" >>"$log"; cat "$log.pane"; printf '\n\n\n'; exit 0 ;;
+kill-session) printf '%s\n' "$*" >>"$log"; exit 0 ;;
 new-session) printf '%s\n' "$@" >"$log.argv" ;;
 *) exit 2 ;;
 esac
@@ -42,7 +49,9 @@ while [ $# -gt 0 ]; do
   *) exit 3 ;;
   esac
 done
-cd "$dir" && exec "$@"
+cd "$dir" || exit 4
+"$@" >"$log.pane" 2>&1
+echo $? >"$log.status"
 `
 
 // fakeAgent waits for the first heartbeat, records its arguments, and
@@ -52,6 +61,7 @@ set -e
 i=0
 while [ ! -f "$BEAT_FILE" ] && [ $i -lt 500 ]; do sleep 0.02; i=$((i + 1)); done
 printf '%s\n' "$@" >.zentri/agent.args
+echo "agent ran"
 echo work >work.txt
 git add work.txt
 git -c user.name=Agent -c user.email=agent@example.com -c commit.gpgsign=false commit -q -m work
@@ -94,6 +104,7 @@ func newSandboxRunEnv(t *testing.T) sandboxRunEnv {
 		Ready:      filepath.Join(up, "ready"),
 		HomeBundle: filepath.Join(dir, "sandbox", ".zentri-home.bundle"),
 		HomeStatus: filepath.Join(dir, "sandbox", ".zentri-home.status"),
+		HomeLog:    filepath.Join(dir, "sandbox", ".zentri-home.log"),
 		PushStatus: filepath.Join(dir, "sandbox", ".zentri-push.status"),
 		Zentri:     filepath.Join(e.tools, "zentri"),
 		Git:        gitBin,
@@ -223,6 +234,17 @@ func TestSandboxRunClonesRunsTheAgentAndBundlesTheBranch(t *testing.T) {
 	// The fake prints one argument per line, and the prompt has two lines.
 	if got := readT(t, filepath.Join(e.tools, "tmux.log.argv")); got != strings.Join(want, "\n")+"\n" {
 		t.Fatalf("tmux argv =\n%q\nwant\n%q", got, want)
+	}
+	// The pane outlives the agent, so its terminal is kept, with the exit
+	// status, and then the session is ended.
+	if got := readT(t, filepath.Join(e.tools, "tmux.log.opts")); got != "set-option\n-g\nremain-on-exit\non\n;\nset-option\n-g\nhistory-limit\n5000\n;\n" {
+		t.Fatalf("tmux options = %q", got)
+	}
+	if got := readT(t, e.layout.HomeLog); got != "agent ran\nzentri: the agent exited with status 0.\n" {
+		t.Fatalf("agent log = %q", got)
+	}
+	if got := readT(t, filepath.Join(e.tools, "tmux.log")); got != "capture-pane -p -J -S - -t =zentri-0000bb01:\nkill-session -t =zentri-0000bb01\n" {
+		t.Fatalf("tmux calls = %q", got)
 	}
 	if got := readT(t, filepath.Join(e.wt, ".zentri", "agent.args")); got != "--fast\nFix the login page.\nKeep it short.\n" {
 		t.Fatalf("agent args = %q", got)

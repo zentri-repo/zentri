@@ -96,6 +96,7 @@ type fakeSandbox struct {
 	keepUp   bool // Alive always says true
 	stopErr  error
 	pushErr  error
+	logErr   error
 	launches []launcher.Spec
 	provider string
 	calls    []string
@@ -158,6 +159,14 @@ func (s *fakeSandbox) Push(_ context.Context, _ launcher.Handle, p launcher.Push
 	return s.pushErr
 }
 
+func (s *fakeSandbox) AgentLog(context.Context, launcher.Handle) ([]byte, error) {
+	s.calls = append(s.calls, "log")
+	if s.logErr != nil {
+		return nil, s.logErr
+	}
+	return []byte("Error: Invalid API key\n"), nil
+}
+
 func (s *fakeSandbox) Discard(_ context.Context, h launcher.Handle) error {
 	s.calls = append(s.calls, "discard")
 	return os.RemoveAll(h.Worktree)
@@ -215,7 +224,7 @@ func newEnv(t *testing.T, leases ...*client.Lease) env {
 			Server: "http://127.0.0.1:8080", RunnerID: runnerID, TokenFile: "/etc/zentri/runner.token",
 			Projects: map[string]string{"acme": repo(t)}, Providers: []string{"anthropic", "github"},
 		},
-		API: api, Sandbox: sb, Stderr: &log, TempDir: t.TempDir(),
+		API: api, Sandbox: sb, Stderr: &log, TempDir: t.TempDir(), LogDir: filepath.Join(t.TempDir(), "runs"),
 		Poll: time.Millisecond, Heartbeat: time.Millisecond, Backoff: time.Millisecond,
 	}
 	e := env{api: api, sb: sb, r: r, log: &log}
@@ -258,7 +267,7 @@ func TestRunPushesAndFinishesDone(t *testing.T) {
 		t.Fatalf("finish skills = %q, want %q (%v)", f.skills, v, err)
 	}
 	if got := slices.DeleteFunc(slices.Clone(e.sb.calls), func(c string) bool { return c == "alive" }); !slices.Equal(got,
-		[]string{"launch", "stop", "push:claude-code:github", "discard"}) {
+		[]string{"launch", "log", "stop", "push:claude-code:github", "discard"}) {
 		t.Fatalf("calls = %v", got)
 	}
 	if len(e.api.providers) != 1 || !slices.Equal(e.api.providers[0], []string{"anthropic", "github"}) {
@@ -306,19 +315,19 @@ func TestRunOutcomes(t *testing.T) {
 	}{
 		"no commits": {
 			sb: func(s *fakeSandbox) { s.commits = 0 }, outcome: client.OutcomeNeedsHuman,
-			calls: []string{"launch", "stop", "discard"}, why: "committed nothing",
+			calls: []string{"launch", "log", "stop", "discard"}, why: "committed nothing",
 		},
 		"no git provider": {
 			lease: func(l *client.Lease) { l.GitProvider = nil }, outcome: client.OutcomeNeedsHuman,
-			calls: []string{"launch", "stop"}, why: "no git provider",
+			calls: []string{"launch", "log", "stop"}, why: "no git provider",
 		},
 		"push fails": {
 			sb: func(s *fakeSandbox) { s.pushErr = errors.New("rejected") }, outcome: client.OutcomeFailed,
-			calls: []string{"launch", "stop", "push:claude-code:github"}, why: "push: rejected",
+			calls: []string{"launch", "log", "stop", "push:claude-code:github"}, why: "push: rejected",
 		},
 		"stop fails": {
 			sb: func(s *fakeSandbox) { s.stopErr = errors.New("not fast-forward") }, outcome: client.OutcomeFailed,
-			calls: []string{"launch", "stop"}, why: "bring the branch home",
+			calls: []string{"launch", "log", "stop"}, why: "bring the branch home",
 		},
 		"deadline with nothing": {
 			lease: func(l *client.Lease) { l.DeadlineAt = time.Now().Add(-time.Second) },
@@ -372,8 +381,43 @@ func TestRunDeadlinePushes(t *testing.T) {
 	if f.outcome != client.OutcomeNeedsHuman || f.branch == nil || *f.branch != "zentri/run-3e4f5a6b" {
 		t.Fatalf("finish = %+v, want needs_human with the pushed branch", f)
 	}
-	if !slices.Contains(e.sb.calls, "push:claude-code:github") || !strings.Contains(e.log.String(), "deadline") {
+	// The agent still runs, so it has left no terminal to keep.
+	if !slices.Contains(e.sb.calls, "push:claude-code:github") || slices.Contains(e.sb.calls, "log") || !strings.Contains(e.log.String(), "deadline") {
 		t.Fatalf("calls %v, log:\n%s", e.sb.calls, e.log)
+	}
+}
+
+// A run whose agent commits nothing keeps the agent's terminal, readable
+// only by the runner's user, so someone can tell why. Failing to keep it
+// does not change the outcome.
+func TestRunKeepsAgentLog(t *testing.T) {
+	e := newEnv(t, lease())
+	e.sb.commits = 0
+	e.run(t)
+	if f := e.finished(t); f.outcome != client.OutcomeNeedsHuman {
+		t.Fatalf("finish = %+v", f)
+	}
+	p := filepath.Join(e.r.LogDir, "run-3e4f5a6b.log")
+	fi, err := os.Stat(p)
+	if err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("log file: %v %v", fi, err)
+	}
+	if b, _ := os.ReadFile(p); string(b) != "Error: Invalid API key\n" {
+		t.Fatalf("log = %q", b)
+	}
+	if di, _ := os.Stat(e.r.LogDir); di.Mode().Perm() != 0o700 {
+		t.Fatalf("log dir mode %v", di.Mode().Perm())
+	}
+	if !strings.Contains(e.log.String(), "the agent's terminal is in "+p) {
+		t.Fatalf("log:\n%s", e.log)
+	}
+
+	e = newEnv(t, lease())
+	e.sb.commits = 0
+	e.sb.logErr = errors.New("no such file")
+	e.run(t)
+	if f := e.finished(t); f.outcome != client.OutcomeNeedsHuman || !strings.Contains(e.log.String(), "keep the agent's terminal: no such file") {
+		t.Fatalf("finish = %+v, log:\n%s", f, e.log)
 	}
 }
 

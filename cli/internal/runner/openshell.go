@@ -46,6 +46,12 @@ func (s OpenShellSandbox) Discard(ctx context.Context, h launcher.Handle) error 
 	return s.O.Discard(ctx, h)
 }
 
+// AgentLog returns the agent's terminal, which the sandbox kept when the
+// agent exited.
+func (s OpenShellSandbox) AgentLog(ctx context.Context, h launcher.Handle) ([]byte, error) {
+	return s.O.AgentLog(ctx, h)
+}
+
 // gitOut runs git -C dir and returns its trimmed output.
 func gitOut(ctx context.Context, git, dir string, args ...string) (string, error) {
 	var out, errOut bytes.Buffer

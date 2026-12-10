@@ -55,6 +55,9 @@ const (
 	// `zentri sandbox run` leaves next to SandboxHomeBundle when the agent
 	// exits. Uncommitted downloads it once exec no longer works.
 	SandboxHomeStatus = SandboxRoot + "/.zentri-home.status"
+	// SandboxHomeLog is the agent's terminal, history included, which
+	// `zentri sandbox run` leaves when the agent exits. AgentLog downloads it.
+	SandboxHomeLog = SandboxRoot + "/.zentri-home.log"
 	// SandboxHostAlias is how a sandbox names the gateway host.
 	SandboxHostAlias = "host.openshell.internal"
 	// StubAgent is the scripted agent of the stub image.
@@ -609,6 +612,19 @@ func (o *OpenShell) Uncommitted(ctx context.Context, h Handle) ([]Change, error)
 		return nil, fmt.Errorf("launcher: sandbox %s: %w", h.Name, err)
 	}
 	return changes, nil
+}
+
+// maxAgentLog bounds the agent's log that AgentLog reads.
+const maxAgentLog = 4 << 20
+
+// AgentLog returns the agent's terminal, which `zentri sandbox run` left
+// at SandboxHomeLog when the agent exited. The agent wrote it, so it is
+// for a person to read, never for zt to act on.
+func (o *OpenShell) AgentLog(ctx context.Context, h Handle) ([]byte, error) {
+	if err := checkOpenShellHandle(h); err != nil {
+		return nil, err
+	}
+	return o.download(ctx, h.Name, SandboxHomeLog, maxAgentLog)
 }
 
 // download reads the sandbox's file src, which the agent could have made
