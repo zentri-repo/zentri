@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"zentri.dev/zentri/pkg/paths"
+	"zentri.dev/zentri/server/internal/secretscan"
 )
 
 // Input limits (ADR-0006).
@@ -284,6 +285,9 @@ func mergeLLM(prompt string, h Extraction, out LLMOutput, tickets TicketPatterns
 	}
 	h.weakTickets, h.mentioned = weak, mentioned
 	h.TouchedAreas = areas
+	// The summary is shown in Slack and becomes a public pull request title
+	// (ADR-0019), so a credential the prompt carried never reaches either.
+	summary, _ = secretscan.Redact(summary)
 	h.Summary = &summary
 	h.Extractor = ExtractorLLM
 	return h, nil

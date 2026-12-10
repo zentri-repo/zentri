@@ -27,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Runner pull requests are titled with what the work is, not the branch name: the intent's summary, else the first line of the session's plan, with the ticket in front. The optional LLM extractor's summary is now redacted before it is stored, as plan summaries already were, so a credential in a prompt no longer reaches a Slack notice or a pull request title. Threat T113.
 - The post-shell hook no longer claims build output such as `__pycache__/`, `node_modules/`, `.pyc`, and `.class` files when the repository does not ignore them.
 - The quickstart says that Claude Code asks whether you trust each new worktree, and that you answer it with `zt attach`.
 - A `claim_released` notice now acknowledges the refused session's own `claim_conflict` or `unclaimed_edit` notice about that holder, once all of that notice's paths are free. `zt status` no longer shows "held" next to "released".
