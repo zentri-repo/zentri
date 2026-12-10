@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Security
+
+- Build with Go 1.27.5 and golang.org/x/net v0.64.0, which fix GO-2026-7037, 7038, 7039, 7049, 7051 and 7052 in `net/http`, HTTP/2, `mime/multipart` and `encoding/json`. govulncheck found the coordinator's handlers reach them.
+
 ### Added
 
 - `zt status` lists, under each live session, the notices its agent has not acknowledged yet, so you can see a conflict without asking the agent. Listing does not acknowledge them. Session notices in the API carry a `text` field, the one-line rendering a digest shows.
