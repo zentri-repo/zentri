@@ -4,11 +4,13 @@ package api
 
 import (
 	"net/http"
+	"strings"
 
 	"zentri.dev/zentri/server/internal/auth"
 	"zentri.dev/zentri/server/internal/oneline"
 	"zentri.dev/zentri/server/internal/report"
 	"zentri.dev/zentri/server/internal/runners"
+	"zentri.dev/zentri/server/internal/secretscan"
 )
 
 // The GitHub App opens the pull request of each runner run that pushed a
@@ -80,15 +82,27 @@ func leaseRunPullRequests(c *call) (int, any, error) {
 	return http.StatusOK, out, nil
 }
 
-// prTitle is the intent's summary on one line, or the branch when the
-// intent has none.
+// prTitle is the intent's summary, else the first line of the session's
+// latest plan summary, on one line and redacted, with the intent's ticket in
+// front when the text does not already name it. With neither, it is the
+// branch. Summaries stored before the extractor redacted them are redacted
+// here too, since the title is public.
 func prTitle(rep report.Report, branch string) string {
+	var text, ticket string
 	if rep.Intent != nil {
-		if t := oneline.Truncate(oneline.Clean(rep.Intent.Summary), maxPRTitle); t != "" {
-			return t
-		}
+		text, ticket = rep.Intent.Summary, rep.Intent.TicketRef
 	}
-	return branch
+	if strings.TrimSpace(text) == "" && rep.Plan != nil {
+		text, _, _ = strings.Cut(strings.TrimSpace(rep.Plan.Summary), "\n")
+	}
+	text, _ = secretscan.Redact(oneline.Clean(text))
+	if text == "" {
+		return branch
+	}
+	if ticket != "" && !strings.Contains(strings.ToUpper(text), strings.ToUpper(ticket)) {
+		text = ticket + ": " + text
+	}
+	return oneline.Truncate(text, maxPRTitle)
 }
 
 func ackRunPullRequest(c *call) (int, any, error) {

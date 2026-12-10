@@ -86,13 +86,21 @@ func TestRunPullRequests(t *testing.T) {
 
 	done, doneBranch := f.run(t, 6, "done", true)
 	f.w.Clock.Advance(time.Second)
-	human, humanBranch := f.run(t, 7, "needs_human", true)
+	human, _ := f.run(t, 7, "needs_human", true)
 	f.run(t, 8, "done", false)
 	f.run(t, 9, "failed", true)
-	// The title is the intent's summary on one line; without a summary (no
-	// extractor here) it is the branch, as zt done --pr does.
-	if _, err := f.w.Owner.Exec(testdb.Ctx(t), `UPDATE intents SET summary = $2
-		WHERE id = (SELECT intent_id FROM sessions WHERE id = $1)`, done, "Rotate the\nwebhook keys"); err != nil {
+	// The title is the intent's summary on one line, redacted, with its
+	// ticket in front. A summary stored before the extractor redacted it is
+	// redacted here. Without a summary (no extractor here) it is the first
+	// line of the session's latest plan, and with neither, the branch.
+	if _, err := f.w.Owner.Exec(testdb.Ctx(t), `UPDATE intents SET summary = $2, ticket_ref = 'OPS-12'
+		WHERE id = (SELECT intent_id FROM sessions WHERE id = $1)`, done, "Rotate the\nwebhook keys token="+strings.Repeat("Q7", 8)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.w.Owner.Exec(testdb.Ctx(t), `INSERT INTO plans
+		(id, session_id, project_id, summary, steps, files, symbols, redacted, created_at)
+		SELECT $2, id, project_id, $3, '[]', '{}', '[]', false, now() FROM sessions WHERE id = $1`,
+		human, uuid.New(), "Fix the retry loop\nthen the docs"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -116,10 +124,10 @@ func TestRunPullRequests(t *testing.T) {
 	}
 	d, h := prs[0], prs[1]
 	if d.Branch != doneBranch || d.Outcome != runners.OutcomeDone || d.Attempt != 1 || d.Draft ||
-		d.Title != "Rotate the webhook keys" || !strings.Contains(d.Body, "<!-- zentri:report v1 session="+done.String()) {
+		d.Title != "OPS-12: Rotate the webhook keys token=[REDACTED:assignment]" || !strings.Contains(d.Body, "<!-- zentri:report v1 session="+done.String()) {
 		t.Fatalf("done pull request %+v", d)
 	}
-	if h.Outcome != runners.OutcomeNeedsHuman || !h.Draft || h.Title != humanBranch {
+	if h.Outcome != runners.OutcomeNeedsHuman || !h.Draft || h.Title != "Fix the retry loop" {
 		t.Fatalf("needs_human pull request %+v", h)
 	}
 	if again := f.leasePRs(t, app, 5); len(again) != 0 {
