@@ -283,7 +283,7 @@ func TestRunPushesAndFinishesDone(t *testing.T) {
 	if want := []string{"claude", "-p", "--permission-mode", "bypassPermissions", "--model", "claude-opus-5-5"}; !slices.Equal(s.AgentCommand, want) {
 		t.Fatalf("AgentCommand = %q, want %q", s.AgentCommand, want)
 	}
-	if s.Prompt != "fix the login" || slices.Contains(s.AgentCommand, "fix the login") {
+	if !strings.HasSuffix(s.Prompt, "\n\nThe task:\n\nfix the login") || !strings.Contains(s.Prompt, "git commit -s") || slices.Contains(s.AgentCommand, "fix the login") {
 		t.Fatalf("the prompt: %q, argv %q", s.Prompt, s.AgentCommand)
 	}
 	if s.Env["ZENTRI_PROJECT_ID"] != projectID || s.Env["ZENTRI_SERVER"] != e.r.Config.Server || s.Slug != "run" {

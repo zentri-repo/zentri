@@ -275,10 +275,27 @@ func (r *Runner) spec(l *client.Lease) (launcher.Spec, error) {
 		Slug:         "run",
 		RepoDir:      repo,
 		AgentCommand: argv,
-		Prompt:       l.Prompt,
+		Prompt:       brief(l.Prompt),
 		Env:          env,
 	}, nil
 }
+
+// runBrief tells the agent that no person watches the run and that only
+// its commits count. Without it a headless agent may finish the work, ask
+// whether to commit, and exit, and the runner discards the change.
+const runBrief = `You are running unattended in a Zentri factory runner. No one will read
+your replies or answer questions, so decide for yourself and keep going.
+Only your commits leave this sandbox: commit your work on the current
+branch with git commit -s before you finish. Do not push and do not open
+a pull request; the runner does both. If the task needs no change,
+commit nothing.
+
+The task:
+
+`
+
+// brief puts the run's brief before the intent's prompt.
+func brief(prompt string) string { return runBrief + prompt }
 
 // agentCommand is the agent's argv in headless mode with the route's
 // model, and the env that OpenCode takes its model from.
