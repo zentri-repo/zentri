@@ -3,12 +3,14 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -83,8 +85,9 @@ func (c *GitHubClient) OpenPullRequest(ctx context.Context, repo Repo, pr NewPul
 	if meta.DefaultBranch == "" || meta.DefaultBranch != cleanLine(meta.DefaultBranch, 255) {
 		return OpenedPullRequest{}, errors.New("github: read repository: no usable default branch")
 	}
+	title := cleanTitle(pr.Title, maxPRTitleBytes)
 	body := map[string]any{
-		"title":                 cleanTitle(pr.Title, maxPRTitleBytes),
+		"title":                 cmp.Or(title, pr.Head),
 		"head":                  pr.Head,
 		"base":                  meta.DefaultBranch,
 		"body":                  truncateBytes(cleanText(pr.Body), maxPRBodyBytes),
@@ -101,7 +104,34 @@ func (c *GitHubClient) OpenPullRequest(ctx context.Context, repo Repo, pr NewPul
 	if err != nil {
 		return OpenedPullRequest{}, fmt.Errorf("github: create pull request: %w", err)
 	}
-	return created.opened()
+	opened, err := created.opened()
+	if err == nil && title == "" {
+		// The pull request is open whether or not this works, and its
+		// title is the branch until it does.
+		c.titleFromCommit(ctx, repo, bearer, opened.Number)
+	}
+	return opened, err
+}
+
+// titleFromCommit retitles an untitled pull request after its commit, as
+// GitHub titles a pull request of one commit. It leaves a pull request of
+// several commits, or of a commit with no subject, titled by its branch.
+func (c *GitHubClient) titleFromCommit(ctx context.Context, repo Repo, bearer string, number int) {
+	pull := c.base.JoinPath("repos", repo.Owner, repo.Name, "pulls", strconv.Itoa(number))
+	u := pull.JoinPath("commits")
+	u.RawQuery = url.Values{"per_page": {"2"}}.Encode()
+	var commits []struct {
+		Commit struct {
+			Message string `json:"message"`
+		} `json:"commit"`
+	}
+	if err := c.do(ctx, http.MethodGet, u, bearer, nil, http.StatusOK, &commits, maxGitHubReply); err != nil || len(commits) != 1 {
+		return
+	}
+	subject, _, _ := strings.Cut(commits[0].Commit.Message, "\n")
+	if title := cleanTitle(subject, maxPRTitleBytes); title != "" {
+		_ = c.do(ctx, http.MethodPatch, pull, bearer, map[string]any{"title": title}, http.StatusOK, nil, maxGitHubReply)
+	}
 }
 
 type pullRequestReply struct {

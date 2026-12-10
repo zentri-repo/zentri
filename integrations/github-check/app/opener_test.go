@@ -29,6 +29,10 @@ type pullsFake struct {
 	listQueries  []string
 	jwtCalls     int
 	noInstall    bool
+	// commits are the messages of the created pull request's commits.
+	commits []string
+	edits   []map[string]any
+	paths   []string
 }
 
 func (f *fakeGitHub) repoInstallation(w http.ResponseWriter, r *http.Request) {
@@ -93,6 +97,35 @@ func (f *fakeGitHub) createPull(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(reply)
 }
 
+func (f *fakeGitHub) pullCommits(w http.ResponseWriter, r *http.Request) {
+	if !f.authorized(w, r) {
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.prs.paths = append(f.prs.paths, r.Method+" "+r.URL.RequestURI())
+	out := []map[string]any{}
+	for _, m := range f.prs.commits {
+		out = append(out, map[string]any{"commit": map[string]any{"message": m}})
+	}
+	_ = json.NewEncoder(w).Encode(out)
+}
+
+func (f *fakeGitHub) editPull(w http.ResponseWriter, r *http.Request) {
+	if !f.authorized(w, r) {
+		return
+	}
+	var body map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		f.t.Errorf("edit pull body: %v", err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.prs.paths = append(f.prs.paths, r.Method+" "+r.URL.RequestURI())
+	f.prs.edits = append(f.prs.edits, body)
+	_ = json.NewEncoder(w).Encode(map[string]any{"number": 12})
+}
+
 var acmeAPI = app.Repo{Owner: "acme", Name: "api"}
 
 func TestOpenPullRequestCreates(t *testing.T) {
@@ -123,6 +156,54 @@ func TestOpenPullRequestCreates(t *testing.T) {
 	perms, _ := json.Marshal(toks[0].body["permissions"])
 	if string(perms) != `{"contents":"read","metadata":"read","pull_requests":"write"}` {
 		t.Fatalf("opener token permissions = %s", perms)
+	}
+}
+
+// A run with no title gets its pull request titled after its one commit,
+// as GitHub would title it; with more commits, the branch stays the title.
+func TestOpenPullRequestUntitled(t *testing.T) {
+	for name, c := range map[string]struct {
+		commits []string
+		want    any
+	}{
+		"one commit":  {[]string{"docs: add\tCONTRIBUTING.md\n\nExplain how.\n\nSigned-off-by: R <r@example.com>"}, "docs: add CONTRIBUTING.md"},
+		"two commits": {[]string{"one", "two"}, nil},
+		"no subject":  {[]string{"\n\nbody only"}, nil},
+		"no commits":  {nil, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, srv := newFakeGitHub(t)
+			f.prs.commits = c.commits
+			got, err := newClient(t, srv).OpenPullRequest(context.Background(), acmeAPI, app.NewPullRequest{Head: testBranch, Title: " \n"})
+			if err != nil || got.Number != 12 {
+				t.Fatalf("open = %+v, %v", got, err)
+			}
+			if len(f.prs.created) != 1 || f.prs.created[0]["title"] != testBranch {
+				t.Fatalf("created = %v", f.prs.created)
+			}
+			if f.prs.paths[0] != "GET /repos/acme/api/pulls/12/commits?per_page=2" {
+				t.Fatalf("paths = %q", f.prs.paths)
+			}
+			var title any
+			if len(f.prs.edits) == 1 {
+				title = f.prs.edits[0]["title"]
+				if len(f.prs.edits[0]) != 1 || f.prs.paths[1] != "PATCH /repos/acme/api/pulls/12" {
+					t.Fatalf("edit = %v at %q", f.prs.edits[0], f.prs.paths)
+				}
+			}
+			if len(f.prs.edits) > 1 || title != c.want {
+				t.Fatalf("edits = %v, want title %v", f.prs.edits, c.want)
+			}
+		})
+	}
+
+	f, srv := newFakeGitHub(t)
+	f.prs.commits = []string{"docs: add CONTRIBUTING.md"}
+	if _, err := newClient(t, srv).OpenPullRequest(context.Background(), acmeAPI, app.NewPullRequest{Head: testBranch, Title: "Add docs"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.prs.paths) != 0 {
+		t.Fatalf("a titled pull request was retitled: %q", f.prs.paths)
 	}
 }
 
@@ -271,11 +352,11 @@ func TestOpenerAcks(t *testing.T) {
 		t.Errorf("retry ack carries a pull request: %+v", a)
 	}
 	// GitHub hears only of mapped run branches; the map's spelling of the
-	// repository is used, and a blank title falls back to the branch.
+	// repository is used, and a blank title is left for the client.
 	if len(o.asked) != 4 || o.repos[0] != (app.Repo{Owner: "Acme", Name: "API"}) {
 		t.Fatalf("asked GitHub %+v for %+v", o.asked, o.repos)
 	}
-	if last := o.asked[3]; last.Title != "zentri/x-aaaaaaa7" || !last.Draft || last.Body != "report" {
+	if last := o.asked[3]; last.Title != " \n" || !last.Draft || last.Body != "report" {
 		t.Fatalf("untitled pull request = %+v", last)
 	}
 	if strings.Contains(logs.String(), testIntegrationToken) {

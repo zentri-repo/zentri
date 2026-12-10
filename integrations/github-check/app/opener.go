@@ -199,10 +199,6 @@ func (o *Opener) open(ctx context.Context, pr RunPullRequest) (Repo, OpenedPullR
 	if !ok {
 		return Repo{}, OpenedPullRequest{}, errUnmapped
 	}
-	title := cleanTitle(pr.Title, maxPRTitleBytes)
-	if title == "" {
-		title = pr.Branch
-	}
-	opened, err := o.github.OpenPullRequest(ctx, repo, NewPullRequest{Head: pr.Branch, Title: title, Body: pr.Body, Draft: pr.Draft})
+	opened, err := o.github.OpenPullRequest(ctx, repo, NewPullRequest{Head: pr.Branch, Title: pr.Title, Body: pr.Body, Draft: pr.Draft})
 	return repo, opened, err
 }
