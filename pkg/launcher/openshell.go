@@ -129,6 +129,11 @@ func ImageTag(v string) string {
 	return cmp.Or(t, "dev")
 }
 
+// MaxSandboxName is the longest sandbox name OpenShell accepts:
+// MAX_ROUTABLE_NAME_LEN in openshell-server's grpc/validation.rs, 19 at
+// v0.1.10. A longer name fails sandbox create with invalid_argument.
+const MaxSandboxName = 19
+
 // SessionName is the name of the sandbox that runs session sessionID, a
 // UUID, and of the tmux session in it: zentri- and the last 8 hex digits.
 func SessionName(sessionID string) string {

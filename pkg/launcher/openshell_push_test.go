@@ -51,7 +51,7 @@ func TestOpenShellPush(t *testing.T) {
 	if got, want := subcommands(calls), []string{"version", "get", "create", "upload", "upload", "get", "download", "delete"}; !slices.Equal(got, want) {
 		t.Fatalf("calls = %v, want %v", got, want)
 	}
-	name := h.Name + "-push"
+	name := PushName(h.Name)
 	create := calls[2].Args
 	policy := create[slices.Index(create, "--policy")+1]
 	wantCreate := []string{
@@ -121,7 +121,7 @@ func TestOpenShellPushFails(t *testing.T) {
 			if strings.Contains(err.Error(), "\x1b") || strings.Contains(err.Error(), "more") {
 				t.Fatalf("Push error carries the sandbox's raw output: %q", err)
 			}
-			if e.sandboxExists(h.Name + "-push") {
+			if e.sandboxExists(PushName(h.Name)) {
 				t.Fatal("Push kept its sandbox after a failure")
 			}
 		})
@@ -159,12 +159,12 @@ func TestOpenShellPushRefuses(t *testing.T) {
 	})
 	t.Run("taken name", func(t *testing.T) {
 		gitT(t, e.repo, "remote", "set-url", "origin", "https://github.com/acme/my-repo.git")
-		e.setPhase(t, h.Name+"-push", "Ready")
+		e.setPhase(t, PushName(h.Name), "Ready")
 		err := e.o.Push(context.Background(), h, pushSpec())
 		if err == nil || !strings.Contains(err.Error(), "already exists") {
 			t.Fatalf("Push = %v", err)
 		}
-		if !e.sandboxExists(h.Name + "-push") {
+		if !e.sandboxExists(PushName(h.Name)) {
 			t.Fatal("Push deleted a sandbox it did not create")
 		}
 	})
@@ -189,7 +189,7 @@ func TestOpenShellPushTimesOut(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "still runs") {
 		t.Fatalf("Push = %v", err)
 	}
-	if e.sandboxExists(h.Name + "-push") {
+	if e.sandboxExists(PushName(h.Name)) {
 		t.Fatal("Push kept its sandbox after a timeout")
 	}
 }
@@ -210,5 +210,17 @@ func TestOpenShellDiscard(t *testing.T) {
 	h.Launcher = "localdev"
 	if err := e.o.Discard(context.Background(), h); err == nil {
 		t.Fatal("Discard took a foreign handle")
+	}
+}
+
+// Every sandbox name a launcher makes fits OpenShell's limit, the session's
+// and its push sandbox's.
+func TestSandboxNamesFit(t *testing.T) {
+	for _, id := range []string{sessionID, "01a261fb-6dcb-7df8-ac02-cde881fd0455", "ffffffff-ffff-ffff-ffff-ffffffffffff"} {
+		for _, name := range []string{SessionName(id), PushName(SessionName(id))} {
+			if len(name) > MaxSandboxName {
+				t.Errorf("%s: %d bytes, over %d", name, len(name), MaxSandboxName)
+			}
+		}
 	}
 }

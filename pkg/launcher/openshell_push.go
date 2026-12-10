@@ -24,11 +24,15 @@ const (
 	SandboxPushStatus = SandboxRoot + "/.zentri-push.status"
 	// PushOK is the status of a push that landed.
 	PushOK = "pushed"
-	// pushSuffix ends the push sandbox's name, after the session's.
-	pushSuffix = "-push"
+	// pushSuffix ends the push sandbox's name, after the session's. The
+	// name must fit MaxSandboxName.
+	pushSuffix = "-p"
 	// maxPushStatus bounds the status file.
 	maxPushStatus = 4 << 10
 )
+
+// PushName is the name of the push sandbox for the session sandbox name.
+func PushName(name string) string { return name + pushSuffix }
 
 // PushSpec says how Push pushes a session's branch.
 type PushSpec struct {
@@ -73,7 +77,7 @@ func (o *OpenShell) Push(ctx context.Context, h Handle, p PushSpec) error {
 	if err := o.checkVersion(ctx); err != nil {
 		return err
 	}
-	name := h.Name + pushSuffix
+	name := PushName(h.Name)
 	if _, found, err := o.phase(ctx, name); err != nil {
 		return err
 	} else if found {
