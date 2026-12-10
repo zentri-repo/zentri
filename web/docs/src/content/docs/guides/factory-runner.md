@@ -49,7 +49,7 @@ zt doctor
 The gateway holds the credentials. Zentri stores only their names.
 
 - **A model provider per person or per project.** Each engineer creates their own provider for their API key, or a lead creates a service provider for the project. Use `openshell provider create --from-existing`, as ADR-0004 describes. Subscriptions never run on a runner: a run always uses an API key.
-- **One git provider** that can push to the project's repository, such as a fine-grained GitHub token with `contents: write` on that repository only.
+- **One git provider** that can push to the project's repository, such as a fine-grained GitHub token with `contents: write` on that repository only. Create it from a profile that puts the token in `GITHUB_TOKEN` or `GH_TOKEN` for `github.com`, such as OpenShell's example `github` profile. The profile need not allow `git-receive-pack`: the runner's push policy allows it for the project's repository only.
 
 Note the names. A provider name is 1 to 63 letters, digits, `.`, `_` or `-`, and starts with a letter or digit.
 

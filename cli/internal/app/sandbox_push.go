@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -92,10 +93,26 @@ func pushBundle(ctx context.Context, l sandboxLayout, sid, remote string) error 
 	if _, err := gitAt(ctx, l.Git, bare, "fetch", "--quiet", "--no-tags", "--", l.Bundle, ref+":"+ref); err != nil {
 		return err
 	}
-	if _, err := gitAt(ctx, l.Git, bare, "push", "--quiet", "--no-verify", "--", remote, ref+":"+ref); err != nil {
+	if os.Getenv("GITHUB_TOKEN") == "" && os.Getenv("GH_TOKEN") == "" {
+		return errors.New("sandbox push: the git provider gave this sandbox no GITHUB_TOKEN or GH_TOKEN, so git has no credential to push with")
+	}
+	args := slices.Concat(pushCredential, []string{"push", "--quiet", "--no-verify", "--", remote, ref + ":" + ref})
+	if _, err := gitAt(ctx, l.Git, bare, args...); err != nil {
 		return err
 	}
 	return nil
+}
+
+// pushCredential makes git answer the remote's 401 with HTTP Basic
+// x-access-token:$GITHUB_TOKEN, as OpenShell documents for GitHub. In the
+// sandbox the variable holds the provider's placeholder, and the proxy
+// swaps in the real token only on requests the policy allows. The proxy
+// never adds a credential by itself, and a Bearer extraHeader still got
+// a 401 from github.com, both checked on 2026-12-10 against OpenShell v0.1.10. The
+// first empty helper drops any helper from the image's git config.
+var pushCredential = []string{
+	"-c", "credential.helper=",
+	"-c", `credential.helper=!f() { test "$1" = get || exit 0; echo username=x-access-token; echo "password=${GITHUB_TOKEN:-$GH_TOKEN}"; }; f`,
 }
 
 // checkPushRemote accepts a plain https URL of a repository: no user part,

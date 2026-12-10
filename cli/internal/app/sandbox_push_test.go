@@ -6,7 +6,9 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +27,7 @@ func pushRemoteRepo(t *testing.T) string {
 	runGitT(t, "init", "-q", "--bare", remote)
 	t.Setenv("GIT_CONFIG_COUNT", "1")
 	t.Setenv("GIT_CONFIG_KEY_0", "url."+remote+".insteadOf")
+	t.Setenv("GITHUB_TOKEN", "openshell:resolve:env:test")
 	t.Setenv("GIT_CONFIG_VALUE_0", pushRemote)
 	return remote
 }
@@ -132,5 +135,45 @@ func mustRemove(t *testing.T, p string) {
 	t.Helper()
 	if err := os.Remove(p); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The push answers a 401 with x-access-token and the provider's
+// placeholder, and refuses to push when the provider gave none.
+func TestSandboxPushCredential(t *testing.T) {
+	for name, c := range map[string]struct {
+		env  map[string]string
+		want string
+	}{
+		"github": {map[string]string{"GITHUB_TOKEN": "openshell:resolve:env:a", "GH_TOKEN": "openshell:resolve:env:b"}, "openshell:resolve:env:a"},
+		"gh":     {map[string]string{"GITHUB_TOKEN": "", "GH_TOKEN": "openshell:resolve:env:b"}, "openshell:resolve:env:b"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for k, v := range c.env {
+				t.Setenv(k, v)
+			}
+			cmd := exec.Command("git", append(slices.Clone(pushCredential), "credential", "fill")...)
+			cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+			cmd.Stdin = strings.NewReader("protocol=https\nhost=github.com\npath=acme/repo.git\n\n")
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(out), "username=x-access-token\npassword="+c.want+"\n") {
+				t.Fatalf("credential fill = %q", out)
+			}
+		})
+	}
+
+	e := newSandboxRunEnv(t)
+	remote := pushRemoteRepo(t)
+	e.ready(t, "")
+	t.Setenv("GITHUB_TOKEN", "")
+	t.Setenv("GH_TOKEN", "")
+	if _, err := e.push(t, pushRemote); err == nil || !strings.Contains(err.Error(), "no GITHUB_TOKEN or GH_TOKEN") {
+		t.Fatalf("push with no token = %v", err)
+	}
+	if got := runGitT(t, "-C", remote, "for-each-ref"); got != "" {
+		t.Fatalf("the remote got %q", got)
 	}
 }
