@@ -65,6 +65,8 @@ func newFakeGitHub(t *testing.T) (*fakeGitHub, *httptest.Server) {
 	mux.HandleFunc("GET /repos/{owner}/{repo}", f.repository)
 	mux.HandleFunc("GET /repos/{owner}/{repo}/pulls", f.listPulls)
 	mux.HandleFunc("POST /repos/{owner}/{repo}/pulls", f.createPull)
+	mux.HandleFunc("GET /repos/{owner}/{repo}/pulls/{number}/commits", f.pullCommits)
+	mux.HandleFunc("PATCH /repos/{owner}/{repo}/pulls/{number}", f.editPull)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return f, srv
