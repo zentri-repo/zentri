@@ -152,7 +152,7 @@ func (d Deps) sandboxRun(ctx context.Context, l sandboxLayout, sid string, argv 
 	if _, err := gitAt(ctx, l.Git, wt, "remote", "remove", "origin"); err != nil {
 		return err
 	}
-	env, err := sandboxKit(ctx, wt, l.Zentri, d.Getenv)
+	env, err := sandboxKit(ctx, wt, l, sid, d.Getenv)
 	if err != nil {
 		return err
 	}
@@ -323,9 +323,10 @@ func bundleBranch(ctx context.Context, git, bundle, sid string) (string, error) 
 }
 
 // sandboxKit writes the clone's .zentri: its .gitignore, the uploads
-// directory, and the git hooks. It returns the environment that points git
-// at the hooks. The rest of the kit is in the image.
-func sandboxKit(ctx context.Context, wt, zentri string, getenv func(string) string) (map[string]string, error) {
+// directory, the git hooks, and session.json, whose base commit the
+// pre-commit snapshot diffs against. It returns the environment that points
+// git at the hooks. The rest of the kit is in the image.
+func sandboxKit(ctx context.Context, wt string, l sandboxLayout, sid string, getenv func(string) string) (map[string]string, error) {
 	dir := filepath.Join(wt, kit.Dir)
 	if err := os.MkdirAll(filepath.Join(wt, uploadsDir), 0o700); err != nil {
 		return nil, fmt.Errorf("sandbox run: %w", err)
@@ -333,8 +334,16 @@ func sandboxKit(ctx context.Context, wt, zentri string, getenv func(string) stri
 	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("*\n"), 0o600); err != nil {
 		return nil, fmt.Errorf("sandbox run: %w", err)
 	}
-	g, err := kit.InstallGitHooks(ctx, wt, zentri, getenv)
+	g, err := kit.InstallGitHooks(ctx, wt, l.Zentri, getenv)
 	if err != nil {
+		return nil, fmt.Errorf("sandbox run: %w", err)
+	}
+	base, err := gitAt(ctx, l.Git, wt, "rev-parse", "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	info := local.SessionInfo{SessionID: sid, Server: getenv("ZENTRI_SERVER"), BaseCommit: strings.TrimSpace(base), HooksPath: g.HooksPath}
+	if err := local.WriteSessionInfo(wt, info); err != nil {
 		return nil, fmt.Errorf("sandbox run: %w", err)
 	}
 	return g.Env, nil
