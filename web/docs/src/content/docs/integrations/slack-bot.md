@@ -8,7 +8,7 @@ sidebar:
 The Zentri Slack bot lets people who never open a terminal work with Zentri from Slack. They can ask for work, answer an agent's question, and approve or reject a decision. The bot lives in `integrations/slack-bot`. It is built on Slack Bolt with TypeScript and needs Node 22.19 or later. ADR-0010 records the design.
 
 :::caution[Tested only against a fake Slack]
-No real Slack workspace has run the bot. The end-to-end test runs it in HTTP mode, the default, against a fake Slack Web API. Socket Mode has not run at all, so it stays opt-in with `SLACK_MODE=socket`. The app manifest has not been installed in a workspace.
+One real Slack workspace has run the bot, in Socket Mode, for linking and the message shortcut only. The end-to-end test runs it in HTTP mode, the default, against a fake Slack Web API. Socket Mode stays opt-in with `SLACK_MODE=socket`.
 :::
 
 ## How it works
@@ -141,7 +141,7 @@ On the coordinator, `ZENTRI_SLACK_RETRY_BASE` sets the first retry delay of a fa
 
 ## Limitations
 
-- **No real Slack.** No real workspace has run the bot, and Socket Mode has not run. The manifest has not been installed.
+- **Little real Slack.** One real workspace has run linking and the message shortcut, in Socket Mode. HTTP mode, requests, questions, decisions and deliveries have run only against a fake Slack.
 - **At least once.** A bot crash can post a message twice.
 - **30-day retention.** A delivery is deleted 30 days after it was queued, delivered or not. A bot that is down that long loses the Slack copy of what was queued before then. The notice stays in `zt status`. The prune is not audited. A metric and a log line record it.
 - **A row leased before you unlink** may still post once.

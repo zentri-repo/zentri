@@ -299,7 +299,8 @@ Decided by the owner on 2026-12-02:
   - [x] F1 built on 2026-12-07 ([ADR-0024](../adr/0024-curated-knowledge-base.md)). `zentri_search_context` and `zt context search` rank a project's accepted decisions, answered questions, latest PRDs and documents in one union query, by cosine when the model matches and by trigrams otherwise. `zt context add | ls | show | rm` manage documents of at most 64 KiB, redacted before they are stored or embedded, with their author and a `context.add` or `context.remove` audit row. Engineers add; the author or a lead removes. PRD revisions gain embeddings (migration 00025). Threats T96 to T99.
   - [x] F2 built on 2026-12-07 ([ADR-0024, F2 as built](../adr/0024-curated-knowledge-base.md#f2-as-built)). Each session may receive a project-set number of bytes of knowledge-base results, 64 KiB by default, 0 to 1 MiB, set by a lead with `zt context budget set`. Results are a ranked prefix that fits, with a note when the budget held some back, and a spent session is answered without a search. The charge is locked per session. `zt status` shows bytes used and the items served, and `GET /v1/sessions/{session_id}/context-usage` serves them to the owner, viewers and above, and the session itself. Migration 00026. Threats T100 to T103.
   - [x] F3 built on 2026-12-09 ([ADR-0024, F3 as built](../adr/0024-curated-knowledge-base.md#f3-as-built)). The Slack message shortcut "Add to Zentri context" adds one message's text to a project a linked engineer picks, with a one-line title. The body starts `Added from Slack by @<handle>.` and holds no Slack IDs, channel or timestamps. The text waits in the bot's memory for 15 minutes, for its author only, and is never logged. A body over 64 KiB is refused, never cut. `context.add` joins the bot's allowlist, so a requester is still refused. Threats T110 to T112.
-  - [ ] Not done: chunking and a re-embed sweep. No real Slack workspace has run the shortcut.
+  - [x] Real Slack (2026-12-09): a real workspace ran the shortcut in Socket Mode. The document read `Added from Slack by @roberto.` and the message, with no Slack IDs, the audit row named the engineer, and the request log showed `via=slack`.
+  - [ ] Not done: chunking and a re-embed sweep.
 - [~] G. Factory metrics. `zt stats` gains:
   - lead time from request to pull request to merge;
   - auto-merged against human-merged pull requests;
@@ -317,7 +318,7 @@ Decided by the owner on 2026-12-02:
 Everything below is true of `main` and of `v0.1.2` as published on 2026-12-05. Each item links where it is tracked.
 
 Never run against the real service:
-- No Slack workspace has run the bot. It is tested against a fake Slack. Socket Mode is opt-in and untested, because its client cannot reach the fake ([ADR-0010](../adr/0010-slack-bot.md)).
+- One real Slack workspace has run the bot, in Socket Mode, for linking and the F3 shortcut only (2026-12-09). HTTP mode, slash-command requests, questions, decisions and deliveries are tested against a fake Slack only. Socket Mode stays opt-in ([ADR-0010](../adr/0010-slack-bot.md)).
 - No GitHub repository has run the merge check. The Action ran against a fake GitHub API, the App adapter against fakes, and no GitHub App exists ([ADR-0008](../adr/0008-sandbox-launcher-and-merge-check.md)).
 - No vendor agent has run in a sandbox. The `claude`, `codex`, and `opencode` sandbox images build, and only a stub agent has run in a real OpenShell sandbox. The Codex and OpenCode kits have never run in their agents.
 - `zt done --push` ran against a local bare repository, and `--pr` against a fake `gh` and a fake GitHub API.
