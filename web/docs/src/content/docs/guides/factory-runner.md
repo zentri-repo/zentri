@@ -157,6 +157,7 @@ The policy allows the coordinator by the host and port in `server`. A loopback U
 ## Operate it
 
 - **Logs.** `journalctl -u zentri-runner`. Each line names the run by the last 8 characters of its session ID.
+- **The agent's terminal.** When the agent exits, the runner keeps what its terminal showed, up to the last 5,000 lines, in `$XDG_STATE_HOME/zentri/runs/run-<id>.log` (by default `~/.local/state/zentri/runs/`). Only the runner's user can read it. The agent wrote it, so treat it as untrusted text. Read it first when a run ends `needs_human` because the agent committed nothing. A run stopped at its deadline keeps no terminal.
 - **One run at a time.** A runner leases one intent, heartbeats every 60 s, and stops the agent at the lease's deadline, 2 hours by default. A project runs at most 3 runs at once and 20 a day, across its runners.
 - **A stuck run.** If the runner stops heartbeating for 3 minutes, the coordinator ends the session and releases its claims. Stopping the service (`systemctl stop`) reports the run under way as `failed`. A run whose branch could not come home keeps its sandbox and worktree for a person to look at; delete them with `openshell sandbox delete` and `git worktree remove` once you have.
 - **Rotate the token.** There is no rotate command. Register a new runner, install its token and ID, restart the service, then retire the old one: `zt runner retire build-vm-1`. Retiring revokes the token at once.

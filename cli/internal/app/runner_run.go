@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"zentri.dev/zentri/cli/internal/client"
+	"zentri.dev/zentri/cli/internal/local"
 	"zentri.dev/zentri/cli/internal/runner"
 	"zentri.dev/zentri/pkg/launcher"
 )
@@ -80,7 +82,12 @@ func (d Deps) runRunner(ctx context.Context, path string) error {
 	if o == nil {
 		return errors.New("this zt has no openshell launcher")
 	}
-	r := &runner.Runner{Config: cfg, API: api, Sandbox: runner.OpenShellSandbox{O: o}, Stderr: d.Stderr, Now: d.Now}
+	state, err := local.StateDir(d.Getenv)
+	if err != nil {
+		return err
+	}
+	r := &runner.Runner{Config: cfg, API: api, Sandbox: runner.OpenShellSandbox{O: o}, Stderr: d.Stderr, Now: d.Now,
+		LogDir: filepath.Join(state, "runs")}
 	if err := r.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
 		return err
 	}

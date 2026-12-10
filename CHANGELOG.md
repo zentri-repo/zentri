@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- The factory runner keeps the agent's terminal for each run whose agent exited, in `$XDG_STATE_HOME/zentri/runs/run-<id>.log` (mode 0600, at most 5,000 lines), and logs its path. `zentri sandbox run` keeps the agent's tmux pane after it exits, writes it to `/sandbox/.zentri-home.log` with the exit status, and then ends the session. Before, a run that ended `needs_human` because the agent committed nothing left no trace once its sandbox was deleted.
 - `zt status` lists, under each live session, the notices its agent has not acknowledged yet, so you can see a conflict without asking the agent. Listing does not acknowledge them. Session notices in the API carry a `text` field, the one-line rendering a digest shows.
 - A `claim_released` notice (migration `00016_claim_released.sql`). When a session releases a path, ends, or lets its claim expire, every live session that was refused that path, or edited it while it was held, hears that it is free.
 - The Claude Code kit's `Stop` hook (`zentri hook claude-code stop`) sends the worktree's tracked, uncommitted changes as a snapshot at the end of each turn. Before, only the git pre-commit hook sent snapshots, so overlap checks and `zentri_get_session_diff` saw nothing until the first commit. Untracked files are never sent.

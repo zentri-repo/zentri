@@ -39,6 +39,8 @@ type Sandbox interface {
 	Stop(ctx context.Context, h launcher.Handle) error
 	Push(ctx context.Context, h launcher.Handle, p launcher.PushSpec) error
 	Discard(ctx context.Context, h launcher.Handle) error
+	// AgentLog returns the agent's terminal once it has exited.
+	AgentLog(ctx context.Context, h launcher.Handle) ([]byte, error)
 }
 
 // Runner leases and runs one intent at a time.
@@ -57,6 +59,9 @@ type Runner struct {
 	// TempDir holds each run's session token file for the moment Launch
 	// copies it; default os.TempDir().
 	TempDir string
+	// LogDir keeps each run's agent terminal as run-<id>.log, readable only
+	// by the runner's user. Empty keeps none.
+	LogDir string
 
 	logMu sync.Mutex
 }
@@ -183,6 +188,9 @@ func (r *Runner) run(ctx context.Context, l *client.Lease) {
 	r.logf("run %s: the agent runs in sandbox %s on branch %s", short(sid), h.Name, h.Branch)
 
 	outcome, why := r.wait(ctx, h, l.DeadlineAt, lost)
+	if outcome == "" {
+		r.keepLog(bg, h, sid)
+	}
 	if outcome == "lost" {
 		// The coordinator ended the run; keep what the agent did.
 		if err := r.Sandbox.Stop(bg, h); err != nil {
@@ -399,6 +407,28 @@ func (r *Runner) finish(ctx context.Context, sid, skills, outcome string, branch
 		time.Sleep(backoff)
 		backoff *= 2
 	}
+}
+
+// keepLog saves the agent's terminal to LogDir before Stop deletes the
+// sandbox, so a run that ends without work can be explained. It is a
+// help, so failing to keep it only logs.
+func (r *Runner) keepLog(ctx context.Context, h launcher.Handle, sid string) {
+	if r.LogDir == "" {
+		return
+	}
+	b, err := r.Sandbox.AgentLog(ctx, h)
+	if err == nil {
+		err = os.MkdirAll(r.LogDir, 0o700)
+	}
+	p := filepath.Join(r.LogDir, "run-"+short(sid)+".log")
+	if err == nil {
+		err = os.WriteFile(p, b, 0o600)
+	}
+	if err != nil {
+		r.logf("run %s: keep the agent's terminal: %v", short(sid), err)
+		return
+	}
+	r.logf("run %s: the agent's terminal is in %s", short(sid), p)
 }
 
 func (r *Runner) discard(ctx context.Context, h launcher.Handle) {
