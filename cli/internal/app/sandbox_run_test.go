@@ -34,7 +34,9 @@ set-option)
 esac
 case "$1" in
 display-message) [ -f "$log.status" ] || exit 1; echo "1 $(cat "$log.status")"; exit 0 ;;
-capture-pane) printf '%s\n' "$*" >>"$log"; cat "$log.pane"; printf '\n\n\n'; exit 0 ;;
+capture-pane) printf '%s\n' "$*" >>"$log"; cat "$log.pane"
+  [ -f "$log.status" ] && printf '\nPane is dead (status %s, Thu Dec 10 23:05:16 2026)\n' "$(cat "$log.status")"
+  printf '\n\n\n'; exit 0 ;;
 kill-session) printf '%s\n' "$*" >>"$log"; exit 0 ;;
 new-session) printf '%s\n' "$@" >"$log.argv" ;;
 *) exit 2 ;;
@@ -237,7 +239,8 @@ func TestSandboxRunClonesRunsTheAgentAndBundlesTheBranch(t *testing.T) {
 		t.Fatalf("tmux argv =\n%q\nwant\n%q", got, want)
 	}
 	// The pane outlives the agent, so its terminal is kept, with the exit
-	// status, and then the session is ended.
+	// status in place of tmux's "Pane is dead" line, and then the session
+	// is ended.
 	if got := readT(t, filepath.Join(e.tools, "tmux.log.opts")); got != "set-option\n-g\nremain-on-exit\non\n;\nset-option\n-g\nhistory-limit\n5000\n;\n" {
 		t.Fatalf("tmux options = %q", got)
 	}

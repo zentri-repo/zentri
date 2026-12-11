@@ -251,11 +251,16 @@ func keepAgentLog(ctx context.Context, l sandboxLayout, pane, exit string) error
 	if err != nil {
 		return err
 	}
-	out = strings.TrimRight(out, "\n") + "\n"
+	out = strings.TrimRight(out, "\n")
 	if exit != "" {
-		out += "zentri: the agent exited with status " + exit + ".\n"
+		// remain-on-exit leaves tmux's "Pane is dead (status N, date)" as
+		// the pane's last line. The line below says the same.
+		if i := strings.LastIndexByte(out, '\n'); strings.HasPrefix(out[i+1:], "Pane is dead (") {
+			out = strings.TrimRight(out[:i+1], "\n")
+		}
+		out += "\nzentri: the agent exited with status " + exit + "."
 	}
-	return writeReplacing(l.HomeLog, []byte(out))
+	return writeReplacing(l.HomeLog, []byte(out+"\n"))
 }
 
 // writeReplacing writes b to a new file and renames it to path, so it
