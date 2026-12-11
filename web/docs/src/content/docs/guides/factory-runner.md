@@ -9,8 +9,8 @@ A factory runner is a `zt runner run` process on a host your team runs. It lease
 
 This guide sets up one runner on a Linux VM. Admins register it, leads give it providers and limits, and engineers map their own providers.
 
-:::caution[Not run on a real runner host]
-The runner has run against a fake `openshell` and the stub gateway in CI, not on a real VM with a vendor agent. The [example files](https://github.com/zentri-repo/zentri/tree/main/examples/runner) load in a test, but no host has run the systemd unit. Treat the first runs as a trial, on a test repository and a test API key.
+:::caution[One real run so far]
+One dispatched intent has run end to end on a real host: on 2026-12-10, on macOS with Docker Desktop and OpenShell v0.1.10, Claude Code wrote a commit in its sandbox, the push sandbox pushed the branch to a test GitHub repository, and the GitHub App opened the pull request. No Linux VM has run it, and no host has run the systemd unit. Treat the first runs as a trial, on a test repository and a test API key.
 :::
 
 ## Why a VM, not a pod
@@ -139,6 +139,8 @@ zt ls
 zt dispatch 3f9a1c2e
 ```
 
+The runner puts a short brief before the intent's text. It tells the agent that no one watches the run, and that it must commit its work with `git commit -s` and must not push. Work the agent leaves uncommitted is not pushed, and a run with no commits ends `needs_human`.
+
 In the runner's log, the run is leased, the sandbox starts, the agent works, and the branch comes home and is pushed. `zt runner ls` shows when the coordinator last saw the runner. When the run finishes, its owner gets `run_finished`, and, once the GitHub App opens the pull request, `run_pr_opened`.
 
 With the [Slack bot](/integrations/slack-bot/), a request queued from Slack in a project that a runner serves reaches the leads with a **Dispatch** button. See [Requests from Slack](/guides/slack-requests/).
@@ -164,9 +166,17 @@ The policy allows the coordinator by the host and port in `server`. A loopback U
 - **Upgrade.** Stop the service, install the new `zt`, build the new sandbox image (`make sandbox-image`), and start it. The image tag follows the `zt` version, so an old image is never used by mistake; `docker image prune` removes it.
 - **Cost.** Service runs stop at the daily cap and when the setting expires. The factory section of `zt stats` shows the runs and how they ended.
 
+## What the first real run showed
+
+- **Sandbox names.** OpenShell v0.1.10 caps a sandbox name at 19 characters. The runner names the agent's sandbox after its session and the push sandbox `<name>-p`, so `openshell sandbox list` shows both while a run pushes.
+- **The push credential.** The gateway hands the push sandbox a placeholder in `GITHUB_TOKEN`, and resolves it only in a header git sends. The runner passes it with a Basic credential helper (user `x-access-token`). A Bearer header in `http.extraHeader` gets a 401 from GitHub. If a push fails with 401, check that the git provider's profile puts the token in `GITHUB_TOKEN` or `GH_TOKEN`.
+- **The agent must commit.** Without the brief, a headless agent finished the change, asked whether to commit, and exited. Read the agent's terminal log when a run ends `needs_human` with no commits.
+- **The agent's terminal log** ends with the agent's exit status. Read it before you look anywhere else.
+- **Slack.** The bot answers `/zentri`, its buttons and the message shortcut only. A plain message or an @mention of the app does nothing. See [Requests from Slack](/guides/slack-requests/).
+
 ## What is not built
 
-- No real VM, vendor agent or GitHub repository has run a dispatched intent end to end.
+- No Linux VM has run a dispatched intent, and no host has run the systemd unit. One run on macOS has.
 - The runner does not fetch its clones, and runs one intent at a time.
 - No runner pod or Helm values for the runner. The chart only lets it through the network policy.
 - No published runner package or image: you build `zt` and the sandbox image yourself.

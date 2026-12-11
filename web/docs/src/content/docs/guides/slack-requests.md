@@ -66,6 +66,8 @@ The code expires after 10 minutes and works once. Check the link from a terminal
 /zentri request reports Add a CSV download button to the monthly report
 ```
 
+Use the slash command. The bot does not read plain messages, and an @mention of the app does nothing.
+
 The first word after `request` is the project name. The rest is what you need. The bot answers privately, `Checking reports for matching work…`, then checks the request the same way `zt start` does.
 
 When nothing matches, the request is registered at once and waits in the queue:
