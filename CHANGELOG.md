@@ -32,6 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The agent's saved terminal no longer ends with tmux's `Pane is dead (status N, date)` line before Zentri's own exit status line.
 - The factory runner's push sandbox is named `<name>-p`, not `<name>-push`. OpenShell v0.1.10 caps sandbox names at 19 characters, so every push failed with `name exceeds maximum length (20 > 19)` after the agent had committed. A test checks that every sandbox name the launcher makes fits.
 - The factory runner puts a short brief before the intent's prompt telling the headless agent that no one is watching and that it must commit its work. Before, Claude Code finished the change, asked whether to commit, and exited, so the run ended `needs_human: the agent committed nothing`.
 - The factory runner's push sandbox now gives git a credential. OpenShell puts only a placeholder in `GITHUB_TOKEN` and swaps in the token only in a header git sends, so `zentri sandbox push` answers the remote's 401 with `x-access-token` and that placeholder. Before, every push failed with `could not read Username for 'https://github.com'`. A push sandbox with no `GITHUB_TOKEN` or `GH_TOKEN` now fails with a message that says so.
