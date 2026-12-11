@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@slack/bolt':
-        specifier: 5.1.0
-        version: 5.1.0(@types/express@5.0.6)(undici@8.14.0)
+        specifier: 5.2.0
+        version: 5.2.0(@types/express@5.0.6)(undici@8.14.0)
       '@slack/web-api':
         specifier: 8.5.0
         version: 8.5.0
@@ -236,11 +236,12 @@ packages:
   '@rolldown/pluginutils@1.1.1':
     resolution: {integrity: sha512-glFIJDvLNDtJhT9qrMFWLPbvS+skxgt4L0K8Ei2YtnhPysAJnsI7nyxSJxKj4ADeKX0OLjC4ntRkwpLOoS3rwA==}
 
-  '@slack/bolt@5.1.0':
-    resolution: {integrity: sha512-lSQzEs/OMDVIbTVb+ZXZa7zsYGvnB1d58CnK55vdYdVeSmHMON1RjSgPf3lGUE9lYhNTUIjbFCrCrsJ1j5SAUA==}
+  '@slack/bolt@5.2.0':
+    resolution: {integrity: sha512-TnpSfcde4N/dIOzmcuaNQbcZXk437866YBFrvwxc6B04dbnU0xTkYsC346BaQ/FIEleUj5qsUMkTRxWm8YQOkw==}
     engines: {node: '>=20', npm: '>=9.6.4'}
     peerDependencies:
       '@types/express': ^5.0.0
+      undici: ^7.28.0 || ^8.0.0
 
   '@slack/logger@5.0.0':
     resolution: {integrity: sha512-VGXhmmgsAo9shdQYh4tFDndd+7nsgp0Y5h0UPDaUp8K359pBasI6YdkMqFW3mCOxLQkq09qj7o7cq6f3DuXcJQ==}
@@ -262,6 +263,10 @@ packages:
 
   '@slack/web-api@8.5.0':
     resolution: {integrity: sha512-mbqNGN/geNqV4j0VB8pq/HR5RA2KpvwPxuSe3Y0VZtel9b419hZNeIyEx4aluuIaxXSEhEZiFnp0QniBsk8/SA==}
+    engines: {node: '>= 20', npm: '>=9.6.4'}
+
+  '@slack/web-api@8.6.0':
+    resolution: {integrity: sha512-D4s7vNgU2bT28+GM64cYkDIAWYxsArxQlZZVhQr38fuzVPBCFIc0XhjkH3qcakOnpj+fjtDKGcMMDoIUOIiNJQ==}
     engines: {node: '>= 20', npm: '>=9.6.4'}
 
   '@types/body-parser@2.2.0':
@@ -1369,21 +1374,21 @@ snapshots:
 
   '@rolldown/pluginutils@1.1.1': {}
 
-  '@slack/bolt@5.1.0(@types/express@5.0.6)(undici@8.14.0)':
+  '@slack/bolt@5.2.0(@types/express@5.0.6)(undici@8.14.0)':
     dependencies:
       '@slack/logger': 5.0.0
       '@slack/oauth': 4.0.0
       '@slack/socket-mode': 3.2.0(undici@8.14.0)
       '@slack/types': 3.3.1
-      '@slack/web-api': 8.5.0
+      '@slack/web-api': 8.6.0
       '@types/express': 5.0.6
       express: 5.3.0
       path-to-regexp: 8.4.2
       raw-body: 3.0.2
       tsscmp: 1.0.6
+      undici: 8.14.0
     transitivePeerDependencies:
       - supports-color
-      - undici
 
   '@slack/logger@5.0.0':
     dependencies:
@@ -1408,6 +1413,17 @@ snapshots:
   '@slack/types@3.3.1': {}
 
   '@slack/web-api@8.5.0':
+    dependencies:
+      '@slack/logger': 5.0.0
+      '@slack/types': 3.3.1
+      '@types/node': 22.20.7
+      '@types/retry': 0.12.5
+      eventemitter3: 5.0.4
+      p-queue: 6.6.2
+      p-retry: 4.6.2
+      retry: 0.13.1
+
+  '@slack/web-api@8.6.0':
     dependencies:
       '@slack/logger': 5.0.0
       '@slack/types': 3.3.1
