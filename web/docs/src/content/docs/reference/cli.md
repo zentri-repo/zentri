@@ -75,6 +75,33 @@ Flags:
 | `--project` | `string` |  | create this project if it is missing, and make it your default |
 | `--server` | `string` |  | coordinator URL, such as https://zentri.example.com |
 
+### zt admin integration-token
+
+Issue a token for the merge check, the Slack bot or a metrics scraper.
+
+Issue an integration token and write it to a new file that only you can read. zt never prints the token, and the coordinator does not show it again. Only an admin can issue one.
+
+The scope is the one thing the token may do:
+
+```text
+  checks:read                 the GitHub merge check
+  slack:act-as-verified-user  the Slack bot
+  metrics:read                a Prometheus scraper
+  budgets:report              CI that reports metric values
+  runs:pr                     the GitHub App that opens runner pull requests
+```
+
+```text
+zt admin integration-token LABEL --scope SCOPE --out FILE [flags]
+```
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--out` | `string` |  | the file to create; it must not exist |
+| `--scope` | `string` |  | what the token may do, such as checks:read |
+
 ### zt admin license
 
 Install or show the license that turns on ee/ features.
