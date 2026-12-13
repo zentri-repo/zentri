@@ -136,13 +136,10 @@ Mount the file read-only into the server with a Compose override file. Then set 
 To scrape `/metrics` beyond loopback, an admin issues an integration token with the scope `metrics:read`:
 
 ```sh
-curl -s -H "Authorization: Bearer zt_a_..." \
-  -H "Content-Type: application/json" \
-  -d '{"label":"prometheus","scope":"metrics:read"}' \
-  "$ZENTRI_SERVER/v1/integration-tokens"
+zt admin integration-token prometheus --scope metrics:read --out zentri-metrics-token
 ```
 
-The response holds the new token in `token`. The coordinator shows it once.
+`zt` writes the token to a new `0600` file and never prints it.
 
 Keep the Compose ports on `127.0.0.1` unless people on other machines need the coordinator. [Security hardening](/self-hosting/hardening/) covers that case.
 

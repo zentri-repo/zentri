@@ -43,8 +43,9 @@ binaries. The test removes the images it built when it ends, unless
 
 On 2026-11-29 the three vendor images built on arm64 with Docker Desktop.
 Each one ran as uid 1000, had its kit under `/etc` owned by root, had no
-`curl`, and printed the pinned agent version. No vendor agent has run in a
-sandbox, and the amd64 downloads have not been built.
+`curl`, and printed the pinned agent version. Since 2026-12-10 Claude Code has
+run in a sandbox on macOS with an API key. Codex and OpenCode have not, and the
+amd64 downloads have not been built.
 
 ## What every image holds
 

@@ -57,7 +57,7 @@ Every token is a prefix followed by 43 base62 characters. The coordinator stores
 | `zt_u_` | user        | A person                               | 90 days                                        | `zt login`, which redeems an invite     |
 | `zt_s_` | session     | One agent session                      | 8 hours, refreshed up to 24 hours after issue  | `zt start`                              |
 | `zt_a_` | admin       | The bootstrap admin                    | No expiry                                      | The coordinator's first start           |
-| `zt_i_` | integration | A service, such as the Slack bot       | 365 days                                       | An admin, with `POST /v1/integration-tokens` |
+| `zt_i_` | integration | A service, such as the Slack bot       | 365 days                                       | An admin, with `zt admin integration-token` |
 
 An invite code starts with `ztinv_`, works once, and expires after 15 minutes. A user token's rights follow the user's current role, not the role it was issued under. An admin token always acts as admin.
 
@@ -121,15 +121,21 @@ The coordinator discards the rewrite and uses the plain template when the call f
 
 ## Use it
 
-Users and invites are created over HTTP with an admin token. There is no `zt users create` command. This comes from the README quickstart.
+An admin adds people with `zt`. The command prints an invite code, which works once, for 15 minutes:
 
 ```sh
-id=$(curl -s -H "Authorization: Bearer $ADMIN" -d '{"handle":"ana","role":"engineer"}' $API/v1/users | jq -r .id)
-curl -s -H "Authorization: Bearer $ADMIN" -X POST $API/v1/users/$id/invites | jq -r .code > ~/ana.invite
-zt login --server $API --project demo --invite - < ~/ana.invite
+zt users invite ana --role engineer
 ```
 
-`POST /v1/users` also takes `display_name`, `email`, and `skill_level`. A handle is 1 to 63 characters of lowercase letters, digits, `.`, `_`, and `-`, and starts with a letter or digit. A handle already in use gets 409 `handle_taken`.
+The person runs `zt login`, then pastes the code and presses Enter:
+
+```sh
+zt login --server https://zentri.example.com --project demo --invite -
+```
+
+Without `--role`, a new user is an engineer. For someone who already exists, the command makes a new invite and leaves their role alone. `zt users ls` lists everyone.
+
+A handle is 1 to 63 characters of lowercase letters, digits, `.`, `_`, and `-`, and starts with a letter or digit. Over HTTP, `POST /v1/users` also takes `display_name`, `email`, and `skill_level`.
 
 Set a skill level. `default` clears it, so the role decides again.
 
@@ -138,22 +144,21 @@ zt users set-skill ana plain
 zt users set-skill ana default
 ```
 
-Create an integration token. The response holds the token once, in `token`.
+Create an integration token. `zt` writes it to a new `0600` file and never prints it.
 
 ```sh
-curl -s -H "Authorization: Bearer $ADMIN" -d '{"label":"github-check","scope":"checks:read"}' $API/v1/integration-tokens | jq -r .token
+zt admin integration-token github-check --scope checks:read --out ~/zentri-check-token
 ```
 
 List tokens with `GET /v1/tokens`, and revoke one with `POST /v1/tokens/{token_id}/revoke`. The [HTTP API reference](/reference/http-api/) has every route, and the [environment reference](/reference/environment/) has every variable.
 
 :::note[The bootstrap admin]
-On its first start, the coordinator creates the org `default`, the user `admin`, and an admin token labelled `bootstrap`. It prints the token once, as `zt_a_...`, or reads it from the file that `ZENTRI_BOOTSTRAP_ADMIN_TOKEN_FILE` names. Once an admin exists, it ignores that file.
+On its first start, the coordinator creates the org `default`, the user `admin`, and an admin token labelled `bootstrap`. It prints the token once, as `zt_a_...`, or reads it from the file that `ZENTRI_BOOTSTRAP_ADMIN_TOKEN_FILE` names. `zt admin bootstrap` uses that token once to create your own admin, then revokes it. Once an admin exists, the coordinator ignores the file.
 :::
 
 ## Limitations
 
-- No `zt` command creates users or invites. Use the HTTP API.
-- No route changes a user's role or removes a user after creation.
+- Nothing changes a user's role or removes a user after creation.
 - Without an OS keychain, as over SSH or in a container, `zt` keeps the user token in a `0600` file. Session tokens are always files, because the agent reads them.
 - In an org whose only lead or admin runs the agent, nobody can approve that agent's high-risk decisions.
 - A Slack user who has not linked an account gets no rights at all.

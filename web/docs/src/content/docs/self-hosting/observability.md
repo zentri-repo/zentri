@@ -74,7 +74,13 @@ The endpoint also serves the standard Go runtime (`go_*`) and process (`process_
 
 An address with no host, like the default `:8080`, listens on every interface, so it needs a token. In Compose the server listens on `:8080` inside the container, so `/metrics` always needs a token there.
 
-Create a token for Prometheus as an admin with `POST /v1/integration-tokens` and the scope `metrics:read`. See [Security hardening](/self-hosting/hardening/#tokens). Then point Prometheus at a file that holds it:
+As an admin, create a token for Prometheus. `zt` writes it to a new `0600` file:
+
+```sh
+zt admin integration-token prometheus --scope metrics:read --out zentri-token
+```
+
+See [Security hardening](/self-hosting/hardening/#tokens). Put the file where Prometheus can read it, and point Prometheus at it:
 
 ```yaml
 scrape_configs:

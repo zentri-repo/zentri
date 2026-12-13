@@ -73,8 +73,9 @@ A user token has the scope of its user's role. A session token has only the scop
 | `checks:read` | The merge check and the auto-merge eligibility check. |
 | `metrics:read` | `GET /metrics`. |
 | `budgets:report` | CI reports metric values for the eligibility check's budgets. |
+| `runs:pr` | The GitHub App opens pull requests for factory runs. |
 
-An admin creates an integration token with `POST /v1/integration-tokens`. The response shows the token once. Admins list tokens with `GET /v1/tokens` and revoke one with `POST /v1/tokens/{token_id}/revoke`. The [HTTP API reference](/reference/http-api/) lists each route.
+An admin creates an integration token with `zt admin integration-token LABEL --scope SCOPE --out FILE`. It writes the token to a new `0600` file and never prints it. Admins list tokens with `GET /v1/tokens` and revoke one with `POST /v1/tokens/{token_id}/revoke`. The [HTTP API reference](/reference/http-api/) lists each route.
 
 `zt` never takes a token as a flag and never prints one. It keeps the user token in the OS keychain when one answers: the macOS Keychain, the Windows Credential Manager, or the Secret Service on Linux. Where none answers, as over SSH or in a container, it keeps the token in a `0600` config file, and refuses that file when other users can read it. On a laptop, `ZENTRI_TOKEN_STORE=keychain` makes `zt` fail rather than fall back to the file. See the [configuration reference](/reference/configuration/#cli-config-file).
 
@@ -82,9 +83,8 @@ An admin creates an integration token with `POST /v1/integration-tokens`. The re
 
 The first start creates an `admin` user and an admin token with every scope and no expiry. Treat it as a break-glass credential.
 
-1. Use it to create your first users and invites.
-2. Create a second user with the `admin` role (`POST /v1/users`) and invite them (`POST /v1/users/{user_id}/invites`). `zt` has no command for this yet.
-3. Once that person's `zt login` works, revoke the bootstrap token.
+1. Right after the first start, run `zt admin bootstrap`. It reads the token from standard input, creates an admin with your handle, logs you in, and revokes the bootstrap token. See [Production setup](/getting-started/production/#3-create-the-first-admin).
+2. Invite a second admin with `zt users invite HANDLE --role admin`. A login lasts 90 days, and only an admin can renew it.
 
 :::caution
 Do not revoke the last admin credential. The coordinator creates a bootstrap admin only while no admin user exists, so it will not make a new one after you lose access.

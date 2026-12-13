@@ -35,7 +35,7 @@ Two Zentri components take webhook-style requests from outside. Neither is the c
 
 In Socket Mode, opt-in with `SLACK_MODE=socket`, the Slack bot has no inbound URL at all. It opens a WebSocket to Slack.
 
-The GitHub App is not registered anywhere yet, and the Slack bot has not run against a real workspace. Both are tested against fakes.
+Both have run for real only in small trials: the GitHub App on one private test repository, and the Slack bot in one workspace, in Socket Mode. HTTP mode has run only against a fake Slack.
 
 ## Outbound requests the coordinator does make
 

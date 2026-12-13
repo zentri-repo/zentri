@@ -39,12 +39,7 @@ Never paste a token into chat or commit it. Put each value in its own file with 
 6. Have a Zentri admin issue an integration token with the single scope `slack:act-as-verified-user`.
 
    ```sh
-   umask 077
-   printf 'Authorization: Bearer %s\n' "$(cat ~/zentri-admin-token)" >admin.headers
-   curl -sS -H @admin.headers -H 'Content-Type: application/json' \
-   	-d '{"label":"slack-bot","scope":"slack:act-as-verified-user"}' \
-   	https://zentri.example.com/v1/integration-tokens | jq -r .token >~/.zentri/slack/zentri-token
-   rm admin.headers
+   zt admin integration-token slack-bot --scope slack:act-as-verified-user --out ~/.zentri/slack/zentri-token
    ```
 
 ## Run the bot

@@ -18,9 +18,9 @@ The Compose project is named `zentri`. It has four services:
 | Service | Image | What it does |
 | --- | --- | --- |
 | `postgres` | `pgvector/pgvector:pg16` | The database. It creates the `vector` and `pg_trgm` extensions and the coordinator role the first time its volume is made. |
-| `migrate` | `zentri-server:dev`, built from `server/Dockerfile` | Runs `zentri-server migrate up` as the database owner once, then exits. |
+| `migrate` | `ZENTRI_IMAGE`: the published `ghcr.io/zentri-repo/zentri-server`, or `zentri-server:dev` built from `server/Dockerfile` | Runs `zentri-server migrate up` as the database owner once, then exits. |
 | `server` | The same image | Runs `zentri-server serve --no-migrate` as `zentri_coordinator`. |
-| `ollama` | `ollama/ollama:0.40.19` | Optional local models. Starts only with `--profile ollama`. |
+| `ollama` | `ollama/ollama:0.40.21` | Optional local models. Starts only with `--profile ollama`. |
 
 They start in this order:
 
@@ -51,7 +51,12 @@ Every port is published on `127.0.0.1` only, so nothing outside the machine can 
 
 ## Set it up
 
-You need Docker with Compose v2 and a checkout of the repository. Run every command from the repository root.
+You need Docker with Compose v2 and a checkout of the release you want to run. Run every command from the repository root.
+
+```sh
+git clone --depth 1 --branch v0.2.0 https://github.com/zentri-repo/zentri.git
+cd zentri
+```
 
 1. Copy the example settings. `deploy/.env` is git-ignored.
 
@@ -59,7 +64,13 @@ You need Docker with Compose v2 and a checkout of the repository. Run every comm
    cp deploy/.env.example deploy/.env
    ```
 
-2. Open `deploy/.env` and replace both passwords. This makes a random one:
+2. Set `ZENTRI_IMAGE` in `deploy/.env` to the published image of the same release. It runs on amd64 and arm64.
+
+   ```sh
+   ZENTRI_IMAGE=ghcr.io/zentri-repo/zentri-server:0.2.0
+   ```
+
+3. Replace both passwords in `deploy/.env`. This makes a random one:
 
    ```sh
    openssl rand -hex 24
@@ -72,7 +83,7 @@ You need Docker with Compose v2 and a checkout of the repository. Run every comm
 
    Postgres reads both only when it first creates `postgres-data`. To change one later, change it in Postgres with `ALTER ROLE` too.
 
-3. Set the other variables you need. Each one in `deploy/.env.example` has a comment. The table below lists them. See [the environment reference](/reference/environment/) for the full list.
+4. Set the other variables you need. Each one in `deploy/.env.example` has a comment. The table below lists them. See [the environment reference](/reference/environment/) for the full list.
 
 ### Settings in deploy/.env
 
@@ -90,12 +101,12 @@ You need Docker with Compose v2 and a checkout of the repository. Run every comm
 | `ZENTRI_EMBED_API_KEY_FILE`, `ZENTRI_LLM_API_KEY_FILE` | Empty | Paths inside the container to files that hold API keys. |
 | `ZENTRI_DATA_KEY_FILE` | Empty | Path inside the container to the key that encrypts raw prompts. The LLM judge runs only with it. |
 | `ZENTRI_SLACK_RETRY_BASE` | `10s` | The first retry delay of a Slack delivery. It doubles up to 15m. |
-| `ZENTRI_IMAGE` | `zentri-server:dev` | The tag of the image Compose builds. |
-| `ZENTRI_VERSION`, `ZENTRI_COMMIT`, `ZENTRI_DATE` | `dev`, `none`, `unknown` | Build details stamped into the binary. |
+| `ZENTRI_IMAGE` | `zentri-server:dev` | The coordinator image. Use a published one with `up --no-build`. With the default, Compose builds it from the checkout. |
+| `ZENTRI_VERSION`, `ZENTRI_COMMIT`, `ZENTRI_DATE` | `dev`, `none`, `unknown` | Build details stamped into a binary you build. |
 
 ### Secret files
 
-API keys, the data key and the bootstrap token are read from files, never from variables. Keep the files outside the repository and mount each one read-only with a second Compose file. Compose does not pass `ZENTRI_BOOTSTRAP_ADMIN_TOKEN_FILE` to the server, so the second file adds it.
+API keys, the data key and the bootstrap token are read from files, never from variables. Keep the files outside the repository and mount each one read-only with a second Compose file. `deploy/docker-compose.yml` passes the variables through, but mounts no files.
 
 ```yaml
 # deploy/compose.secrets.yml. It holds paths, not secrets.
@@ -121,35 +132,31 @@ When you use a second file, name both files on every command. With `-f`, Compose
 
 ```sh
 docker compose -f deploy/docker-compose.yml \
-  -f deploy/compose.secrets.yml up --build -d
+  -f deploy/compose.secrets.yml up -d --no-build
 ```
 
 ## First start
 
 ```sh
-docker compose -f deploy/docker-compose.yml up --build -d
+docker compose -f deploy/docker-compose.yml up -d --no-build
 ```
 
-`make dev` runs the same stack in the foreground.
+`--no-build` makes Compose pull the published image. To run the checkout instead, leave `ZENTRI_IMAGE` at its default and use `up -d --build`, or `make dev` to stay in the foreground.
 
-On its first start, the coordinator creates an org named `default`, a user named `admin`, and an admin token. Unless you set `ZENTRI_BOOTSTRAP_ADMIN_TOKEN_FILE`, it generates the token and prints it once to standard output:
+On its first start, the coordinator creates an org named `default`, a user named `admin`, and an admin token. Unless you set `ZENTRI_BOOTSTRAP_ADMIN_TOKEN_FILE`, it generates the token and prints it once to standard output. Pipe it into `zt admin bootstrap`, which creates your own admin, logs you in, and revokes the token:
 
 ```sh
-docker compose -f deploy/docker-compose.yml logs server
+docker compose -f deploy/docker-compose.yml logs server |
+  zt admin bootstrap --server http://127.0.0.1:8080 --handle alex --project web
 ```
 
-```text
-Zentri bootstrap admin token (shown once, store it now):
-zt_a_...
-```
-
-Store the token in a password manager. The coordinator keeps only its hash and never prints it again. It prints a token only on the start that creates the admin user. Later starts skip the step.
+The coordinator keeps only the token's hash and never prints it again. It prints a token only on the start that creates the admin user. Later starts skip the step.
 
 :::caution
-Docker keeps the container's output until the container is removed. Anyone who can run `docker compose logs` on the host can read the token. To keep it out of the output, write the token to a file first and set `ZENTRI_BOOTSTRAP_ADMIN_TOKEN_FILE`. The file must hold one `zt_a_` token: `zt_a_` and 43 letters and digits.
+Docker keeps the container's output until the container is removed. Anyone who can run `docker compose logs` on the host can read the token until it is revoked. To keep it out of the output, write the token to a file first and set `ZENTRI_BOOTSTRAP_ADMIN_TOKEN_FILE`. The file must hold one `zt_a_` token: `zt_a_` and 43 letters and digits.
 :::
 
-The bootstrap token has every scope and no expiry. See [Security hardening](/self-hosting/hardening/#the-bootstrap-token) for how to replace it.
+The bootstrap token has every scope and no expiry. See [Security hardening](/self-hosting/hardening/#the-bootstrap-token).
 
 ## Check that it runs
 
@@ -260,13 +267,13 @@ A volume made before milestone M1 has no `zentri_coordinator` role, because Post
 ## Kubernetes and other installs
 
 - `deploy/helm/zentri` is a Helm chart that runs the same steps on Kubernetes. See [Kubernetes](/self-hosting/kubernetes/).
-- `deploy/install` holds the shell and PowerShell installers for the `zentri` CLI. They work once a release is published. See [Release process](/contributing/release/).
-- No coordinator image is published yet. Compose builds it from source.
+- `deploy/install` holds the shell and PowerShell installers for the `zentri` CLI. `https://get.zentri.dev` serves them.
+- Each release publishes the coordinator image to `ghcr.io/zentri-repo/zentri-server`, signed with cosign. See [Release process](/contributing/release/).
 
 ## Limitations
 
 - The Compose file is written for one machine and for development. It has no TLS, no backups and no server health check.
-- Compose passes neither `ZENTRI_BOOTSTRAP_ADMIN_TOKEN_FILE` nor `ZENTRI_MIGRATE_DATABASE_URL`. Use a second Compose file for the first.
+- Compose does not pass `ZENTRI_MIGRATE_DATABASE_URL` to the server, and mounts no secret files. Use a second Compose file for both.
 - The database URLs use `sslmode=disable`, because Postgres runs on the same Docker network.
 
 ## Related

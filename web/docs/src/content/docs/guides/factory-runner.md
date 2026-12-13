@@ -9,8 +9,8 @@ A factory runner is a `zt runner run` process on a host your team runs. It lease
 
 This guide sets up one runner on a Linux VM. Admins register it, leads give it providers and limits, and engineers map their own providers.
 
-:::caution[One real run so far]
-One dispatched intent has run end to end on a real host: on 2026-12-10, on macOS with Docker Desktop and OpenShell v0.1.10, Claude Code wrote a commit in its sandbox, the push sandbox pushed the branch to a test GitHub repository, and the GitHub App opened the pull request. No Linux VM has run it, and no host has run the systemd unit. Treat the first runs as a trial, on a test repository and a test API key.
+:::caution[Few real runs so far]
+Dispatched intents have run end to end on one host, macOS with Docker Desktop and OpenShell v0.1.10, between 2026-12-10 and 2026-12-12. Claude Code wrote a commit in its sandbox with an API key, the push sandbox pushed the branch to a test GitHub repository, and the GitHub App opened the pull request. No Linux VM has run it, and no host has run the systemd unit. Treat the first runs as a trial, on a test repository and a test API key.
 :::
 
 ## Why a VM, not a pod
@@ -176,7 +176,7 @@ The policy allows the coordinator by the host and port in `server`. A loopback U
 
 ## What is not built
 
-- No Linux VM has run a dispatched intent, and no host has run the systemd unit. One run on macOS has.
+- No Linux VM has run a dispatched intent, and no host has run the systemd unit. Runs on macOS have.
 - The runner does not fetch its clones, and runs one intent at a time.
 - No runner pod or Helm values for the runner. The chart only lets it through the network policy.
-- No published runner package or image: you build `zt` and the sandbox image yourself.
+- No published sandbox image: you build it yourself. The runner is part of the released `zt`.

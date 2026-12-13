@@ -11,8 +11,8 @@ The same folder holds an opt-in terminal kit that pastes a clipboard image into 
 
 | Integration | What it does | Token scope | State |
 | --- | --- | --- | --- |
-| [GitHub merge check](/integrations/github-check/) | Fails a pull request whose files its session never claimed, that another session holds, or that breaks another rule | `checks:read` | The Action ran in end-to-end tests against a fake GitHub API. No GitHub App exists yet. |
-| [Slack bot](/integrations/slack-bot/) | Lets people link their Slack account, ask for work, answer agents' questions, and approve decisions from Slack | `slack:act-as-verified-user` | Tested only against a fake Slack. No real workspace has run it. |
+| [GitHub merge check](/integrations/github-check/) | Fails a pull request whose files its session never claimed, that another session holds, or that breaks another rule | `checks:read` | The GitHub App has run on one private test repository. The Action has run only against a fake GitHub API. |
+| [Slack bot](/integrations/slack-bot/) | Lets people link their Slack account, ask for work, answer agents' questions, and approve decisions from Slack | `slack:act-as-verified-user` | One real workspace has run linking and one message shortcut. The rest is tested against a fake Slack. |
 
 Two more pages cover what people ask about but Zentri does not build:
 

@@ -201,8 +201,8 @@ A sandbox starts in about 4 seconds once its images are cached. The test runs th
 - `zt upload` lands in the clone.
 - `zt done` brings the commits home and deletes the sandbox, and the token then gets 401.
 
-:::caution[No vendor agent has run in a sandbox]
-No real Claude Code, Codex, or OpenCode has run in a sandbox. The three vendor images build on arm64 and print their pinned versions (Claude Code 2.1.332, Codex 0.172.0, and OpenCode v2.4.2), and nothing more. The amd64 builds have not run.
+:::caution[Only Claude Code has run in a sandbox]
+Claude Code has run in a sandbox on macOS with Docker Desktop, through the [factory runner](/guides/factory-runner/), with an API key. A subscription sign-in inside a sandbox is untested. The Codex and OpenCode images build on arm64 and print their pinned versions, and nothing more. The amd64 builds have not run.
 :::
 
 ## Limitations

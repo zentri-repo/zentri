@@ -15,7 +15,7 @@ export const pages = {
     path: '/',
     title: site.headline,
     description:
-      'Zentri is a self-hosted, open-source coordinator for teams whose engineers run many AI coding agents. It is built so everyone works toward one goal without repeating a task or overwriting a teammate. It is pre-alpha.',
+      'Zentri is a self-hosted, open-source coordinator for teams whose engineers run many AI coding agents. It is built so everyone works toward one goal without repeating a task or overwriting a teammate. It is pre-1.0.',
   },
   pricing: {
     path: '/pricing/',

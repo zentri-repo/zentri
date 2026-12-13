@@ -94,7 +94,7 @@ The policy lets `/usr/local/bin/claude` reach `api.anthropic.com`, `claude.ai`, 
 ## Limitations
 
 - No test runs Claude Code with a model, because tests never use anyone's credentials. The written kit passes `claude plugin validate --strict`, and the hooks run in tests through the real `zentri` binary.
-- Claude Code has not run inside an OpenShell sandbox yet. The image builds and prints the pinned version.
+- Claude Code has run inside an OpenShell sandbox on macOS with Docker Desktop, through the factory runner and with an API key. Signing in with a subscription inside a sandbox has not been tried.
 
 ## Related pages
 

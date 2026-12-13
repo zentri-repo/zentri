@@ -7,7 +7,7 @@ sidebar:
 
 The Zentri Slack bot lets people who never open a terminal work with Zentri from Slack. They can ask for work, answer an agent's question, and approve or reject a decision. The bot lives in `integrations/slack-bot`. It is built on Slack Bolt with TypeScript and needs Node 22.19 or later. ADR-0010 records the design.
 
-:::caution[Tested only against a fake Slack]
+:::caution[Tested mostly against a fake Slack]
 One real Slack workspace has run the bot, in Socket Mode, for linking and the message shortcut only. The end-to-end test runs it in HTTP mode, the default, against a fake Slack Web API. Socket Mode stays opt-in with `SLACK_MODE=socket`.
 :::
 
@@ -82,12 +82,7 @@ Never paste a token into chat or commit it. Put each value in its own file with 
 6. Have a Zentri admin issue an integration token with the single scope `slack:act-as-verified-user`.
 
    ```sh
-   umask 077
-   printf 'Authorization: Bearer %s\n' "$(cat ~/zentri-admin-token)" >admin.headers
-   curl -sS -H @admin.headers -H 'Content-Type: application/json' \
-     -d '{"label":"slack-bot","scope":"slack:act-as-verified-user"}' \
-     https://zentri.example.com/v1/integration-tokens | jq -r .token >~/.zentri/slack/zentri-token
-   rm admin.headers
+   zt admin integration-token slack-bot --scope slack:act-as-verified-user --out ~/.zentri/slack/zentri-token
    ```
 
 ## Run the bot
@@ -137,7 +132,7 @@ On the coordinator, `ZENTRI_SLACK_RETRY_BASE` sets the first retry delay of a fa
 | Secret | `SLACK_SIGNING_SECRET` | `SLACK_APP_TOKEN` |
 | Request check | The bot checks the HMAC-SHA256 signature, rejects a timestamp more than 5 minutes off, and rejects a replayed signature. Each answers 401. | Slack delivers over the bot's own connection, so there is no signature. |
 | Team check | A request from another team gets 401. | A request from another team is dropped. |
-| Tested | Run end to end against the fake Slack. | Never run. |
+| Tested | Run end to end against the fake Slack. | Run in one real workspace, for linking and the message shortcut. |
 
 ## Limitations
 

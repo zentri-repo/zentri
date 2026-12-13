@@ -16,17 +16,22 @@ The recording is `make demo`, offline. It runs the real CLI, hooks, and merge ch
 
 ## Try it
 
-You need Go 1.27 or later, Docker with Compose v2, `make`, `git`, `curl`, `jq`, tmux 3.2 or later, and Claude Code. Then:
+You need Docker with Compose v2, `git`, tmux 3.2 or later, and Claude Code. Install `zt`, start the coordinator from its published image, and log in:
 
-1. `make build-go && export PATH=$PWD/bin:$PATH`
-2. `make dev`, and copy the bootstrap admin token it prints once.
-3. Create a project and two engineers with the `curl` script in [Quickstart](#quickstart-development).
-4. Log in as ana, `zt start "ENG-101: add CSV export to the reports page"` in any git repository.
-5. Log in as ben in his own config and start the same ticket. `zt` stops it as `active_duplicate` and names ana's session.
+```sh
+curl -fsSL https://get.zentri.dev | sh    # or: brew install --cask zentri-repo/tap/zentri
 
-On 2026-11-30, from a fresh clone on a MacBook with the base images already pulled, the commands from `git clone` to ben's caught duplicate ran in 30 seconds. That excludes reading time and the first image downloads. The [docs quickstart](web/docs/src/content/docs/getting-started/quickstart.md) walks through each step.
+git clone --depth 1 --branch v0.2.0 https://github.com/zentri-repo/zentri.git
+cd zentri
+echo 'ZENTRI_IMAGE=ghcr.io/zentri-repo/zentri-server:0.2.0' > deploy/.env
+docker compose -f deploy/docker-compose.yml up -d --no-build
+docker compose -f deploy/docker-compose.yml logs server |
+  zt admin bootstrap --server http://127.0.0.1:8080 --handle ana --project demo
+```
 
-> **Status: pre-alpha. Milestones M0 to M6 are built and CI passes on `main`. The first release candidate, v0.1.0-rc.1, is not tagged yet.** The coordinator stores users, projects, sessions, file claims, and a hash-chained audit log, and it dedupes intents: `zt start` checks a task against existing work before an agent runs. Agents reach it over MCP, and the Claude Code, Codex, and OpenCode kits claim each file before the agent edits it. Sessions submit plans, and each commit sends the session's diff and the public symbols it changed, so two sessions are told when their plans, files, or new symbols overlap. Agents run through the `local-dev` launcher, which is **not sandboxed**, or through the `openshell` launcher, which runs them in an OpenShell sandbox. A merge check on the pull request fails edits the session never claimed. Agents ask people questions and propose decisions, and a high-risk decision waits for a lead's approval before its branch passes. People who never open a terminal ask for work, answer questions, and review decisions in Slack, and a project that pays per token can route each task to a cheap or a frontier model. See [the roadmap](docs/plan/ROADMAP.md).
+Then run `zt start "ENG-101: add CSV export to the reports page"` in any git repository. The [Quickstart](#quickstart-development) below adds a second engineer, whose copy of the same ticket `zt` stops as `active_duplicate`. The [docs quickstart](https://docs.zentri.dev/getting-started/quickstart/) explains each step.
+
+> **Status: pre-1.0. v0.2.0 is the current release.** The three catches, questions and decisions, the Slack bot, the model router, and the factory runner are built. Claude Code has run through both launchers: `local-dev`, which is **not sandboxed**, and `openshell`, which runs it in an OpenShell sandbox with an API key. Codex and OpenCode have kits that have never run in their agents. The Slack bot has run in one real workspace, for account linking and one message shortcut only. No team outside the project has used Zentri yet. [The roadmap](docs/plan/ROADMAP.md) marks each item as built, partial, or not started, and lists the known limitations.
 
 ## Architecture
 
@@ -43,35 +48,29 @@ flowchart TB
 
 ## Quickstart (development)
 
-You need Go 1.27 or later, Docker with Compose v2, `make`, `git`, `curl`, and `jq`. `zt start` also needs tmux 3.2 or later and an agent CLI. The agent defaults to `claude`. Pass `--agent "codex"`, or any command, to use another one. `zt` passes the task as the agent's last argument. `make build`, `make test`, and `make lint` also cover the Slack bot, which needs Node 22.19 or later and pnpm, from `corepack enable`.
+You need Docker with Compose v2, `git`, tmux 3.2 or later, and an agent CLI. The agent defaults to `claude`. Pass `--agent "codex"`, or any command, to use another one. `zt` passes the task as the agent's last argument.
+
+Install `zt` on macOS or Linux with `curl -fsSL https://get.zentri.dev | sh` or `brew install --cask zentri-repo/tap/zentri`, and on Windows with `irm https://get.zentri.dev/install.ps1 | iex`. Then start the coordinator. The clone is for the Compose file in `deploy/`:
 
 ```sh
-make build-go              # builds bin/zentri, bin/zt, bin/zentri-server
-export PATH=$PWD/bin:$PATH
-make dev                   # Postgres 16 + pgvector, migrations, then the coordinator
+git clone --depth 1 --branch v0.2.0 https://github.com/zentri-repo/zentri.git
+cd zentri
+echo 'ZENTRI_IMAGE=ghcr.io/zentri-repo/zentri-server:0.2.0' > deploy/.env
+docker compose -f deploy/docker-compose.yml up -d --no-build
 ```
 
-The first start prints a bootstrap admin token, once, in the `server` output. It is not written to any log after that. In a second terminal, create a project and two engineers, and save each invite to a private file:
+The first start prints a bootstrap admin token, once, in the `server` output. Pipe that output into `zt admin bootstrap`, which makes you the admin, logs you in, creates the project, and revokes the bootstrap token. It never prints a token:
 
 ```sh
-ADMIN=zt_a_...             # the token from the server output
-API=http://127.0.0.1:8080
-umask 077
-
-curl -s -H "Authorization: Bearer $ADMIN" -d '{"name":"demo"}' $API/v1/projects | jq -r .id
-for u in ana ben; do
-  id=$(curl -s -H "Authorization: Bearer $ADMIN" -d "{\"handle\":\"$u\",\"role\":\"engineer\"}" $API/v1/users | jq -r .id)
-  curl -s -H "Authorization: Bearer $ADMIN" -X POST $API/v1/users/$id/invites | jq -r .code > ~/$u.invite
-done
+docker compose -f deploy/docker-compose.yml logs server |
+  zt admin bootstrap --server http://127.0.0.1:8080 --handle ana --project demo
 ```
 
-Log in as ana. `zt` reads the invite from stdin, so it stays out of shell history, and saves the user token in the OS keychain, or in a `0600` file where there is none. No command prints a token. Plain `http://` is allowed only for a loopback host.
+If it finds no token, the coordinator is still starting. Run it again. `zt` saves your token in the OS keychain, or in a `0600` file where there is none. Plain `http://` is allowed only for a loopback host.
 
-```sh
-zt login --server $API --project demo --invite - < ~/ana.invite
-```
+Run `zt doctor` next. It checks the config, token file modes, the coordinator and its version, git, tmux, the agent CLIs, docker, and openshell, and prints `ok`, `warn`, or `fail` with a hint for each. It exits 1 on a failure, prints no token, and takes `--json` for scripts.
 
-Run `zt doctor` after `zt login`. It checks the config, token file modes, the coordinator and its version, git, tmux, the agent CLIs, docker, and openshell, and prints `ok`, `warn`, or `fail` with a hint for each. It exits 1 on a failure, prints no token, and takes `--json` for scripts.
+To build from source instead, you need Go 1.27 or later and `make`. `make build-go` builds `bin/zentri`, `bin/zt`, and `bin/zentri-server`, and `make dev` builds and runs the stack in the foreground. `make build`, `make test`, and `make lint` also cover the Slack bot, which needs Node 22.19 or later and pnpm, from `corepack enable`.
 
 From a clone of any git repository, start a task. `zt` registers it, makes a worktree on a new branch, and runs the agent in a detached tmux session:
 
@@ -84,11 +83,11 @@ Started session 8d918b06 for intent f4414369 (new).
 Attach with: zt attach 8d918b06
 ```
 
-Ben starts the same ticket. To play ben on the same machine, give him his own config and state:
+Ben starts the same ticket. `zt users invite ben` adds him as an engineer and prints an invite code that works once, for 15 minutes. To play ben on the same machine, give him his own config and state, and paste the code when `zt login` waits for it:
 
 ```console
 $ ben() { ZENTRI_CONFIG=~/.config/zentri-ben/config.json XDG_STATE_HOME=~/.local/state/zentri-ben "$@"; }
-$ ben zt login --server $API --project demo --invite - < ~/ben.invite
+$ ben zt login --server http://127.0.0.1:8080 --project demo --invite -
 $ ben zt start "ENG-101: add CSV export to the reports page" < /dev/null
 This task matches existing work (active_duplicate).
   intent f4414369  active  @ana  score 1.00  ticket ENG-101  session 8d918b06
@@ -170,14 +169,14 @@ make sandbox-image AGENT=claude-code     # or codex, opencode
 zt start --launcher openshell "ENG-101: add CSV export to the reports page"
 ```
 
-The sandbox clones the session branch from a bundle and runs the agent as uid 1000 with deny-by-default egress. Only `zentri` reaches the coordinator, only the agent and the commands it starts reach its vendor's hosts, and only `git` reaches origin. The kit is managed config under read-only `/etc`, so the agent cannot remove its hooks or turn on fail-open, and the session token is a `0600` file, never an environment variable. Your agent's credential comes from an OpenShell provider you create on the gateway and name in `ZENTRI_OPENSHELL_PROVIDERS`. No other provider is attached. `zt attach` opens the agent's tmux session in the sandbox and `zt upload` copies into it. `zt done` refuses while the sandbox holds uncommitted work, then brings the branch home and deletes the sandbox. When the agent has exited, nothing can commit there, so `zt done` says how to copy a file out, and `zt done --discard` drops that work after you confirm it, then brings the branch's commits home. An image built before M5 leaves no list of uncommitted work when its agent exits, and `zt done` then exits 1, so rebuild it. `make e2e-openshell` runs this flow with a stub agent in a real sandbox, and it passed on macOS with Docker Desktop and on GitHub's `ubuntu-latest`. No real Claude Code, Codex, or OpenCode has run in a sandbox yet. [`sandbox/openshell/`](sandbox/openshell/images/README.md) has the policies and images, and [`docs/architecture/sandbox.md`](docs/architecture/sandbox.md) the flow.
+The sandbox clones the session branch from a bundle and runs the agent as uid 1000 with deny-by-default egress. Only `zentri` reaches the coordinator, only the agent and the commands it starts reach its vendor's hosts, and only `git` reaches origin. The kit is managed config under read-only `/etc`, so the agent cannot remove its hooks or turn on fail-open, and the session token is a `0600` file, never an environment variable. Your agent's credential comes from an OpenShell provider you create on the gateway and name in `ZENTRI_OPENSHELL_PROVIDERS`. No other provider is attached. `zt attach` opens the agent's tmux session in the sandbox and `zt upload` copies into it. `zt done` refuses while the sandbox holds uncommitted work, then brings the branch home and deletes the sandbox. When the agent has exited, nothing can commit there, so `zt done` says how to copy a file out, and `zt done --discard` drops that work after you confirm it, then brings the branch's commits home. An image built before M5 leaves no list of uncommitted work when its agent exits, and `zt done` then exits 1, so rebuild it. `make e2e-openshell` runs this flow with a stub agent in a real sandbox, and it passed on macOS with Docker Desktop and on GitHub's `ubuntu-latest`. Claude Code has run in a sandbox on macOS through the factory runner, with an API key. A subscription sign-in inside a sandbox, Codex, and OpenCode have not. [`sandbox/openshell/`](sandbox/openshell/images/README.md) has the policies and images, and [`docs/architecture/sandbox.md`](docs/architecture/sandbox.md) the flow.
 
 Claims also work over HTTP. A session claims a file with its token, and a second session asking for the same file is told who holds it:
 
 ```sh
 S=$(zt status --json | jq -r '.sessions[0].local.session_id')
 F=$(zt status --json | jq -r '.sessions[0].local.token_file')
-curl -s -H @<(printf 'Authorization: Bearer %s\n' "$(cat "$F")") -d '{"paths":["cmd/main.go"]}' $API/v1/sessions/$S/claims | jq
+curl -s -H @<(printf 'Authorization: Bearer %s\n' "$(cat "$F")") -d '{"paths":["cmd/main.go"]}' http://127.0.0.1:8080/v1/sessions/$S/claims | jq
 
 # Check the audit log's hash chain
 docker compose -f deploy/docker-compose.yml run --rm --no-deps server audit verify
@@ -203,11 +202,11 @@ make e2e-openshell         # a stub agent in a real OpenShell sandbox; not part 
 
 ## Slack bot
 
-`integrations/slack-bot` lets people who never open a terminal link their account, ask for work, answer agents' questions, and review decisions from Slack. The coordinator still decides every request. Work asked for in Slack waits in the queue until a lead, or its owner when an engineer, starts it with `zt start --queued <intent>`. [Its README](integrations/slack-bot/README.md) covers setup, [ADR-0010](docs/adr/0010-slack-bot.md) the design, and [NEEDS.md](docs/plan/NEEDS.md#slack) what the owner must provide. Its tests use a fake Slack and a fake coordinator, and `scripts/e2e-m5b.sh` runs it between a fake Slack and the real coordinator. No real Slack workspace has run it.
+`integrations/slack-bot` lets people who never open a terminal link their account, ask for work, answer agents' questions, and review decisions from Slack. The coordinator still decides every request. Work asked for in Slack waits in the queue until a lead, or its owner when an engineer, starts it with `zt start --queued <intent>`. [Its README](integrations/slack-bot/README.md) covers setup, [ADR-0010](docs/adr/0010-slack-bot.md) the design, and [NEEDS.md](docs/plan/NEEDS.md#slack) what the owner must provide. Its tests use a fake Slack and a fake coordinator, and `scripts/e2e-m5b.sh` runs it between a fake Slack and the real coordinator. One real workspace has run it, in Socket Mode, for account linking and the "Add to Zentri context" shortcut.
 
 ## Website and docs
 
-`web/site` is the marketing site for zentri.dev, and `web/docs` is the documentation for docs.zentri.dev. Both are static Astro sites, and neither is deployed ([ADR-0012](docs/adr/0012-website-and-docs.md)). They need Node 22.23.4 or later and pnpm through corepack, and their browser tests use the installed Google Chrome.
+`web/site` is the marketing site for zentri.dev, and `web/docs` is the documentation for docs.zentri.dev. Both are static Astro sites, deployed by hand with `deploy-web.yml` ([ADR-0012](docs/adr/0012-website-and-docs.md)). They need Node 22.23.4 or later and pnpm through corepack, and their browser tests use the installed Google Chrome.
 
 ```sh
 make build-web test-web lint-web   # also part of make build, make test, and make lint

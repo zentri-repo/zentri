@@ -17,20 +17,20 @@ The bot decides nothing. It sends each action to the coordinator as the Slack us
 
 ## What has run and what has not
 
-:::caution[Built against a fake Slack]
-No real Slack workspace has run the bot. Read this before you depend on it.
+:::caution[Tested mostly against a fake Slack]
+One real workspace has run the bot, for account linking and one message shortcut. Nobody has made a request from a real workspace yet.
 :::
 
 | Part | State |
 | --- | --- |
 | HTTP mode against the fake Slack in `integrations/slack-bot` | Ran. `scripts/e2e-m5b.sh` passed five runs in a row on 2026-11-29, on macOS with Docker Desktop. |
 | Linking, a request that matches, a new request queued, a lead starting it, a question answered in the form, a decision approved, unlinking | Ran in that script, against the fake Slack. |
-| A real Slack workspace | Not run. |
-| Socket Mode | Not run. The fake Slack does not serve the WebSocket that Socket Mode opens. |
-| Installing `manifest.yaml` in a workspace | Not done. |
+| A real Slack workspace | Ran once, on 2026-12-09, in Socket Mode: linking and the "Add to Zentri context" shortcut only. |
+| Socket Mode | Ran in that workspace. No automated test covers it, because the fake Slack does not serve its WebSocket. |
+| Installing `manifest.yaml` in a workspace | Done for that run. |
 | CI | Runs `scripts/e2e-m5b.sh` on every push to `main`, against the fake Slack. |
 
-`SLACK_MODE` defaults to `http`, the mode the tests cover. HTTP mode needs a public HTTPS URL that ends in `/slack/events`. Socket Mode is opt-in with `SLACK_MODE=socket`, and it has never run.
+`SLACK_MODE` defaults to `http`, the mode the tests cover. HTTP mode needs a public HTTPS URL that ends in `/slack/events`. Socket Mode is opt-in with `SLACK_MODE=socket`.
 
 ## 1. Link your Slack account
 

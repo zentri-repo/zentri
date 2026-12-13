@@ -11,9 +11,9 @@ A Zentri install needs one coordinator and one Postgres database. Everything els
 
 | Part | Required | Version | Port | What it does |
 | --- | --- | --- | --- | --- |
-| Coordinator (`zentri-server`) | Yes | Built from this repository | 8080 | Holds sessions, claims, intents, questions and the audit log. Serves the HTTP API and MCP. |
+| Coordinator (`zentri-server`) | Yes | `ghcr.io/zentri-repo/zentri-server`, or built from this repository | 8080 | Holds sessions, claims, intents, questions and the audit log. Serves the HTTP API and MCP. |
 | Postgres | Yes | 16, with the `vector` (pgvector) and `pg_trgm` extensions | 5432 | Stores everything. Compose uses the `pgvector/pgvector:pg16` image. |
-| Model server | No | Ollama 0.40.19 in Compose, or any OpenAI-compatible API | 11434 for Ollama | Embeds intents and runs the LLM judge. Without one, the offline hash embedder runs. |
+| Model server | No | Ollama 0.40.21 in Compose, or any OpenAI-compatible API | 11434 for Ollama | Embeds intents and runs the LLM judge. Without one, the offline hash embedder runs. |
 | Slack bot | No | Node 22.19 or later | None in Socket Mode, 3000 in HTTP mode | Lets people who never open a terminal send requests, answer questions and review decisions from Slack. |
 | GitHub check | No | | None | Calls the merge check from a pull request job. |
 | Engineer machines | Yes | `zt`, git 2.31 or later, tmux 3.2 or later, and an agent CLI | None | Start agent sessions and talk to the coordinator. |
@@ -114,7 +114,6 @@ The one measured figure is for the model host. ADR-0006 ran the intent check on 
 
 ## Limitations
 
-- No release has been published. You build the binaries and the image from source. See [Release process](/contributing/release/).
 - The Helm chart is tested on a local kind cluster only, and is not published. See [Kubernetes](/self-hosting/kubernetes/).
 - Running more than one coordinator against one database is not tested. Only the shared claim rate limit is tested with two claim services on one database.
 

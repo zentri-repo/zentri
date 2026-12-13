@@ -86,4 +86,4 @@ When the bundle cannot come home, Stop keeps the sandbox and `zt done` keeps the
 
 - `pkg/launcher` runs the launcher against a fake `openshell`, built from the test binary, that records argv, env, and uploaded files.
 - `scripts/e2e-openshell.sh` (`make e2e-openshell`) runs a real gateway, a coordinator, and one stub session in a real sandbox. It passed on macOS 15.7.9 arm64 with Docker Desktop 29.3.0 on 2026-11-29. `.github/workflows/openshell.yml` runs it on `ubuntu-latest`, where it passed in run [46319718637](https://github.com/zentri-repo/zentri/actions/runs/46319718637) with the supervisor on the host network.
-- No real Claude Code, Codex, or OpenCode has run in a sandbox.
+- No automated test runs a vendor agent in a sandbox. By hand, Claude Code has run in one on macOS through the factory runner, with an API key. Codex and OpenCode have not.

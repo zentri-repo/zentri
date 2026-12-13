@@ -75,7 +75,7 @@ Zentri's tests follow the same rule. The end-to-end scripts run fake agents. The
 
 - **Zentri cannot see your credential.** By design it cannot tell which account an agent signed in with, so it cannot stop a person from sharing a login on their own machine. Each team keeps that rule. See [Never share a subscription](/compliance/shared-subscriptions/).
 - **`--credential` is a declaration.** Zentri cannot check it. A false `api-key` only adds a model flag to your own agent, which still runs on your own sign-in, and the vendor may refuse it.
-- **Sandbox sign-in has not run with a real account.** No vendor agent has run in a sandbox yet. The sandbox path is tested with a stub agent. Whether a subscription sign-in survives a sandbox restart has not been checked, so plan to sign in again in a new sandbox.
+- **Sandbox sign-in has not run with a real subscription.** Claude Code has run in a sandbox with an API key only. Codex and OpenCode have not run in one. Whether a subscription sign-in survives a sandbox restart has not been checked, so plan to sign in again in a new sandbox.
 - **Grok Build is not supported yet.** Zentri has no kit for it. See [Agents](/agents/).
 
 ## Related pages

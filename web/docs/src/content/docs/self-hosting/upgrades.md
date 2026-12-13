@@ -9,9 +9,7 @@ An upgrade replaces the coordinator binary or image and applies any new database
 
 ## Before you upgrade
 
-No release has been published and the repository has no version tags yet. Until the first release, you upgrade by building a newer commit of `main`.
-
-1. **Read the changelog.** `CHANGELOG.md` follows Keep a Changelog. Every change a user can see is listed under `Unreleased`. Look for lines under **Changed** that ask you to do something, such as setting a new variable.
+1. **Read the changelog.** `CHANGELOG.md` follows Keep a Changelog. Every change a user can see is listed under its version. Look for lines under **Changed** that ask you to do something, such as setting a new variable.
 2. **Take a backup.** See [Backups](/guides/backups/).
 3. **Record the audit chain head.** Run `audit verify` and keep the last hash somewhere other than the database:
 
@@ -26,7 +24,7 @@ No release has been published and the repository has no version tags yet. Until 
 
    After the upgrade, run it again. The chain must still verify, and the row count must not be lower. See [Security hardening](/self-hosting/hardening/#the-audit-chain).
 
-4. **Upgrade `zt` too.** Build `zt` from the same commit as the coordinator. No compatibility table between `zt` and coordinator versions exists yet.
+4. **Upgrade `zt` too.** Run the installer again, or `brew upgrade --cask zentri`, so `zt` and the coordinator are the same version. No compatibility table between `zt` and coordinator versions exists yet.
 
 ## How migrations run
 
@@ -60,19 +58,20 @@ The migration numbers have a gap: there is no `00007`. `00010_slack.sql` was num
 
 ## Upgrade with Docker Compose
 
-1. Get the new code:
+1. Check out the new release, for its Compose file:
 
    ```sh
-   git pull
+   git fetch --depth 1 origin tag v0.2.0
+   git checkout v0.2.0
    ```
 
-2. Rebuild and restart:
+2. Set `ZENTRI_IMAGE` in `deploy/.env` to the same version, `ghcr.io/zentri-repo/zentri-server:0.2.0`, and restart:
 
    ```sh
-   docker compose -f deploy/docker-compose.yml up --build -d
+   docker compose -f deploy/docker-compose.yml up -d --no-build
    ```
 
-   Compose rebuilds the image, runs `migrate` as the owner, and recreates `server` when `migrate` exits with 0. If you use a second Compose file, name it too.
+   Compose pulls the image, runs `migrate` as the owner, and recreates `server` when `migrate` exits with 0. If you use a second Compose file, name it too. If you build from source, use `up -d --build` instead.
 
 3. Check the result:
 
@@ -152,7 +151,6 @@ The coordinator does not check the schema version when it starts with `--no-migr
 
 ## Limitations
 
-- No published releases, images or version tags exist yet.
 - There is no `migrate down` and no `migrate status` command.
 - No compatibility rules between `zt` and coordinator versions are written down yet.
 - Compose runs one server, so an upgrade has a short outage.
