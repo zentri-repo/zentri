@@ -27,6 +27,7 @@ import (
 	"zentri.dev/zentri/cli/internal/keyring"
 	"zentri.dev/zentri/cli/internal/local"
 	"zentri.dev/zentri/cli/internal/sandbox"
+	"zentri.dev/zentri/cli/internal/stack"
 	"zentri.dev/zentri/pkg/launcher"
 	"zentri.dev/zentri/pkg/version"
 )
@@ -69,6 +70,9 @@ type Deps struct {
 	// Keyring is the OS keychain that holds the user token; nil means this
 	// machine has none, and the token stays in the config file.
 	Keyring keyring.Keyring
+	// Docker runs the docker CLI, for the coordinator that zt quickstart and
+	// zt demo start.
+	Docker stack.Docker
 }
 
 // SystemDeps returns the real outside world.
@@ -94,6 +98,7 @@ func SystemDeps() Deps {
 			return forge.For(remoteURL, forge.Env{Getenv: os.Getenv, LookPath: exec.LookPath})
 		},
 		Keyring: keyring.System(os.Getenv),
+		Docker:  stack.SystemDocker,
 	}
 }
 
@@ -148,6 +153,9 @@ func NewRoot(name string, d Deps) *cobra.Command {
 				fmt.Fprintln(cmd.OutOrStdout(), version.String("zentri"))
 			},
 		},
+		newQuickstartCmd(d),
+		newDemoCmd(d),
+		newNewCmd(d),
 		newLoginCmd(d),
 		newLogoutCmd(d),
 		newStartCmd(d),

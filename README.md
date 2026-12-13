@@ -16,20 +16,25 @@ The recording is `make demo`, offline. It runs the real CLI, hooks, and merge ch
 
 ## Try it
 
-You need Docker with Compose v2, `git`, tmux 3.2 or later, and Claude Code. Install `zt`, start the coordinator from its published image, and log in:
-
 ```sh
 curl -fsSL https://get.zentri.dev | sh    # or: brew install --cask zentri-repo/tap/zentri
-
-git clone --depth 1 --branch v0.2.0 https://github.com/zentri-repo/zentri.git
-cd zentri
-echo 'ZENTRI_IMAGE=ghcr.io/zentri-repo/zentri-server:0.2.0' > deploy/.env
-docker compose -f deploy/docker-compose.yml up -d --no-build
-docker compose -f deploy/docker-compose.yml logs server |
-  zt admin bootstrap --server http://127.0.0.1:8080 --handle ana --project demo
+zt quickstart
 ```
 
-Then run `zt start "ENG-101: add CSV export to the reports page"` in any git repository. The [Quickstart](#quickstart-development) below adds a second engineer, whose copy of the same ticket `zt` stops as `active_duplicate`. The [docs quickstart](https://docs.zentri.dev/getting-started/quickstart/) explains each step.
+`zt quickstart` starts a coordinator in Docker on your machine, logs you in, and creates a hello world project with tasks to try. Then start an agent, and ask for the same thing twice:
+
+```sh
+cd hello-world
+zt start "HELLO-1: add a button that switches the page to dark mode"
+zt start "HELLO-1: add a dark mode switch"      # in a second terminal: caught
+```
+
+You need Docker with Compose v2 and `git`, and tmux 3.2 or later and Claude Code to run an agent. The agent runs as you, with no sandbox.
+
+- **Only want to look?** `zt demo` plays two engineers against a real coordinator, then deletes itself. It needs no agent, account or API key.
+- **More starters:** `zt new` lists the templates, such as a Python command line and a Node API. [Starter projects and ideas](https://docs.zentri.dev/getting-started/starter-projects/) says what each task shows.
+
+The [docs quickstart](https://docs.zentri.dev/getting-started/quickstart/) explains each step. [Step by step](#step-by-step) below runs each part by hand and adds a second engineer.
 
 > **Status: pre-1.0. v0.2.0 is the current release.** The three catches, questions and decisions, the Slack bot, the model router, and the factory runner are built. Claude Code has run through both launchers: `local-dev`, which is **not sandboxed**, and `openshell`, which runs it in an OpenShell sandbox with an API key. Codex and OpenCode have kits that have never run in their agents. The Slack bot has run in one real workspace, for account linking and one message shortcut only. No team outside the project has used Zentri yet. [The roadmap](docs/plan/ROADMAP.md) marks each item as built, partial, or not started, and lists the known limitations.
 
@@ -46,7 +51,7 @@ flowchart TB
   S1 -- "MCP tools + hooks, session token" --> Coord
 ```
 
-## Quickstart (development)
+## Step by step
 
 You need Docker with Compose v2, `git`, tmux 3.2 or later, and an agent CLI. The agent defaults to `claude`. Pass `--agent "codex"`, or any command, to use another one. `zt` passes the task as the agent's last argument.
 

@@ -65,6 +65,8 @@ var envDocs = map[string]struct{ def, meaning string }{
 	"ZENTRI_LAUNCHER":            {meaning: "Launcher for `zt start`, `local-dev` or `openshell`, when `--launcher` is not given. Falls back to the config file's `launcher`, then `local-dev`."},
 	"ZENTRI_CREDENTIAL":          {meaning: "How the agent authenticates, `subscription` or `api-key`, when `--credential` is not given. The model router routes only an API key session."},
 	"CODEX_HOME":                 {def: "`~/.codex`", meaning: "Where Codex reads its profiles. `zt start` writes the Zentri profile there."},
+	"USER":                       {meaning: "Your user name on this machine. `zt quickstart` makes your default handle from it."},
+	"USERNAME":                   {meaning: "The same on Windows, when `USER` is unset."},
 	"HOME":                       {meaning: "The home directory. Locates `~/.codex` when `CODEX_HOME` is unset."},
 	"ZENTRI_SESSION_ID":          {meaning: "ID of the agent session the process runs in. `zt start` sets it for the agent, and the hooks do nothing without it."},
 	"ZENTRI_WORKTREE":            {meaning: "Worktree of the agent session. `zt start` sets it for the agent."},

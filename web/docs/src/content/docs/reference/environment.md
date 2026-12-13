@@ -22,6 +22,8 @@ Paths are symbolic, not as resolved on any one machine: `~` is the home director
 | `GIT_CONFIG_COUNT` | none | Git's count of `GIT_CONFIG_KEY_n` and `GIT_CONFIG_VALUE_n` pairs. Zentri keeps the pairs and adds one that points `core.hooksPath` at the session's git hooks. |
 | `HOME` | none | The home directory. Locates `~/.codex` when `CODEX_HOME` is unset. |
 | `TMUX` | none | Set inside tmux. `zt attach` then switches the client instead of attaching. |
+| `USER` | none | Your user name on this machine. `zt quickstart` makes your default handle from it. |
+| `USERNAME` | none | The same on Windows, when `USER` is unset. |
 | `XDG_CONFIG_HOME` | none | Base of the default config file path, when absolute. |
 | `XDG_DATA_HOME` | none | Base of the default worktree root, when absolute. |
 | `XDG_STATE_HOME` | none | Base of the state directory, `$XDG_STATE_HOME/zentri`, when absolute. Otherwise the state directory is `~/.local/state/zentri`. It holds session records and token files. |
