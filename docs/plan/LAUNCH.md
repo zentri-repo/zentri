@@ -1,6 +1,6 @@
 # Launch checklist
 
-The owner's ordered list of what is left before `v0.1.0-rc.1` and the public launch. Written 2026-11-30, at the end of M7 slice B. Agents act only on the owner's approval in chat. The owner makes every secret, environment approval, and Cloudflare project. State as of 2026-12-05: `v0.1.2` is the first stable release, with the Homebrew cask and the image's `latest`. The open boxes are optional or wait on the owner.
+The owner's ordered list of what is left before `v0.1.0-rc.1` and the public launch. Written 2026-11-30, at the end of M7 slice B. Agents act only on the owner's approval in chat. The owner makes every secret, environment approval, and Cloudflare project. State as of 2026-12-12: `v0.1.2` is the latest release, and `v0.2.0` is ready to tag (section 9). The open boxes are optional or wait on the owner.
 
 Do the steps in order. A later step needs the ones before it. Each step names the runbook section in [DEPLOY.md](DEPLOY.md) or the row in [NEEDS.md](NEEDS.md) that has the details. Tick a box when its check passes.
 
@@ -41,10 +41,11 @@ Before you start: CI is green on `main`, M7 slices A and B are merged, and `make
 
 ## 6. Slack app
 
-Optional for the release candidate. The bot is tested against a fake Slack only.
+Optional. The automated tests use a fake Slack.
 
-- [ ] A test workspace, the app from `integrations/slack-bot/manifest.yaml`, its tokens and IDs, and a Zentri integration token ([NEEDS.md, Slack](NEEDS.md#slack)). HTTP mode is the default and needs a public HTTPS URL for the bot.
-- [ ] Run the bot against a real coordinator in that workspace, and record the result in [ROADMAP.md](ROADMAP.md).
+- [x] A test workspace, the app from `integrations/slack-bot/manifest.yaml`, its tokens and IDs, and a Zentri integration token ([NEEDS.md, Slack](NEEDS.md#slack)). HTTP mode is the default and needs a public HTTPS URL for the bot. Done in Socket Mode (2026-12-09).
+- [x] Run the bot against a real coordinator in that workspace, and record the result in [ROADMAP.md](ROADMAP.md). Linking and the "Add to Zentri context" shortcut ran (2026-12-09).
+- [ ] Run the rest there: HTTP mode, a request, a question, a decision, and the Dispatch button.
 
 ## 7. Legal review
 
@@ -64,3 +65,8 @@ Optional for the release candidate. The bot is tested against a fake Slack only.
 - [x] Run the release workflow's dry run on `main`, then set `ZENTRI_RELEASE_ENABLED`, tag `v0.1.0-rc.1`, approve the `release` environment, check the draft, and publish it ([DEPLOY.md step 11](DEPLOY.md#11-first-release)).
 - [x] Install it by name, as a user would: `curl -fsSL https://get.zentri.dev | ZENTRI_VERSION=v0.1.0-rc.1 sh`, and `docker run --rm ghcr.io/zentri-repo/zentri-server:0.1.0-rc.1 --version`. A candidate does not update the Homebrew tap. Both passed on 2026-12-04, after the checksum signature and `cosign verify` passed on the draft.
 - [x] Tag the first stable release and run [DEPLOY.md step 11](DEPLOY.md#11-first-release). Done as `v0.1.2` on `71151bd` (2026-12-05). `v0.1.0` on `f355b71` released the candidate by mistake and has no GitHub release. `v0.1.1` on `b20dc40` is published without a cask. Both tags stay, because the Go module proxy has cached them. Checked on the `v0.1.2` draft: the checksum signature, every checksum, `cosign verify`, no personal email in any archive, and the cask's checksums. Then `curl -fsSL https://get.zentri.dev | sh`, `brew install --cask zentri-repo/tap/zentri`, and `docker run --rm ghcr.io/zentri-repo/zentri-server:latest --version` each gave `0.1.2`.
+- [ ] Tag `v0.2.0`. The docs on `main` name `v0.2.0` from the moment the release pull request merges, so tag the same day.
+  1. Set the date of `[0.2.0]` in [CHANGELOG.md](../../CHANGELOG.md) to the day of the tag, and merge with green CI.
+  2. Run [DEPLOY.md step 11](DEPLOY.md#11-first-release) with `v0.2.0`.
+  3. Deploy `docs` and `site` ([DEPLOY.md step 8](DEPLOY.md#8-deploy-the-pages-sites)), after the release is published, so the docs never name an image that cannot be pulled.
+  4. Follow the published [quickstart](https://docs.zentri.dev/getting-started/quickstart/) on a clean folder.
