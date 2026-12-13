@@ -301,6 +301,27 @@ func (c *Client) Users(ctx context.Context) ([]User, error) {
 	return out.Users, c.do(ctx, http.MethodGet, "/v1/users", nil, nil, &out)
 }
 
+// CreateUser adds a user to the org. It needs an admin token.
+func (c *Client) CreateUser(ctx context.Context, handle, role string) (User, error) {
+	var out User
+	return out, c.do(ctx, http.MethodPost, "/v1/users", nil, map[string]string{"handle": handle, "role": role}, &out)
+}
+
+// CreateInvite issues a one-time invite for a user. It needs an admin token.
+func (c *Client) CreateInvite(ctx context.Context, userID string) (Invite, error) {
+	var out Invite
+	err := c.do(ctx, http.MethodPost, "/v1/users/"+url.PathEscape(userID)+"/invites", nil, nil, &out)
+	if err == nil && out.Code == "" {
+		err = errors.New("the answer holds no invite code")
+	}
+	return out, err
+}
+
+// RevokeToken ends a token for good. Its owner or an admin may.
+func (c *Client) RevokeToken(ctx context.Context, tokenID string) error {
+	return c.do(ctx, http.MethodPost, "/v1/tokens/"+url.PathEscape(tokenID)+"/revoke", nil, nil, nil)
+}
+
 // SetSkillLevel sets a user's skill level and returns the user. A nil level
 // clears it, so the user's role decides again. Only an admin, or the user
 // for themself, may set it; anyone else gets a 403.
@@ -325,6 +346,12 @@ func (c *Client) Projects(ctx context.Context) ([]Project, error) {
 		Projects []Project `json:"projects"`
 	}
 	return out.Projects, c.do(ctx, http.MethodGet, "/v1/projects", nil, nil, &out)
+}
+
+// CreateProject adds a project to the org. It needs a lead or admin token.
+func (c *Client) CreateProject(ctx context.Context, in ProjectInput) (Project, error) {
+	var out Project
+	return out, c.do(ctx, http.MethodPost, "/v1/projects", nil, in, &out)
 }
 
 // RegisterIntent registers a task. A 409 that carries a match is not an
