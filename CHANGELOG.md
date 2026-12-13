@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Security
 
+- The site and the docs build with css-what 8.1.0, which fixes GHSA-2xp8-p559-r942, GHSA-4x64-245j-54h4 and GHSA-9j36-46c5-8qff. svgo 4.1.0 still asks for css-what 7, so a pnpm override selects the fixed version. The built pages are unchanged.
 - Build with Go 1.27.5 and golang.org/x/net v0.64.0, which fix GO-2026-7037, 7038, 7039, 7049, 7051 and 7052 in `net/http`, HTTP/2, `mime/multipart` and `encoding/json`. govulncheck found the coordinator's handlers reach them.
 
 ### Added
