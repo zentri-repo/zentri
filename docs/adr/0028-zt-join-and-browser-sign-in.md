@@ -2,7 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-13
-- Deciders: owner (asked for the design on 2026-12-13, and chose GitHub for sign-in, free in the core)
+- Deciders: owner (asked for the design on 2026-12-13, and chose GitHub for sign-in, free in the core; after the first mockup, chose that only superadmins can see all users)
 
 ## Context
 
@@ -15,6 +15,7 @@ The forces are these.
 3. **The coordinator has no browser surface.** It has no cookies, no pages and no content security policy.
 4. **Nobody can be removed.** No route disables a user. An admin can only revoke tokens one by one.
 5. **Roles cover the whole organization.** There is no per-project membership.
+6. **Admin is the top role, and leads and admins can list every user.** The owner wants that list for superadmins only.
 
 Facts checked on 2026-12-13:
 
@@ -41,7 +42,7 @@ Facts checked on 2026-12-13:
 
 9. **First build: invite code.** The page accepts the invite codes that exist today. This is enough for the first trial.
 10. **Second build: GitHub.** The team registers its own GitHub App with one permission, "Members: read", and installs it on its organization. The coordinator uses the web flow with `state` and PKCE. It accepts only an `active` member of a configured organization. It keeps GitHub's numeric user ID and login, then discards the GitHub token.
-11. A new person gets the role the admin configured, `engineer` unless changed. `admin` can never be that default.
+11. A new person gets the role the admin configured, `engineer` unless changed. `admin` and `superadmin` can never be that default.
 12. An existing user links GitHub from a signed-in page. The coordinator never matches people by handle or email.
 13. Tokens from a GitHub sign-in last 30 days. Signing in again renews them and checks membership again. No admin is needed.
 
@@ -51,21 +52,29 @@ Facts checked on 2026-12-13:
 15. Every form post checks `Origin` and a per-session form token. Pages send a content security policy with no inline script and no framing.
 16. The cookie is accepted only by the routes the pages use. Every check still goes through the one `authorize()` function.
 
+### Superadmin
+
+17. A new role, `superadmin`, sits above `admin`. Only a superadmin lists users, creates or invites them, changes a role, removes or restores a person, or lists and revokes another person's tokens. An admin keeps every other right, such as runners and integration tokens. An admin cannot make a Slack link code for a superadmin, or unlink one, since a code lets its holder act as that person in Slack. Anyone may still set their own skill level and manage their own tokens.
+18. **The migration makes every existing admin a superadmin**, so no one loses access and no server is left without one. A superadmin then lowers the others. A new server's first user is a superadmin. Rules and queries that look for exactly `admin` change to "admin or above", so reminders that go to admins still arrive.
+19. A name still appears on the work itself. Anyone who can read a project sees who owns a task or holds a file, because two people cannot avoid a collision with someone unnamed.
+
 ### Removing a person
 
-17. An admin removes a person from the console or with `zt users remove HANDLE`. One transaction disables the user, revokes their user, browser and session tokens, deletes their push subscriptions and writes an audit row. History stays.
-18. A removed person cannot come back through GitHub until an admin restores them. The last admin cannot be removed.
+20. A superadmin removes a person from the console or with `zt users remove HANDLE`. One transaction disables the user, revokes their user, browser and session tokens, deletes their push subscriptions and writes an audit row. History stays.
+21. A removed person cannot come back through GitHub until a superadmin restores them. The last superadmin cannot be removed or lowered.
 
 ### What this amends when accepted
 
 - **ADR-0003** said the device flow comes with SSO in `ee/`. The join flow and GitHub sign-in are core. OIDC, SAML and SCIM stay in `ee/`.
+- **ADR-0003** gains the `superadmin` role. `users.list` moves from lead to superadmin, and the other rights in rule 17 move from admin.
 - **ADR-0002** gains "browser sign-in with GitHub" in the core list.
 
 ## Consequences
 
-- A developer joins with one command and one click. An admin no longer sends codes once GitHub sign-in is set up.
+- A developer joins with one command and one click. Nobody sends codes once GitHub sign-in is set up.
 - Everyone in the GitHub organization can join. A team that wants fewer people uses invite codes until a GitHub team filter exists.
-- **Leaving the GitHub organization does not sign a person out at once.** It takes effect at the next sign-in, at most 30 days later. An admin who needs it now removes the person.
+- **Leaving the GitHub organization does not sign a person out at once.** It takes effect at the next sign-in, at most 30 days later. A superadmin who needs it now removes the person.
+- A lead or admin who runs `zt users` to list people is refused after the upgrade, unless the migration made them a superadmin. The release notes must say so.
 - The coordinator becomes a website, so a cross-site scripting bug now matters. The policy in rule 15 and server-rendered pages keep that surface small.
 - GitHub never calls the coordinator, so a server on a private network works. The coordinator must reach `github.com` and `api.github.com`.
 
@@ -74,12 +83,13 @@ The build adds these rows to the threat model, each with a named test:
 | Threat | Control |
 | --- | --- |
 | A repository names a hostile server | Server shown, default no, no existing token sent |
-| A join link sent to a victim | Code, device and address shown with a warning, one click needed, 10 minutes, single use. A person who ignores the warning can still be fooled, so each join is audited and an admin can remove it |
+| A join link sent to a victim | Code, device and address shown with a warning, one click needed, 10 minutes, single use. A person who ignores the warning can still be fooled, so each join is audited and a superadmin can remove the person |
 | User code guessed | 20^8 codes, limits per address and per session |
 | Sign-in response forged or replayed | `state`, PKCE, single use |
 | A person outside the organization signs in | `active` membership checked with GitHub on each sign-in |
 | A GitHub account claims another user's handle | Linked by numeric ID, from a signed-in page only |
 | Another site posts a form | `SameSite`, `Origin` and a form token |
+| An admin makes themselves a superadmin, or acts as one | Only a superadmin changes a role or invites, and an admin cannot make a Slack link code for a superadmin |
 | A removed person keeps access | All tokens revoked in the same transaction |
 
 ## Alternatives considered
@@ -90,4 +100,5 @@ The build adds these rows to the threat model, each with a named test:
 - **A GitHub OAuth app.** Its `read:org` scope is broader than one permission, and GitHub prefers Apps.
 - **Reuse the merge check's GitHub App.** One registration fewer, but it would join repository access to sign-in.
 - **A sign-in service run by Zentri.** Less setup for the team, but every self-hosted server would depend on us.
+- **Limit `admin` instead of adding a role.** Fewer names to learn, but admins of running servers would lose rights in an upgrade, and nobody could run the project without seeing everyone.
 - **Per-project membership now.** Useful for larger teams. It changes every `authorize()` rule and is separate work.
