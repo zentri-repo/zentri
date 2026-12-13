@@ -34,6 +34,8 @@ You need Docker with Compose v2 and `git`, and tmux 3.2 or later and Claude Code
 - **Only want to look?** `zt demo` plays two engineers against a real coordinator, then deletes itself. It needs no agent, account or API key.
 - **More starters:** `zt new` lists the templates, such as a Python command line and a Node API. [Starter projects and ideas](https://docs.zentri.dev/getting-started/starter-projects/) says what each task shows.
 
+To use Zentri in a repository you already have, follow [Add Zentri to an existing project](https://docs.zentri.dev/guides/existing-project/).
+
 The [docs quickstart](https://docs.zentri.dev/getting-started/quickstart/) explains each step. [Step by step](#step-by-step) below runs each part by hand and adds a second engineer.
 
 > **Status: pre-1.0. v0.2.0 is the current release.** The three catches, questions and decisions, the Slack bot, the model router, and the factory runner are built. Claude Code has run through both launchers: `local-dev`, which is **not sandboxed**, and `openshell`, which runs it in an OpenShell sandbox with an API key. Codex and OpenCode have kits that have never run in their agents. The Slack bot has run in one real workspace, for account linking and one message shortcut only. No team outside the project has used Zentri yet. [The roadmap](docs/plan/ROADMAP.md) marks each item as built, partial, or not started, and lists the known limitations.

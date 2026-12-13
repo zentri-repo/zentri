@@ -318,6 +318,7 @@ Decided by the owner on 2026-12-02:
 
 - [x] `zt quickstart`, `zt new` and `zt demo`, with three starter projects ([ADR-0026](../adr/0026-one-command-start.md)). `scripts/e2e-quickstart.sh` runs all three against a real coordinator in Docker.
 - [x] A five-step quickstart, a page of starter projects and ideas, and the by-hand setup on its own page.
+- [x] A guide for [adding Zentri to an existing project](../../web/docs/src/content/docs/guides/existing-project.md). Its solo steps ran on a copy of a real JavaScript project on macOS (2026-12-13), with a shell in place of the agent.
 - [ ] Follow the published quickstart with a real Claude Code session, on macOS and on Linux, before the team trial.
 
 ## Known limitations and stubs
