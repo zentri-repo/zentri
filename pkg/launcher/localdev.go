@@ -23,6 +23,7 @@ import (
 var (
 	ErrInvalidSpec = errors.New("launcher: invalid spec")
 	ErrNotGitRepo  = errors.New("launcher: not inside a git repository")
+	ErrNoCommits   = errors.New("launcher: the repository has no commits, and a session starts from the checked-out one; make a first commit")
 	// ErrTokenInSpec means a Spec value looks like a Zentri token. Tokens
 	// never go in argv or the tmux environment, because both show in the
 	// process table (threat T8). Write the token to a 0600 file and put the
@@ -133,6 +134,14 @@ func createWorktree(ctx context.Context, gitBin, worktreeRoot string, s Spec, id
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
 			return "", Handle{}, fmt.Errorf("%w: %s: %w", ErrNotGitRepo, s.RepoDir, err)
+		}
+		return "", Handle{}, fmt.Errorf("launcher: %w", err)
+	}
+	// Quiet, git exits 1 with no message when HEAD names no commit yet.
+	if _, err := gitIn(ctx, gitBin, top, "rev-parse", "--verify", "--quiet", "HEAD^{commit}"); err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 1 {
+			return "", Handle{}, fmt.Errorf("%w: %s", ErrNoCommits, top)
 		}
 		return "", Handle{}, fmt.Errorf("launcher: %w", err)
 	}
