@@ -6,9 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- A guide, [Add Zentri to an existing project](https://docs.zentri.dev/guides/existing-project/). It covers a first commit, dependencies and `.env` files in new worktrees, work already in progress, bringing in a team, and how to stop.
+
 ### Fixed
 
 - `install.sh` names the file your shell reads when it asks you to add `zt` to your `PATH`. It named `~/.profile`, which zsh never reads. Both installers now also point to `zt quickstart`.
+- `zt start` in a repository with no commits says to make a first commit. It printed git's `invalid reference: HEAD`.
 
 ## [0.2.0] - 2026-12-12
 

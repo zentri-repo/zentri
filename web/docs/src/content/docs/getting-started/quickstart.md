@@ -95,6 +95,8 @@ cd ~/src/my-app
 zt start --project my-app "APP-1: describe the work here"
 ```
 
+The agent works in a fresh copy of your last commit, without your installed dependencies or your `.env`. [Add Zentri to an existing project](/guides/existing-project/) covers that, work already in progress, and bringing in your team.
+
 ## Limitations
 
 - **Agents are not sandboxed here.** They run on your machine with your permissions, and can read, change and reach anything you can. Use repositories and agents you trust. [Production setup](/getting-started/production/) covers sandboxes.
