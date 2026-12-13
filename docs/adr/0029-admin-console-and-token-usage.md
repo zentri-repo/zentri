@@ -1,6 +1,6 @@
 # 0029. Admin console and token usage
 
-- Status: Proposed
+- Status: Accepted (not built)
 - Date: 2026-12-13
 - Deciders: owner (asked for the design on 2026-12-13, and chose that no agent conversation is shown; after the first mockup, asked for a left sidebar and line charts that compare interactions, and chose that only superadmins see all users)
 

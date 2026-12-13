@@ -127,10 +127,10 @@ An admin adds people with `zt`. The command prints an invite code, which works o
 zt users invite ana --role engineer
 ```
 
-The person runs `zt login`, then pastes the code and presses Enter:
+The person runs `zt join` and pastes the code on the page that opens ([Join a project](/guides/join-a-project/)):
 
 ```sh
-zt login --server https://zentri.example.com --project demo --invite -
+zt join --server https://zentri.example.com --project demo
 ```
 
 Without `--role`, a new user is an engineer. For someone who already exists, the command makes a new invite and leaves their role alone. `zt users ls` lists everyone.

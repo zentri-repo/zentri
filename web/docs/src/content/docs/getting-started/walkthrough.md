@@ -117,7 +117,9 @@ Added ben (engineer).
 Invite for ben: ztinv_...
 Expires: Dec 12 22:18 (in 14m). It works once.
 
-Send it to ben privately. They paste it into this command, then press Enter:
+Send it to ben privately. They run this, and paste the invite on the page it opens:
+  zt join --server http://127.0.0.1:8080 --project demo
+With no browser at hand, they paste it into this command instead, then press Enter:
   zt login --server http://127.0.0.1:8080 --invite -
 ```
 

@@ -130,6 +130,11 @@ const (
 
 	LicenseInstall Action = "license.install"
 	LicenseRead    Action = "license.read"
+
+	// The browser pages (ADR-0028).
+	JoinRead       Action = "join.read"
+	JoinDecide     Action = "join.decide"
+	BrowserSignOut Action = "browser.sign_out"
 )
 
 // Resource is what an action touches. Zero IDs mean "not applicable".
@@ -174,9 +179,9 @@ type rule func(p Principal, r Resource) Grant
 // rules that may allow it, and the strongest grant wins. An action missing
 // from this table is denied to everyone.
 var rules = map[Action][]rule{
-	// A runner token does only its four things (ADR-0019), so it is the
-	// one kind that cannot read /v1/me.
-	MeRead: {notRunner},
+	// A runner token does only its four things (ADR-0019), and a browser
+	// session only what the pages do (ADR-0028), so neither reads /v1/me.
+	MeRead: {apiCaller},
 	// The coordinator's version and embedder, for zt doctor (ADR-0008). Agents
 	// and integrations have no use for them.
 	ServerRead: {human},
@@ -336,6 +341,13 @@ var rules = map[Action][]rule{
 	// Only an admin installs or reads the license (ADR-0013 section 11).
 	LicenseInstall: {role(domain.RoleAdmin)},
 	LicenseRead:    {role(domain.RoleAdmin)},
+
+	// Any signed-in person may connect their own computer, as anyone with an
+	// invite may. Only a browser session does it: a stolen CLI token cannot
+	// approve a second computer (ADR-0028).
+	JoinRead:       {browser},
+	JoinDecide:     {browser},
+	BrowserSignOut: {browser},
 }
 
 // delegated lists the only actions a linked Slack user may take through the
@@ -388,11 +400,21 @@ func Authorize(p Principal, a Action, r Resource) Grant {
 	return best
 }
 
-func notRunner(p Principal, _ Resource) Grant {
-	if p.Kind == domain.TokenRunner {
+// apiCaller allows every kind of token but the two that serve one narrow
+// purpose: a runner's and a browser session.
+func apiCaller(p Principal, _ Resource) Grant {
+	if p.Kind == domain.TokenRunner || p.Kind == domain.TokenBrowser {
 		return Deny
 	}
 	return Full
+}
+
+// browser allows a person signed in to the pages.
+func browser(p Principal, _ Resource) Grant {
+	if p.Kind == domain.TokenBrowser && p.UserID != uuid.Nil {
+		return Full
+	}
+	return Deny
 }
 
 func human(p Principal, _ Resource) Grant {

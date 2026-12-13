@@ -322,11 +322,11 @@ Decided by the owner on 2026-12-02:
 - [ ] Follow the published quickstart with a real Claude Code session, on macOS and on Linux, before the team trial.
 - [ ] A setup step that installs dependencies in each new worktree ([ADR-0027](../adr/0027-worktree-setup-step.md)). Designed, not built.
 
-## Joining, console and phone (designed, not built)
+## Joining, console and phone
 
-Three proposed designs: [ADR-0028](../adr/0028-zt-join-and-browser-sign-in.md), [ADR-0029](../adr/0029-admin-console-and-token-usage.md) and [ADR-0030](../adr/0030-phone-app.md). Nothing here is built. The order:
+Three accepted designs: [ADR-0028](../adr/0028-zt-join-and-browser-sign-in.md), [ADR-0029](../adr/0029-admin-console-and-token-usage.md) and [ADR-0030](../adr/0030-phone-app.md). Only the first item is built. The order:
 
-- [ ] `zt join` with the Authorize page and the welcome, signing in with an invite code.
+- [x] `zt join` with the Authorize page and the welcome, signing in with an invite code (2026-12-13, after v0.2.0, so no release has it yet). `scripts/e2e-join.sh` runs it against a real coordinator with curl as the browser, and the pages were checked by hand in Chromium. Nobody outside the project has used it.
 - [ ] A trial on a small real project, joined with `zt join`.
 - [ ] GitHub sign-in limited to the organization, the superadmin role, removing a person, and renewing by signing in again.
 - [ ] Console with a left sidebar: live overview, task timeline, line charts of interactions, My work, people and the activity log for superadmins, and pull requests from developer sessions.

@@ -54,10 +54,10 @@ var routerDocs = map[string]string{
 // reading them against the code that does.
 func TestReferenceDocsConfiguration(t *testing.T) {
 	var b strings.Builder
-	b.WriteString("Zentri reads two settings files, both JSON. The coordinator reads none: `zentri-server` takes flags and environment variables, " +
+	b.WriteString("Zentri reads three settings files, all JSON. The coordinator reads none: `zentri-server` takes flags and environment variables, " +
 		"on [zentri-server CLI](/reference/server-cli/) and [Environment variables](/reference/environment/).\n\n")
 	b.WriteString("## CLI config file\n\n")
-	b.WriteString("`zt login` writes the file, and zt reads your server and defaults from it. Its path is the first of these that applies. " +
+	b.WriteString("`zt login` and `zt join` write the file, and zt reads your server and defaults from it. Its path is the first of these that applies. " +
 		"`~` is your home directory.\n\n")
 	for i, p := range configPaths(t) {
 		fmt.Fprintf(&b, "%d. %s\n", i+1, p)
@@ -82,6 +82,12 @@ func TestReferenceDocsConfiguration(t *testing.T) {
 	}
 	b.WriteString(refdoc.Table([]string{"Field", "Type", "Required", "Description"}, rows))
 
+	b.WriteString("\n## Project file\n\n")
+	b.WriteString("A repository may hold `zentri/project.json`, at its top. Only `zt join` reads it, and it asks before it uses the address. " +
+		"Flags win over the file. See [Join a project](/guides/join-a-project/).\n\n")
+	b.WriteString("| Field | Type | Required | Description |\n| --- | --- | --- | --- |\n")
+	b.WriteString("| `project` | string | no | Project name. `--project` supplies it when the file does not. |\n")
+	b.WriteString("| `server` | string | no | Coordinator URL. It must use `https`, except on loopback. `--server` supplies it when the file does not. |\n")
 	b.WriteString("\n## Router settings file\n\n")
 	b.WriteString("`zt router set --file FILE` replaces a project's model router settings with this document, " +
 		"and [zt router set](/reference/cli/#zt-router-set) shows an example. Only a lead of the project may set them.\n\n")

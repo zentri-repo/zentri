@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{.Title}} · Zentri</title>
+<style>{{.Style}}</style>
+</head>
+<body>
+<p class="logo">zentri<span>.</span></p>
+<main>
+<h1>{{.Title}}</h1>
+{{- with .Problem}}
+<p class="bad" role="alert">{{.}}</p>
+{{- end}}
+{{- if eq .View "sign-in"}}
+<p>Use the invite code your Zentri admin gave you. It works once, for 15 minutes.</p>
+<form method="post" action="{{.Base}}/sign-in" autocomplete="off">
+<input type="hidden" name="code" value="{{.Code}}">
+<label for="invite">Invite code</label>
+<input class="mono" id="invite" name="invite" type="password" required autofocus spellcheck="false" placeholder="ztinv_">
+<div class="row"><button class="main" type="submit">Sign in</button></div>
+</form>
+<p class="note">This browser stays signed in for up to 30 days, or 7 days without use.</p>
+{{- else if eq .View "ask"}}
+<p>Type the code that <span class="mono">zt join</span> shows in your terminal.</p>
+<form method="get" action="{{.Base}}" autocomplete="off">
+<label for="code">Code</label>
+<input class="mono" id="code" name="code" required autofocus spellcheck="false" autocapitalize="characters" placeholder="XXXX-XXXX">
+<div class="row"><button class="main" type="submit">Continue</button></div>
+</form>
+{{- else if eq .View "decide"}}
+<p class="code"><small>This code must match your terminal</small><strong>{{.Join.UserCode}}</strong></p>
+<dl>
+<div><dt>Project</dt><dd>{{.Join.Project}}</dd></div>
+<div><dt>Computer</dt><dd>{{.Join.Computer}}</dd></div>
+<div><dt>System</dt><dd>{{.Join.System}}</dd></div>
+<div><dt>Address</dt><dd>{{.Join.Address}}</dd></div>
+<div><dt>Signed in as</dt><dd>@{{.Handle}}</dd></div>
+<div><dt>Your role</dt><dd>{{.Role}}</dd></div>
+</dl>
+<form method="post" action="{{.Base}}/decide">
+<input type="hidden" name="code" value="{{.Join.UserCode}}">
+<input type="hidden" name="form" value="{{.Form}}">
+<div class="row">
+{{- if .Join.ProjectID}}
+<button class="main" type="submit" name="decision" value="authorize">Authorize</button>
+{{- end}}
+<button type="submit" name="decision" value="cancel">Cancel</button>
+</div>
+</form>
+<p>Only authorize if you just ran <span class="mono">zt join</span> yourself. If someone sent you this link, cancel.</p>
+<p class="note">The computer gets a token that acts as you for 90 days. The address is the one this server saw, which can be a proxy's.</p>
+{{- else if eq .View "message"}}
+<p>{{.Message}}</p>
+{{- end}}
+</main>
+{{- if .Handle}}
+<form class="out" method="post" action="{{.Base}}/sign-out">
+<input type="hidden" name="form" value="{{.Form}}">
+<p class="note">Signed in as @{{.Handle}}</p>
+<button type="submit">Sign out</button>
+</form>
+{{- end}}
+</body>
+</html>

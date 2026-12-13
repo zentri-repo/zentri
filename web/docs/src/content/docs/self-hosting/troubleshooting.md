@@ -142,6 +142,8 @@ The same symptom follows a password change in `deploy/.env` after the first star
 | --- | --- |
 | `not logged in; run zt login --server URL --invite CODE` | Ask an admin for an invite and run the command. |
 | `coordinator answered 401 invalid_invite: the invite code is invalid, expired, or already used` | An invite lasts 15 minutes and works once. Ask for a new one. |
+| `https://... does not support zt join; it may run an older Zentri, so ask for an invite and use zt login` | The coordinator is v0.2.0 or older. Upgrade it, or log in with `zt login --invite -`. |
+| `zt join asks before it connects, so it needs a terminal` | It ran in a script or with its input redirected. Run it in a terminal, or use `zt login` with an invite. |
 | `coordinator answered 401 unauthenticated: a valid bearer token is required` | Your token expired or was revoked. A user token lasts 90 days. Log in again with a new invite. |
 | `coordinator answered 403 forbidden: this token may not perform this action` | Your role or your token's scope does not allow it. See [Roles and skill levels](/concepts/roles-and-skill-levels/). |
 | `coordinator answered 429 rate_limited: too many requests` | Wait for the time in the `Retry-After` header and try again. See [Security hardening](/self-hosting/hardening/#limits). |

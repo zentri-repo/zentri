@@ -37,6 +37,13 @@ var (
 	SlackUser = Limit{PerSecond: 1, Burst: 10}
 	// Anonymous limits unauthenticated calls and failed logins per client IP.
 	Anonymous = Limit{PerSecond: 5, Burst: 20}
+	// JoinStart limits the join requests one client IP makes: 10 a minute
+	// (ADR-0028).
+	JoinStart = Limit{PerSecond: 10.0 / 60, Burst: 10}
+	// JoinCodeSession and JoinCodeIP limit the user codes one browser
+	// session and one client IP try, right or wrong (ADR-0028).
+	JoinCodeSession = Limit{PerSecond: 10.0 / 60, Burst: 10}
+	JoinCodeIP      = Limit{PerSecond: 1, Burst: 30}
 	// ClaimRequests limits claim requests per session: 60 a minute. Package
 	// claims enforces it with a bucket in Postgres, not a Limiter, so the
 	// count is shared across coordinators and survives a restart.

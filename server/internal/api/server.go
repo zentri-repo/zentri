@@ -121,6 +121,9 @@ type Server struct {
 	sessionLimit, userLimit, anonLimit *ratelimit.Keyed
 	// slackUserLimit limits each Slack user the bot acts for (ADR-0010).
 	slackUserLimit *ratelimit.Keyed
+	// joinLimit, joinCodeLimit and joinCodeIPLimit hold back zt join
+	// requests and guesses at their codes (ADR-0028).
+	joinLimit, joinCodeLimit, joinCodeIPLimit *ratelimit.Keyed
 }
 
 // New builds the handler from the route table.
@@ -137,11 +140,14 @@ func newServer(d Deps, table []Route) *Server {
 		d.Authn = d.Auth
 	}
 	s := &Server{
-		d:              d,
-		sessionLimit:   ratelimit.New(ratelimit.SessionToken, d.Clock),
-		userLimit:      ratelimit.New(ratelimit.UserToken, d.Clock),
-		anonLimit:      ratelimit.New(ratelimit.Anonymous, d.Clock),
-		slackUserLimit: ratelimit.New(ratelimit.SlackUser, d.Clock),
+		d:               d,
+		sessionLimit:    ratelimit.New(ratelimit.SessionToken, d.Clock),
+		userLimit:       ratelimit.New(ratelimit.UserToken, d.Clock),
+		anonLimit:       ratelimit.New(ratelimit.Anonymous, d.Clock),
+		slackUserLimit:  ratelimit.New(ratelimit.SlackUser, d.Clock),
+		joinLimit:       ratelimit.New(ratelimit.JoinStart, d.Clock),
+		joinCodeLimit:   ratelimit.New(ratelimit.JoinCodeSession, d.Clock),
+		joinCodeIPLimit: ratelimit.New(ratelimit.JoinCodeIP, d.Clock),
 		mcp: mcp.NewHandler(mcp.Deps{Sessions: d.Sessions, Claims: d.Claims, Notices: d.Notices, Intents: d.Intents,
 			Plans: d.Plans, Questions: d.Questions, Decisions: d.Decisions, PRD: d.PRD, Context: d.Context, Log: d.Log, MaxBodyBytes: MaxBodyBytes}),
 		mcpOrigin: http.NewCrossOriginProtection(),

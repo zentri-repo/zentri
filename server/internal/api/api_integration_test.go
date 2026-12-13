@@ -332,7 +332,7 @@ func TestAuthorizationEveryRoute(t *testing.T) {
 
 	seen := map[string]bool{}
 	for _, rt := range api.Routes() {
-		if rt.Action == "" {
+		if rt.Action == "" || browserPage(rt) {
 			continue
 		}
 		seen[rt.OperationID] = true
@@ -411,6 +411,38 @@ func TestAuthorizationEveryRoute(t *testing.T) {
 	}
 }
 
+// browserPage reports a route that takes only the cookie of a browser session
+// (ADR-0028). TestBearerTokensDoNotSignInPages walks those.
+func browserPage(rt api.Route) bool { return strings.HasPrefix(rt.Pattern, "/connect") }
+
+// TestBearerTokensDoNotSignInPages calls every page as each kind of caller,
+// with a bearer token. A page treats them all as signed out.
+func TestBearerTokensDoNotSignInPages(t *testing.T) {
+	c := newCast(t)
+	h := http.Header{"Origin": {"https://example.com"}, "Content-Type": {"application/x-www-form-urlencoded"}}
+	pages := 0
+	for _, rt := range api.Routes() {
+		if rt.Action == "" || !browserPage(rt) {
+			continue
+		}
+		pages++
+		want := http.StatusOK
+		if rt.Method == http.MethodPost {
+			want = http.StatusUnauthorized
+		}
+		for name, who := range map[string]testdb.Caller{"admin": c.admin, "engineer": c.eng, "session": c.own,
+			"integration": c.integration, "runner": c.runnerTok} {
+			res := c.w.DoHeader(t, rt.Method, rt.Pattern, who.Token, h, "")
+			if res.Status != want || !strings.Contains(string(res.Body), "Invite code") {
+				t.Errorf("%s as %s: status %d, want %d with the sign-in form", rt.OperationID, name, res.Status, want)
+			}
+		}
+	}
+	if pages != 3 {
+		t.Errorf("walked %d pages, want 3", pages)
+	}
+}
+
 // TestRunnerTokenWalk calls every route with a runner token. It reaches its
 // own runner's four routes and nothing else; another runner's are 403.
 func TestRunnerTokenWalk(t *testing.T) {
@@ -419,7 +451,7 @@ func TestRunnerTokenWalk(t *testing.T) {
 	own := map[auth.Action]bool{auth.RunnerLease: true, auth.RunnerHeartbeat: true,
 		auth.RunnerReport: true, auth.RunnerProvidersReport: true}
 	for _, rt := range api.Routes() {
-		if rt.Action == "" {
+		if rt.Action == "" || browserPage(rt) {
 			continue
 		}
 		c.w.Clock.Advance(100 * time.Millisecond)

@@ -8,10 +8,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `zt join` connects a computer to a project with one command. It reads the server and the project from `zentri/project.json`, asks, opens a page in the browser where you sign in with an invite and authorize, then greets you with what is happening in the project. It also works over SSH, with a link and a short code. See [Join a project](https://docs.zentri.dev/guides/join-a-project/) and [ADR-0028](docs/adr/0028-zt-join-and-browser-sign-in.md). The coordinator and `zt` both need this version.
 - A guide, [Add Zentri to an existing project](https://docs.zentri.dev/guides/existing-project/). It covers a first commit, dependencies and `.env` files in new worktrees, work already in progress, bringing in a team, and how to stop.
+
+### Changed
+
+- `zt users invite` prints the `zt join` command to send, then the `zt login` one for someone with no browser.
 
 ### Fixed
 
+- `zt login` keeps the `launcher` setting of your config file. It dropped it.
 - `install.sh` names the file your shell reads when it asks you to add `zt` to your `PATH`. It named `~/.profile`, which zsh never reads. Both installers now also point to `zt quickstart`.
 - `zt start` in a repository with no commits says to make a first commit. It printed git's `invalid reference: HEAD`.
 

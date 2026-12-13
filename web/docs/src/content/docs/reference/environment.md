@@ -17,13 +17,17 @@ Paths are symbolic, not as resolved on any one machine: `~` is the home director
 | --- | --- | --- |
 | `CODEX_HOME` | `~/.codex` | Where Codex reads its profiles. `zt start` writes the Zentri profile there. |
 | `DBUS_SESSION_BUS_ADDRESS` | none | D-Bus session bus on Linux, which zt reaches the Secret Service keychain over. Without it, zt looks for the bus at `/run/user/UID/bus`. zt never starts a bus, so with none the token goes in the config file. |
+| `DISPLAY` | none | Set by X11. On Linux, `zt join` opens a browser only when this or `WAYLAND_DISPLAY` is set. |
 | `GH_TOKEN` | none | GitHub token `zt done` opens a pull request with when `gh` is not logged in. It stays on this machine. |
 | `GITHUB_TOKEN` | none | Read when `GH_TOKEN` is unset. |
 | `GIT_CONFIG_COUNT` | none | Git's count of `GIT_CONFIG_KEY_n` and `GIT_CONFIG_VALUE_n` pairs. Zentri keeps the pairs and adds one that points `core.hooksPath` at the session's git hooks. |
 | `HOME` | none | The home directory. Locates `~/.codex` when `CODEX_HOME` is unset. |
+| `SSH_CONNECTION` | none | Set by sshd. `zt join` then opens no browser and only prints the link and the code. |
+| `SSH_TTY` | none | The same as `SSH_CONNECTION`. |
 | `TMUX` | none | Set inside tmux. `zt attach` then switches the client instead of attaching. |
 | `USER` | none | Your user name on this machine. `zt quickstart` makes your default handle from it. |
 | `USERNAME` | none | The same on Windows, when `USER` is unset. |
+| `WAYLAND_DISPLAY` | none | The same as `DISPLAY`, for Wayland. |
 | `XDG_CONFIG_HOME` | none | Base of the default config file path, when absolute. |
 | `XDG_DATA_HOME` | none | Base of the default worktree root, when absolute. |
 | `XDG_STATE_HOME` | none | Base of the state directory, `$XDG_STATE_HOME/zentri`, when absolute. Otherwise the state directory is `~/.local/state/zentri`. It holds session records and token files. |

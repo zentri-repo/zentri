@@ -20,6 +20,8 @@ Every user brings their own agent credentials. Zentri never collects, proxies, s
 
 ## 1. Log in
 
+The quickest way is [`zt join`](/guides/join-a-project/), which lets you paste the invite on a page in your browser. This step shows the way that needs no browser.
+
 Redeem the invite once per machine. `--invite -` reads the code from stdin, so it stays out of your shell history and the process list.
 
 ```sh

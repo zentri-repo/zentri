@@ -134,6 +134,7 @@ e2e: ## Run the end-to-end tests (needs make build, Docker, git, curl, jq, opens
 	scripts/e2e-m5.sh
 	scripts/e2e-m5b.sh
 	scripts/e2e-quickstart.sh
+	scripts/e2e-join.sh
 
 # The accounts Worker (web/accounts). These rules add it to build, test, lint and clean.
 ACCOUNTS := cd web/accounts && pnpm

@@ -27,7 +27,7 @@ const displayLen = 11
 const InvitePrefix = "ztinv_"
 
 var (
-	tokenFormat  = regexp.MustCompile(`^zt_([usair])_[0-9A-Za-z]{43}$`)
+	tokenFormat  = regexp.MustCompile(`^zt_([usairb])_[0-9A-Za-z]{43}$`)
 	inviteFormat = regexp.MustCompile(`^ztinv_[0-9A-Za-z]{43}$`)
 )
 
@@ -37,6 +37,7 @@ var kindLetters = map[domain.TokenKind]string{
 	domain.TokenAdmin:       "a",
 	domain.TokenIntegration: "i",
 	domain.TokenRunner:      "r",
+	domain.TokenBrowser:     "b",
 }
 
 // Secret is a freshly generated credential. Value is shown to the caller
