@@ -211,6 +211,18 @@ expect_ok "zentri 9.9.9 (fake linux_amd64)" "signature and SHA-256 checked" "is 
 [ "$(readlink "$bindir/zt")" = zentri ] || fail "zt is not a symlink to zentri"
 [ "$("$bindir/zt" --version)" = "zentri 9.9.9 (fake linux_amd64)" ] || fail "zt does not run zentri"
 
+# The PATH advice names the file that a new terminal of the person's shell reads.
+run zsh ZENTRI_DOWNLOAD_URL="$good" SHELL=/bin/zsh STUB_UNAME_S=Darwin STUB_UNAME_M=arm64
+expect_ok '>> ~/.zshrc' "zt quickstart"
+run bash-linux ZENTRI_DOWNLOAD_URL="$good" SHELL=/usr/bin/bash
+expect_ok '>> ~/.bashrc'
+run bash-darwin ZENTRI_DOWNLOAD_URL="$good" SHELL=/bin/bash STUB_UNAME_S=Darwin STUB_UNAME_M=arm64
+expect_ok '>> ~/.bash_profile'
+run fish ZENTRI_DOWNLOAD_URL="$good" SHELL=/usr/bin/fish
+expect_ok "fish_add_path \"$root/home/fish/.local/bin\""
+run other-shell ZENTRI_DOWNLOAD_URL="$good" SHELL=/bin/sh
+expect_ok '>> ~/.profile'
+
 run pinned-arm64 ZENTRI_DOWNLOAD_URL="$good" ZENTRI_VERSION=$tag STUB_UNAME_M=aarch64 \
 	ZENTRI_INSTALL_DIR="$root/home/pinned-arm64/tools"
 expect_ok "zentri 9.9.9 (fake linux_arm64)" "downloading $tag for linux/arm64"

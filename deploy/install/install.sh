@@ -188,12 +188,26 @@ main() {
 	*)
 		say ""
 		say "$dir is not on your PATH. Add it, then open a new shell:"
-		say "  echo 'export PATH=\"$dir:\$PATH\"' >> ~/.profile"
+		# The file a new terminal reads: zsh never reads ~/.profile, and a bash
+		# terminal is a login shell on macOS only.
+		case ${SHELL:-} in
+		*/fish) say "  fish_add_path \"$dir\"" ;;
+		*)
+			case ${SHELL:-}:$os in
+			*/zsh:*) rc=.zshrc ;;
+			*/bash:darwin) rc=.bash_profile ;;
+			*/bash:*) rc=.bashrc ;;
+			*) rc=.profile ;;
+			esac
+			say "  echo 'export PATH=\"$dir:\$PATH\"' >> ~/$rc"
+			;;
+		esac
 		;;
 	esac
 	say ""
 	say "Next steps:"
-	say "  zt doctor     check git, tmux and your coding agent"
+	say "  zt quickstart   try Zentri on this machine, with Docker"
+	say "  zt doctor       check git, tmux and your coding agent"
 	say "  zt login --server <url> --project <name> --invite -   join your team (ask your admin for an invite)"
 	say "  Docs: https://docs.zentri.dev"
 }
