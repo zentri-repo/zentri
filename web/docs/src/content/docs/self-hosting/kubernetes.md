@@ -8,7 +8,7 @@ sidebar:
 `deploy/helm/zentri` is a Helm chart for the coordinator. It runs the same steps as [Docker Compose](/self-hosting/docker-compose/): migrations as the database owner, then the coordinator as `zentri_coordinator`. This page explains what it runs, how to install it, and what to set before anyone relies on it.
 
 :::caution
-Nothing is published yet: not the chart, and not the `ghcr.io/zentri-repo/zentri-server` image it defaults to. Install the chart from a checkout, and build and push the image to a registry your cluster can pull from. See [Build the image](#build-the-image).
+The chart is not published. Install it from a checkout of a release. The image it defaults to, `ghcr.io/zentri-repo/zentri-server`, is published for amd64 and arm64.
 :::
 
 ## What it runs
@@ -40,7 +40,7 @@ Every pod runs as a non-root user with a read-only root file system, every Linux
 
 ### Build the image
 
-Until the image is published, build it from a checkout and push it to your registry:
+You need this only to run your own build, or when your cluster cannot pull from `ghcr.io`. Build the image from a checkout and push it to your registry:
 
 ```sh
 docker build -f server/Dockerfile -t registry.example.com/zentri-server:0.1.0 .
@@ -318,7 +318,7 @@ helm uninstall zentri --namespace zentri
 
 ## Limitations
 
-- The chart and the image are not published. You install from a checkout and build the image yourself.
+- The chart is not published. You install it from a checkout.
 - One coordinator per database. The chart does not scale past one replica.
 - The evaluation Postgres is for evaluation only. It has no backups and no TLS.
 - `make e2e-helm` installs the chart on kind with the evaluation Postgres. No managed Kubernetes, managed Postgres, Ingress controller or Ollama in a cluster has been tested.

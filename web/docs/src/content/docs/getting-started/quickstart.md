@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-This quickstart takes about ten minutes on one machine. On 2026-11-30, the commands alone, from `git clone` to ben's caught duplicate in step 6, ran in 30 seconds on a MacBook with the Docker base images already pulled. The rest is reading and the first downloads. You run the coordinator with Docker Compose, log in as two engineers, start a task with Claude Code, and watch Zentri catch the second engineer's duplicate before a second agent starts.
+This quickstart takes about ten minutes on one machine. You run the coordinator with Docker Compose, log in as two people, start a task with Claude Code, and watch Zentri catch the second engineer's duplicate before a second agent starts.
 
 :::danger[local-dev is not sandboxed]
 This quickstart uses the `local-dev` launcher. It runs the agent directly on your machine with your user's permissions. There is no sandbox and no egress policy, so the agent can read and change anything you can and reach any host. Use it only with repositories and agents you trust. [Production setup](/getting-started/production/) covers the `openshell` launcher, which runs each agent in a sandbox.
@@ -17,73 +17,62 @@ You need these on your machine:
 
 | Tool | Version | Used for |
 | --- | --- | --- |
-| Go | 1.27 or later | building `zt` and the coordinator |
 | Docker with Compose v2 | any current | running Postgres and the coordinator |
-| `make`, `git`, `curl`, `jq` | `git` 2.31 or later | the build and the setup commands |
+| `git`, `curl` | `git` 2.31 or later | the install, and the worktrees `zt` makes |
 | tmux | 3.2 or later | running the agent in a detached session |
 | Claude Code (`claude`) | 2.1.295 or later | the agent, logged in with your own account |
 
-Ports 8080 and 5432 on 127.0.0.1 must be free. To use other ports, set `ZENTRI_PORT` and `POSTGRES_PORT` in `deploy/.env`.
+Ports 8080 and 5432 on 127.0.0.1 must be free. To use other ports, add `ZENTRI_PORT` and `POSTGRES_PORT` to `deploy/.env` in step 2.
 
 Claude Code uses your own login. Zentri never sees your credential or your model traffic. To use another agent, pass `--agent "codex"` or any command to `zt start`. `zt` passes the task as the agent's last argument.
 
-## 1. Build the binaries
+## 1. Install zt
 
-From a clone of the Zentri repository:
+On macOS or Linux:
 
 ```sh
-make build-go
-export PATH=$PWD/bin:$PATH
+curl -fsSL https://get.zentri.dev | sh
 ```
 
-`make build-go` builds `bin/zentri`, `bin/zentri-server`, and `bin/zt`, a symlink to `bin/zentri`.
+On macOS you can use Homebrew instead: `brew install --cask zentri-repo/tap/zentri`. On Windows, run `irm https://get.zentri.dev/install.ps1 | iex` in PowerShell. The `local-dev` launcher needs tmux, so on Windows run this quickstart inside WSL.
+
+The installer checks the release's signature and checksum, then puts `zentri` and `zt`, two names for one program, in `~/.local/bin`. Check it with `zt --version`.
 
 ## 2. Start the coordinator
 
+The Compose file is in the repository, so clone the release. Then point it at the published image and start it:
+
 ```sh
-make dev
+git clone --depth 1 --branch v0.2.0 https://github.com/zentri-repo/zentri.git
+cd zentri
+echo 'ZENTRI_IMAGE=ghcr.io/zentri-repo/zentri-server:0.2.0' > deploy/.env
+docker compose -f deploy/docker-compose.yml up -d --no-build
 ```
 
-`make dev` runs `docker compose -f deploy/docker-compose.yml up --build`. It starts Postgres 16 with pgvector, applies the schema with a one-shot `migrate` service, then starts the coordinator. Every port binds to 127.0.0.1. The database passwords are development defaults.
+This starts Postgres 16 with pgvector, applies the schema with a one-shot `migrate` service, then starts the coordinator. Every port binds to 127.0.0.1. The database passwords are development defaults.
 
-The first start prints a bootstrap admin token once, in the `server` output:
+## 3. Make yourself the admin
+
+The first start prints a bootstrap admin token once, in the `server` output. Pipe that output into `zt admin bootstrap`. In this quickstart you are `ana`:
+
+```sh
+docker compose -f deploy/docker-compose.yml logs server |
+  zt admin bootstrap --server http://127.0.0.1:8080 --handle ana --project demo
+```
 
 ```text
-Zentri bootstrap admin token (shown once, store it now):
-zt_a_...
+Logged in to http://127.0.0.1:8080 as @ana (admin).
+Default project: demo
+Saved your token to ~/.config/zentri/config.json (mode 0600).
+Revoked the bootstrap token.
+Your login lasts 90 days. Invite a second admin, so that one of you can always renew the other.
 ```
 
-Copy it now. The coordinator prints it only on the start that creates the first admin, and never through its structured log. If it scrolled away, `docker compose -f deploy/docker-compose.yml logs server` shows that start's output while the container exists.
+The command creates the admin `ana` and the project `demo`, logs you in, and revokes the bootstrap token. It saves your own token in the OS keychain, or in a `0600` config file where there is none. No `zt` command prints a token. Plain `http://` works only for a loopback host.
 
-Leave `make dev` running and open a second terminal for the next steps.
+If it says it found no token, the coordinator is still starting. Run it again.
 
-## 3. Create a project and two engineers
-
-An admin creates users and invites over the HTTP API. `zt` has no command for it. This script creates a project named `demo` and two engineers, `ana` and `ben`, and saves each invite to a private file:
-
-```sh
-ADMIN=zt_a_...             # the token from the server output
-API=http://127.0.0.1:8080
-umask 077
-
-curl -s -H "Authorization: Bearer $ADMIN" -d '{"name":"demo"}' $API/v1/projects | jq -r .id
-for u in ana ben; do
-  id=$(curl -s -H "Authorization: Bearer $ADMIN" -d "{\"handle\":\"$u\",\"role\":\"engineer\"}" $API/v1/users | jq -r .id)
-  curl -s -H "Authorization: Bearer $ADMIN" -X POST $API/v1/users/$id/invites | jq -r .code > ~/$u.invite
-done
-```
-
-Each invite works once and expires after 15 minutes. Run the next steps within that time, or create a new invite.
-
-## 4. Log in as ana
-
-```sh
-zt login --server $API --project demo --invite - < ~/ana.invite
-```
-
-`zt` reads the invite from stdin, so it stays out of your shell history. It saves the user token in the OS keychain, or in a `0600` config file where there is none, and prints who you are. No command prints a token. Plain `http://` works only for a loopback host.
-
-Check your setup:
+## 4. Check your setup
 
 ```sh
 zt doctor
@@ -120,11 +109,23 @@ Claude Code asks whether you trust a folder the first time it opens it, and each
 
 ## 6. Start the same task as ben
 
-To play ben on the same machine, give him his own config and state with a shell function. Then log him in and start the same ticket:
+Invite a second engineer:
+
+```console
+$ zt users invite ben
+Added ben (engineer).
+Invite for ben: ztinv_...
+Expires: Dec 12 22:18 (in 14m). It works once.
+
+Send it to ben privately. They paste it into this command, then press Enter:
+  zt login --server http://127.0.0.1:8080 --invite -
+```
+
+To play ben on the same machine, give him his own config and state with a shell function. Log him in, paste the invite code, and press Enter. Then start the same ticket:
 
 ```console
 $ ben() { ZENTRI_CONFIG=~/.config/zentri-ben/config.json XDG_STATE_HOME=~/.local/state/zentri-ben "$@"; }
-$ ben zt login --server $API --project demo --invite - < ~/ben.invite
+$ ben zt login --server http://127.0.0.1:8080 --project demo --invite -
 $ ben zt start "ENG-101: add CSV export to the reports page" < /dev/null
 This task matches existing work (active_duplicate).
   intent f4414369  active  @ana  score 1.00  ticket ENG-101  session 8d918b06
@@ -163,7 +164,7 @@ Choices:
 error: a decision is needed; rerun with --resolution set to one of merge, queue, run_anyway, fork
 ```
 
-[Intents and dedup](/concepts/intents-and-dedup/) explains each choice.
+In the first 5 seconds after a task starts, only `merge` and `queue` are offered, so a double press of Enter cannot start a second agent. [Intents and dedup](/concepts/intents-and-dedup/) explains each choice.
 
 ## 8. Finish the session
 
@@ -190,13 +191,17 @@ A third start of ENG-101 after this matches the finished work as `already_done`.
 
 ## Clean up
 
-Stop `make dev` with Ctrl-C. To delete the database as well:
+Stop the stack and keep its data:
 
 ```sh
-docker compose -f deploy/docker-compose.yml down -v
+docker compose -f deploy/docker-compose.yml down
 ```
 
-A data volume created before milestone M1 lacks the coordinator's database role. If the coordinator fails to start on an old volume, run the same command once.
+To delete the database as well, add `-v`.
+
+## Build from source
+
+With Go 1.27 or later and `make`, you can build everything from a clone instead. `make build-go` builds `bin/zentri`, `bin/zt`, and `bin/zentri-server`. `make dev` builds the image and runs the stack in the foreground. Leave `ZENTRI_IMAGE` out of `deploy/.env` for that.
 
 ## Limitations
 

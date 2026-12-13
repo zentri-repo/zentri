@@ -168,7 +168,7 @@ An ID is a full ID or its end, as the list prints it. `zt stats --days 30` print
 - The `question_asked` notice carries the agent's own words, so a prompt-injected agent can put text in front of a person.
 - With the hash embedder, reuse catches near-identical wording only. Paraphrases need a semantic embedder.
 - Escalation tells the leads, but it does not reassign the question or answer it.
-- The Slack bot has not run against a real Slack workspace yet.
+- No question or decision has gone through a real Slack workspace yet, only through a fake one.
 
 ## Related pages
 

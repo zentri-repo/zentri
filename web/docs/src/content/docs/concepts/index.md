@@ -61,7 +61,7 @@ A task becomes an **intent**. An intent that passes dedup starts a **session**, 
 
 ## Limitations
 
-Zentri is pre-alpha. Each concept page has its own limitations section. The ones that cut across them:
+Zentri is pre-1.0. Each concept page has its own limitations section. The ones that cut across them:
 
 - The `local-dev` launcher is not sandboxed.
 - Offline matching catches no paraphrase.

@@ -25,12 +25,7 @@ The verdict goes to the job summary. The job exits 1 when the check fails or can
 1. Have a Zentri admin create an integration token with the `checks:read` scope. It is the only scope the check needs. The token belongs to the organization, so one token serves every project.
 
    ```sh
-   umask 077
-   printf 'Authorization: Bearer %s\n' "$(cat ~/zentri-admin-token)" >admin.headers
-   curl -sS -H @admin.headers -H 'Content-Type: application/json' \
-     -d '{"label":"github-merge-check","scope":"checks:read"}' \
-     https://zentri.example.com/v1/integration-tokens | jq -r .token >check-token
-   rm admin.headers
+   zt admin integration-token github-merge-check --scope checks:read --out check-token
    ```
 
 2. In the repository settings, add these under Secrets and variables, then Actions.

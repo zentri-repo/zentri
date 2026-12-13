@@ -14,10 +14,9 @@ later) against the release key embedded in the script. Then it downloads
 against the signed list, and installs `zentri` and `zt`. A failed check stops
 the script before it writes to the install directory.
 
-Both scripts embed the same placeholder key line until the owner runs the key
-ceremony in [docs/plan/DEPLOY.md](../../docs/plan/DEPLOY.md). Until then every
-install stops at the signature check. The release workflow refuses to publish
-when the signing key does not match the key in both scripts.
+Both scripts embed the same release public key. It comes from the key ceremony
+in [docs/plan/DEPLOY.md](../../docs/plan/DEPLOY.md). The release workflow
+refuses to publish when the signing key does not match the key in both scripts.
 
 Environment, for both scripts:
 

@@ -88,7 +88,7 @@ The [merge check](/integrations/github-check/) is the backstop for all of these.
 
 - No test runs a real agent with a model, because tests never use anyone's agent credentials. The Claude Code kit passes `claude plugin validate --strict`, and the hooks run in tests through the real `zentri` binary.
 - Codex and OpenCode have not run with their kits. The details that only a real run would confirm are listed on their pages.
-- No vendor agent has run inside an OpenShell sandbox yet. Only a scripted stub agent has.
+- Claude Code has run in a sandbox on macOS with an API key. A subscription sign-in inside a sandbox is untested, and Codex and OpenCode have never run in one.
 - Grok Build has no kit. See [Grok Build is not supported yet](#grok-build-is-not-supported-yet).
 
 ## Related pages

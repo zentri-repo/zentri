@@ -5,7 +5,7 @@ sidebar:
   order: 4
 ---
 
-Zentri builds its release artifacts with GoReleaser and checks them end to end with `make release-dry-run`. Nothing has been published: no release, image, Homebrew cask, or installer site. `release.yml` and `deploy-web.yml` have never run. ADR-0014 records the design.
+Zentri builds its release artifacts with GoReleaser and checks them end to end with `make release-dry-run`. Releases are on [GitHub](https://github.com/zentri-repo/zentri/releases), with an image on GHCR, a Homebrew cask, and the installers at `https://get.zentri.dev`. ADR-0014 records the design.
 
 ## The files
 
@@ -80,12 +80,8 @@ Only the release job gets `contents: write`, `packages: write`, and `id-token: w
 
 ## Not done yet
 
-- No release has been tagged or published, and no image, cask, or deploy exists.
-- The installers hold a placeholder release key, which no signature matches, until the owner makes the real key.
-- Keyless cosign has not run, since it needs the OIDC token of a GitHub Actions run.
 - `install.ps1` has not run on Windows. It ran under PowerShell 7 on Linux.
 - The binaries are not signed or notarized by Apple. The cask removes macOS's quarantine flag, so you trust the tap and its checksum in place of notarization.
-- An anonymous install needs a public repository. Release files of a private repository need a token.
 
 ## Related
 

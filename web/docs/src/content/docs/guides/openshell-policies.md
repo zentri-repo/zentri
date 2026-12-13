@@ -208,7 +208,7 @@ Zentri never changes a running sandbox's policy. OpenShell v0.1.10 can reload th
 - A `rest` endpoint refuses a WebSocket upgrade with 403. Codex must use its HTTP transport.
 - Agents cannot ask for a new host. ADR-0004 plans network approvals through decisions. They are not built.
 - The images hold only the agent, `git`, `tmux`, `ca-certificates`, and `zentri`. A rule for a package registry does nothing unless the image has the tool that uses it.
-- The only real sandbox runs used the stub agent: `make e2e-openshell` passed on macOS 15.7.9 arm64 with Docker Desktop 29.3.0 and in CI on Ubuntu. No real Claude Code, Codex, or OpenCode has run in a sandbox.
+- The automated sandbox test uses a stub agent: `make e2e-openshell` passed on macOS 15.7.9 arm64 with Docker Desktop 29.3.0 and in CI on Ubuntu. Claude Code has run in a sandbox on macOS with an API key. The Codex and OpenCode policies have never carried a real agent.
 
 ## Related
 

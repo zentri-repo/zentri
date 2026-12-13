@@ -141,7 +141,7 @@ ZENTRI_TEST_DATABASE_URL=postgres://zentri:<password>@127.0.0.1:5432/zentri?sslm
 - Coverage is not measured or enforced.
 - Lighthouse covers eight key docs pages, not every page. Each run takes seconds, and the accessibility test already covers every page.
 - No vendor agent runs in any end-to-end test. They use fake agents or the stub agent.
-- The Slack bot has run only against a fake Slack.
+- No automated test runs the Slack bot against a real Slack.
 
 ## Related
 

@@ -72,17 +72,17 @@ See [roles and skill levels](/concepts/roles-and-skill-levels/) for what each ro
 
 ## Status
 
-Zentri is pre-alpha. Milestones M0 to M6 are built, and CI passes on `main`. The first release candidate, v0.1.0-rc.1, is not tagged yet. The roadmap in the repository, `docs/plan/ROADMAP.md`, marks each item as built, partial, or not started.
+Zentri is pre-1.0. v0.2.0 is the current release, and no team outside the project has used it yet. The roadmap in the repository, `docs/plan/ROADMAP.md`, marks each item as built, partial, or not started.
 
 ## Limitations
 
 - The `local-dev` launcher is not sandboxed. The agent runs with your user's permissions.
 - The Claude Code kit has run in Claude Code. The Codex and OpenCode kits are built but have not run in their agents.
-- No real Claude Code, Codex, or OpenCode agent has run in an OpenShell sandbox. A stub agent has.
+- In an OpenShell sandbox, Claude Code has run on macOS with an API key. A subscription sign-in there is untested, and Codex and OpenCode have never run in one.
 - The merge check supports GitHub only.
 - The coordinator does not serve TLS. See [production setup](/getting-started/production/).
-- Nothing is published yet: no release, installer site, or Homebrew cask. The install scripts are built and tested, but they wait for the first release. You build from source.
-- The Slack bot has run only against a fake Slack.
+- The CLI and the coordinator image are released. The Helm chart and the sandbox images are not, so you use those from a checkout.
+- The Slack bot has run in one real workspace, in Socket Mode, for account linking and the "Add to Zentri context" shortcut. The rest has run only against a fake Slack.
 - Offline intent matching catches the same ticket and near-identical wording, but no paraphrase. See [intents and dedup](/concepts/intents-and-dedup/).
 
 ## Related pages

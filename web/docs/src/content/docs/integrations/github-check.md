@@ -12,7 +12,7 @@ The check comes in two forms. Both send the same request and read the same verdi
 | Form | Where it runs | Status name | State |
 | --- | --- | --- | --- |
 | The Action | A job in the repository's own workflow | `zentri merge check` | Tested end to end against a local coordinator and a fake GitHub API. |
-| The GitHub App | A server you run outside the repository | `zentri/merge-check` | No App exists yet. The code is tested only against fakes. |
+| The GitHub App | A server you run outside the repository | `zentri/merge-check` | Run on one private test repository. Tested against fakes. |
 
 The design is in ADR-0008, section 4. The `decision` rule comes from ADR-0009. The repository's `docs/architecture/merge-check.md` describes the internals.
 
@@ -51,15 +51,10 @@ A branch outside `zentri/`, such as one a person pushed, is checked for `held` o
 1. Have a Zentri admin create an integration token with the `checks:read` scope. It is the only scope the check needs. The token belongs to the organization, so one token serves every project.
 
    ```sh
-   umask 077
-   printf 'Authorization: Bearer %s\n' "$(cat ~/zentri-admin-token)" >admin.headers
-   curl -sS -H @admin.headers -H 'Content-Type: application/json' \
-     -d '{"label":"github-merge-check","scope":"checks:read"}' \
-     https://zentri.example.com/v1/integration-tokens | jq -r .token >check-token
-   rm admin.headers
+   zt admin integration-token github-merge-check --scope checks:read --out check-token
    ```
 
-   The header file keeps the admin token out of the process list.
+   `zt` writes the token to the file with mode `0600` and never prints it.
 
 2. In the repository's settings, under Secrets and variables, then Actions, add these:
 
@@ -228,8 +223,8 @@ A budget catches an accidental regression, not a hostile author: the CI that mea
 
 The App, `zentri-github-check`, is a webhook server that runs outside the repository. It is the stronger gate: a person who can push to the base branch can edit a workflow, but not the App. It creates a check run named `zentri/merge-check`.
 
-:::note[Not built as an App yet]
-No GitHub App has been registered. The server code is tested only against fakes of GitHub and of the coordinator. The binary is not part of `make build` or a release. Build it yourself:
+:::note[You register and run it yourself]
+There is no public App to install. The binary is not part of `make build` or a release. Build it yourself:
 
 ```sh
 go build -o bin/zentri-github-check ./integrations/github-check/app/cmd/zentri-github-check
@@ -241,8 +236,8 @@ Register the App under the organization that owns the repositories with these se
 
 - **Webhook URL.** `https://<host>/webhook`, served through a TLS proxy.
 - **Webhook secret.** At least 16 bytes. Make one with `openssl rand -hex 32`.
-- **Repository permissions.** Checks: read and write. Pull requests: read. Metadata: read. Nothing else.
-- **Events.** Pull request only.
+- **Repository permissions.** Checks: read and write. Pull requests: read. Metadata: read. Nothing else, unless the App also opens the pull requests of [factory runner](/guides/factory-runner/) runs. Then it needs Pull requests: read and write, and Contents: read.
+- **Events.** Pull request and Check run. Check run makes the Re-run button work. Add Pull request review if the App reports factory metrics.
 
 Install it on the repositories to check, have an admin create one `checks:read` integration token, and require the status check `zentri/merge-check` in branch protection.
 
@@ -258,6 +253,7 @@ Every setting is a flag or an environment variable. A flag wins. Secrets come on
 | `ZENTRI_GITHUB_REPO_MAP_FILE` | none | The repo map. |
 | `ZENTRI_GITHUB_API_URL` | `https://api.github.com` | The REST API base. Use `https://<host>/api/v3` for GitHub Enterprise Server. |
 | `ZENTRI_GITHUB_CHECK_ADDR` | `127.0.0.1:8090` | The address to listen on. |
+| `ZENTRI_GITHUB_AUTOMERGE_CHECK` | `false` | `true` to also post `zentri/automerge-eligible`. |
 
 The repo map names each repository and its Zentri project:
 
@@ -276,11 +272,10 @@ The App serves `POST /webhook` and `GET /healthz`. It checks the webhook signatu
 ## Limitations
 
 - **A verdict is a snapshot.** A pull request that passed stays green after another session claims one of its files, until the next push or a re-run. A pull request that failed because another session held a file passes only after that session ends and the check runs again. Push a commit or re-run the job.
-- **The App's Re-run button does nothing.** The App does not handle `check_run` events. Push a commit or redeliver the webhook.
+- **Re-run does nothing for a fork.** GitHub names no pull request for a commit on a fork, so the App cannot tell which one to check. Push a commit instead.
 - **The base branch is trusted.** Whoever can change the workflow on the base branch can weaken the Action.
 - **At most 3000 changed paths**, 100 findings in the reply (the rest are counted), and a 60000-byte summary.
-- **The App does not run the eligibility check yet.** Use the Action for `zentri/automerge-eligible`.
-- **No real GitHub run.** The Action ran in `scripts/e2e-m4.sh` against a fake GitHub API. No App has been registered.
+- **Little real GitHub.** The App has checked and opened pull requests on one private test repository. The Action has run only in `scripts/e2e-m4.sh`, against a fake GitHub API.
 
 ## Related pages
 
