@@ -33,3 +33,6 @@ To propose a decision, copy `template.md` to the next free number, set the statu
 | [0025](0025-factory-metrics.md) | Factory metrics: run outcomes the coordinator keeps, and pull request facts the GitHub App reports | Accepted (M9 slice G; no real GitHub installation has reported yet) |
 | [0026](0026-one-command-start.md) | One-command start: the CLI embeds the Compose stack and the starter projects | Accepted |
 | [0027](0027-worktree-setup-step.md) | Worktree setup step: a script the repository commits, run only after a person approves its exact bytes | Accepted (not built) |
+| [0028](0028-zt-join-and-browser-sign-in.md) | Joining a project: `zt join`, approval in the browser, and GitHub sign-in | Proposed |
+| [0029](0029-admin-console-and-token-usage.md) | Admin console and token usage | Proposed |
+| [0030](0030-phone-app.md) | Phone app: an installable web app for questions, approvals and requests | Proposed |

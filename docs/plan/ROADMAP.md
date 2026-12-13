@@ -322,6 +322,19 @@ Decided by the owner on 2026-12-02:
 - [ ] Follow the published quickstart with a real Claude Code session, on macOS and on Linux, before the team trial.
 - [ ] A setup step that installs dependencies in each new worktree ([ADR-0027](../adr/0027-worktree-setup-step.md)). Designed, not built.
 
+## Joining, console and phone (designed, not built)
+
+Three proposed designs: [ADR-0028](../adr/0028-zt-join-and-browser-sign-in.md), [ADR-0029](../adr/0029-admin-console-and-token-usage.md) and [ADR-0030](../adr/0030-phone-app.md). Nothing here is built. The order:
+
+- [ ] `zt join` with the Authorize page and the welcome, signing in with an invite code.
+- [ ] A trial on a small real project, joined with `zt join`.
+- [ ] GitHub sign-in limited to the organization, removing a person, and renewing by signing in again.
+- [ ] Console: live overview, task timeline, activity log, people, and pull requests from developer sessions.
+- [ ] Phone app: inbox, answers, approvals with a passkey, requests, and notifications.
+- [ ] A one-command demo of all of it, with its sample data labelled.
+- [ ] A trial with a team.
+- [ ] Token usage from Claude Code, then Codex, and joining from Slack.
+
 ## Known limitations and stubs
 
 Everything below is true of `main` at `v0.2.0`. Each item links where it is tracked.
