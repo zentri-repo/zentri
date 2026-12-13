@@ -1,8 +1,8 @@
 # 0027. Worktree setup step: a script the repository commits, run only after a person approves its exact bytes
 
-- Status: Proposed (not built)
+- Status: Accepted (not built)
 - Date: 2026-12-13
-- Deciders: owner (asked for the design on 2026-12-13)
+- Deciders: owner (asked for the design on 2026-12-13, and the same day chose approval per person and a failed setup that stops the session)
 
 ## Context
 
@@ -56,8 +56,5 @@ The build adds these rows to the threat model, each with a named test:
 - **Run it in the agent's tmux window.** The existing heartbeat would cover it and `zt start` would return at once. A failure would then need its own state, and the person would find it later. Worth another look if 10 minutes is too short.
 - **Share `node_modules` or copy all ignored files.** Two sessions would write one folder, or every secret in the clone would reach the agent without anyone choosing it.
 - **Ask on every start.** People stop reading a question they always answer yes.
-
-## Open questions
-
-1. Is approval per person and per clone right for a team, or should a lead be able to approve a script for everyone? This design says no to the second, because it would let the coordinator run code on laptops.
-2. Should a failed setup stop the session, as here, or start the agent so that it can repair the setup?
+- **A lead approves a script for everyone.** One approval would serve the team, but it would let the coordinator decide what runs on people's laptops.
+- **Start the agent after a failed setup, so that it can repair it.** The agent would spend tokens in a broken folder, and a person would learn of the failure late.
