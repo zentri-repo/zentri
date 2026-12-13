@@ -1,6 +1,6 @@
 # 0030. Phone app: an installable web app for questions, approvals and requests
 
-- Status: Proposed
+- Status: Accepted (not built)
 - Date: 2026-12-13
 - Deciders: owner (asked on 2026-12-13 for a mobile app so people can take part from a phone; after the first mockup, asked for the feel of the Claude app on iOS and for personal views from the console)
 

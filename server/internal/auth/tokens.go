@@ -25,6 +25,10 @@ const (
 	IntegrationTokenTTL = 365 * 24 * time.Hour
 	RunnerTokenTTL      = 365 * 24 * time.Hour
 	InviteTTL           = 15 * time.Minute
+	// A browser session ends after BrowserTokenIdle without use, and after
+	// BrowserTokenTTL in any case (ADR-0028).
+	BrowserTokenTTL  = 30 * 24 * time.Hour
+	BrowserTokenIdle = 7 * 24 * time.Hour
 	// lastUsedEvery throttles last_used_at writes, so a busy token does not
 	// write its row on every request.
 	lastUsedEvery = time.Minute
@@ -105,28 +109,45 @@ func insertTokenSecret(ctx context.Context, q store.Querier, l *audit.Log, actor
 
 // Authenticate turns a bearer token into a principal. Every failure returns
 // the same unauthenticated error, so callers cannot probe which tokens exist.
+// It refuses a browser session, which only the pages accept.
 func (s *Service) Authenticate(ctx context.Context, bearer string) (Principal, error) {
 	kind, ok := TokenKindOf(bearer)
-	if !ok {
+	if !ok || kind == domain.TokenBrowser {
 		return Principal{}, apperr.Unauthenticated()
 	}
-	hash := Hash(bearer)
+	return s.principal(ctx, bearer, kind)
+}
+
+// AuthenticateBrowser turns a session cookie into a principal. It accepts
+// only a browser session, so no other token works as a cookie.
+func (s *Service) AuthenticateBrowser(ctx context.Context, cookie string) (Principal, error) {
+	kind, ok := TokenKindOf(cookie)
+	if !ok || kind != domain.TokenBrowser {
+		return Principal{}, apperr.Unauthenticated()
+	}
+	return s.principal(ctx, cookie, kind)
+}
+
+// principal looks up a well-formed token that claims to be of kind.
+func (s *Service) principal(ctx context.Context, token string, kind domain.TokenKind) (Principal, error) {
+	hash := Hash(token)
 	now := s.clock.Now()
 
 	var p Principal
 	var storedKind string
 	var userID, sessionID, projectID, runnerID *uuid.UUID
+	var createdAt time.Time
 	var expiresAt, lastUsedAt, revokedAt, sessionEnded *time.Time
 	var role, handle *string
 	err := s.db.QueryRow(ctx, `
 		SELECT t.id, t.kind, t.org_id, t.user_id, t.session_id, t.project_id, t.runner_id, t.scopes,
-		       t.expires_at, t.last_used_at, t.revoked_at, u.role, u.handle, s.ended_at
+		       t.created_at, t.expires_at, t.last_used_at, t.revoked_at, u.role, u.handle, s.ended_at
 		FROM tokens t
 		LEFT JOIN users u ON u.id = t.user_id
 		LEFT JOIN sessions s ON s.id = t.session_id
 		WHERE t.hash = $1`, hash).Scan(
 		&p.TokenID, &storedKind, &p.OrgID, &userID, &sessionID, &projectID, &runnerID, &p.Scopes,
-		&expiresAt, &lastUsedAt, &revokedAt, &role, &handle, &sessionEnded)
+		&createdAt, &expiresAt, &lastUsedAt, &revokedAt, &role, &handle, &sessionEnded)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Principal{}, apperr.Unauthenticated()
 	}
@@ -137,7 +158,8 @@ func (s *Service) Authenticate(ctx context.Context, bearer string) (Principal, e
 	case domain.TokenKind(storedKind) != kind,
 		revokedAt != nil,
 		expiresAt != nil && !now.Before(*expiresAt),
-		sessionEnded != nil:
+		sessionEnded != nil,
+		kind == domain.TokenBrowser && idleSince(createdAt, lastUsedAt, now) >= BrowserTokenIdle:
 		return Principal{}, apperr.Unauthenticated()
 	}
 
@@ -160,7 +182,7 @@ func (s *Service) Authenticate(ctx context.Context, bearer string) (Principal, e
 	switch kind {
 	case domain.TokenAdmin:
 		p.Role = domain.RoleAdmin
-	case domain.TokenUser:
+	case domain.TokenUser, domain.TokenBrowser:
 		if role != nil {
 			p.Role = domain.Role(*role)
 		}
@@ -172,6 +194,14 @@ func (s *Service) Authenticate(ctx context.Context, bearer string) (Principal, e
 		}
 	}
 	return p, nil
+}
+
+// idleSince is how long ago a token was last used, or made if it never was.
+func idleSince(createdAt time.Time, lastUsedAt *time.Time, now time.Time) time.Duration {
+	if lastUsedAt != nil {
+		return now.Sub(*lastUsedAt)
+	}
+	return now.Sub(createdAt)
 }
 
 // TokenResource returns what Authorize needs to decide on a token.

@@ -5,7 +5,7 @@ sidebar:
   order: 1.5
 ---
 
-Zentri adds nothing to your repository, so you can try it on a project you already have and stop at any time. This guide connects one repository, runs a first task in it, and covers what surprises people when the project is not a fresh one.
+Zentri needs nothing in your repository, so you can try it on a project you already have and stop at any time. This guide connects one repository, runs a first task in it, and covers what surprises people when the project is not a fresh one.
 
 ## Before you start
 
@@ -141,8 +141,9 @@ Zentri catches more as more of the team's work goes through it. Add people in sm
 
 1. Use it alone for a few days, with two sessions at a time. [One engineer with two sessions](/guides/two-sessions/) shows what to expect.
 2. Move to a coordinator your team can reach. The one `zt quickstart` starts answers only on your machine. Follow [production setup](/getting-started/production/), which also covers invites. Projects and history do not move with you, so create the project again there.
-3. Add one teammate, and agree that every agent task in this repository starts with `zt start`.
-4. Add the [GitHub merge check](/integrations/github-check/) without requiring it. Watch what it reports on real pull requests, then require it in branch protection once the reports are right.
+3. Commit a `zentri/project.json` that names the coordinator and the project, so a teammate joins with `zt join`. See [Join a project](/guides/join-a-project/).
+4. Add one teammate, and agree that every agent task in this repository starts with `zt start`.
+5. Add the [GitHub merge check](/integrations/github-check/) without requiring it. Watch what it reports on real pull requests, then require it in branch protection once the reports are right.
 
 ## Stop using Zentri
 

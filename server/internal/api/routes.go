@@ -31,6 +31,14 @@ var routes = []Route{
 	{Method: "GET", Pattern: "/metrics", OperationID: "getMetrics", Action: auth.MetricsRead, raw: (*Server).metrics},
 
 	{Method: "POST", Pattern: "/v1/auth/redeem", OperationID: "redeemInvite", h: redeemInvite},
+	{Method: "POST", Pattern: "/v1/join", OperationID: "startJoin", h: startJoin},
+	{Method: "POST", Pattern: "/v1/join/poll", OperationID: "pollJoin", h: pollJoin},
+	// The browser pages. page() runs the cookie, origin and form checks.
+	{Method: "GET", Pattern: "/connect", OperationID: "getConnect", Action: auth.JoinRead, raw: page(auth.JoinRead, getConnect)},
+	{Method: "POST", Pattern: "/connect/sign-in", OperationID: "signInConnect", raw: page("", signInConnect)},
+	{Method: "POST", Pattern: "/connect/decide", OperationID: "decideConnect", Action: auth.JoinDecide, raw: page(auth.JoinDecide, decideConnect)},
+	{Method: "POST", Pattern: "/connect/sign-out", OperationID: "signOutConnect", Action: auth.BrowserSignOut, raw: page(auth.BrowserSignOut, signOutConnect)},
+
 	{Method: "GET", Pattern: "/v1/me", OperationID: "getMe", Action: auth.MeRead, h: getMe},
 	{Method: "GET", Pattern: "/v1/server", OperationID: "getServer", Action: auth.ServerRead, h: getServer},
 

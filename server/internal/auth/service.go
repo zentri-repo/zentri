@@ -255,40 +255,70 @@ func (s *Service) RedeemInvite(ctx context.Context, code, label string) (Redeeme
 	}
 	var out Redeemed
 	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
-		now := s.clock.Now()
-		var inviteID, userID uuid.UUID
-		err := tx.QueryRow(ctx, `
-			UPDATE invites SET redeemed_at = $2
-			WHERE code_hash = $1 AND redeemed_at IS NULL AND expires_at > $2
-			RETURNING id, user_id`, Hash(code), now).Scan(&inviteID, &userID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return errBadInvite
-		}
-		if err != nil {
-			return fmt.Errorf("auth: redeem: %w", err)
-		}
-		u, err := scanUser(tx.QueryRow(ctx, `SELECT `+userColumns+`
-			FROM users u JOIN user_profiles p ON p.user_id = u.id WHERE u.id = $1`, userID))
-		if err != nil {
-			return fmt.Errorf("auth: load invited user: %w", err)
-		}
-		id := u.ID
-		actor := audit.Actor{Kind: domain.ActorUser, ID: &id}
-		var l audit.Log
-		l.Add(audit.Entry{At: now, Actor: actor, Action: "invite.redeem", TargetKind: "user", TargetID: u.ID.String(),
-			Detail: map[string]any{"invite_id": inviteID.String()}})
-		exp := now.Add(UserTokenTTL)
-		sec, info, err := insertToken(ctx, tx, &l, actor, now, newToken{
-			orgID: u.OrgID, kind: domain.TokenUser, label: label, userID: &id,
-			scopes: []string{userScope(u.Role)}, expiresAt: &exp,
-		})
-		if err != nil {
-			return err
-		}
-		out = Redeemed{Token: sec.Value, TokenInfo: info, User: u}
-		return l.Flush(ctx, tx)
+		var err error
+		out, err = s.redeem(ctx, tx, code, domain.TokenUser, label, UserTokenTTL)
+		return err
 	})
 	return out, err
+}
+
+// SignInWithInvite exchanges a one-time invite code for a browser session
+// (ADR-0028). The token goes into a cookie and nowhere else.
+func (s *Service) SignInWithInvite(ctx context.Context, code string) (Redeemed, error) {
+	if !ValidInviteCode(code) {
+		return Redeemed{}, errBadInvite
+	}
+	var out Redeemed
+	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+		var err error
+		out, err = s.redeem(ctx, tx, code, domain.TokenBrowser, "browser", BrowserTokenTTL)
+		return err
+	})
+	return out, err
+}
+
+// redeem spends an invite code and issues its user one token of kind.
+func (s *Service) redeem(ctx context.Context, tx pgx.Tx, code string, kind domain.TokenKind, label string, ttl time.Duration) (Redeemed, error) {
+	now := s.clock.Now()
+	var inviteID, userID uuid.UUID
+	err := tx.QueryRow(ctx, `
+		UPDATE invites SET redeemed_at = $2
+		WHERE code_hash = $1 AND redeemed_at IS NULL AND expires_at > $2
+		RETURNING id, user_id`, Hash(code), now).Scan(&inviteID, &userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Redeemed{}, errBadInvite
+	}
+	if err != nil {
+		return Redeemed{}, fmt.Errorf("auth: redeem: %w", err)
+	}
+	var l audit.Log
+	l.Add(audit.Entry{At: now, Actor: audit.Actor{Kind: domain.ActorUser, ID: &userID}, Action: "invite.redeem",
+		TargetKind: "user", TargetID: userID.String(), Detail: map[string]any{"invite_id": inviteID.String()}})
+	out, err := issueUserToken(ctx, tx, &l, now, userID, kind, label, ttl)
+	if err != nil {
+		return Redeemed{}, err
+	}
+	return out, l.Flush(ctx, tx)
+}
+
+// issueUserToken gives a user one token of kind, under the role they have
+// now.
+func issueUserToken(ctx context.Context, tx pgx.Tx, l *audit.Log, now time.Time, userID uuid.UUID, kind domain.TokenKind,
+	label string, ttl time.Duration) (Redeemed, error) {
+	u, err := scanUser(tx.QueryRow(ctx, `SELECT `+userColumns+`
+		FROM users u JOIN user_profiles p ON p.user_id = u.id WHERE u.id = $1`, userID))
+	if err != nil {
+		return Redeemed{}, fmt.Errorf("auth: load user: %w", err)
+	}
+	exp := now.Add(ttl)
+	sec, info, err := insertToken(ctx, tx, l, audit.Actor{Kind: domain.ActorUser, ID: &userID}, now, newToken{
+		orgID: u.OrgID, kind: kind, label: label, userID: &userID,
+		scopes: []string{userScope(u.Role)}, expiresAt: &exp,
+	})
+	if err != nil {
+		return Redeemed{}, err
+	}
+	return Redeemed{Token: sec.Value, TokenInfo: info, User: u}, nil
 }
 
 // bootstrapLockKey serializes bootstrap across coordinators ("zentri" + 2).

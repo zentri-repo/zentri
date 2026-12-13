@@ -19,6 +19,8 @@ security:
 tags:
   - name: probes
   - name: auth
+  - name: join
+    description: zt join, and the pages where a person approves a computer (ADR-0028).
   - name: users
   - name: tokens
   - name: projects
@@ -142,6 +144,205 @@ paths:
         "400": { $ref: "#/components/responses/Invalid" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "429": { $ref: "#/components/responses/TooMany" }
+  /v1/join:
+    post:
+      operationId: startJoin
+      tags: [join]
+      summary: Ask to connect a computer
+      description: |
+        The first step of `zt join`. It answers with a code for the terminal
+        to keep and a short code for a person to confirm at `path` in a
+        browser. The answer does not say whether the project exists.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [project]
+              properties:
+                project: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$" }
+                computer: { type: string, description: "The computer's name. The page shows its first 64 printable characters." }
+                system: { type: string, description: "The computer's system, such as macOS." }
+      responses:
+        "201":
+          description: The request is open.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JoinStarted" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /v1/join/poll:
+    post:
+      operationId: pollJoin
+      tags: [join]
+      summary: Ask whether a person has approved the computer
+      description: |
+        The first poll after an approval carries the user token, and no
+        later one does. `expired` also stands for a code that is unknown or
+        was collected already.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [device_code]
+              properties:
+                device_code: { type: string, description: "ztjoin_ followed by 43 base62 characters." }
+      responses:
+        "200":
+          description: How the request stands.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JoinPoll" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "429": { $ref: "#/components/responses/TooMany" }
+  /connect:
+    get:
+      operationId: getConnect
+      tags: [join]
+      summary: The page that shows a computer asking to connect
+      description: |
+        Without a session it shows the sign-in form, and with one but no
+        code it asks for the code. Opening it never approves anything.
+      security: [{}, { browserSession: [] }]
+      parameters:
+        - { name: code, in: query, required: false, schema: { type: string }, description: The code the terminal shows. }
+      responses:
+        "200":
+          description: The page.
+          content:
+            text/html:
+              schema: { type: string }
+        "401":
+          description: Not used. Without a session the answer is 200 with the sign-in form.
+          content:
+            text/html:
+              schema: { type: string }
+        "404":
+          description: The code is not valid any more.
+          content:
+            text/html:
+              schema: { type: string }
+        "429":
+          description: Too many tries.
+          content:
+            text/html:
+              schema: { type: string }
+  /connect/sign-in:
+    post:
+      operationId: signInConnect
+      tags: [join]
+      summary: Sign a browser in with an invite code
+      description: The post must come from this site, by its Origin header.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [invite]
+              properties:
+                invite: { type: string, description: A one-time invite code. }
+                code: { type: string, description: The code the terminal shows. }
+      responses:
+        "303": { description: Signed in. The answer sets the session and goes to /connect. }
+        "401":
+          description: The invite code does not work.
+          content:
+            text/html:
+              schema: { type: string }
+        "403":
+          description: The form came from another site, or over plain http.
+          content:
+            text/html:
+              schema: { type: string }
+        "429":
+          description: Too many tries.
+          content:
+            text/html:
+              schema: { type: string }
+  /connect/decide:
+    post:
+      operationId: decideConnect
+      tags: [join]
+      summary: Authorize or cancel a computer
+      security: [{ browserSession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [code, form, decision]
+              properties:
+                code: { type: string, description: The code the terminal shows. }
+                form: { type: string, description: The form token the page carries. }
+                decision: { type: string, enum: [authorize, cancel] }
+      responses:
+        "200":
+          description: Decided.
+          content:
+            text/html:
+              schema: { type: string }
+        "400":
+          description: The form is not complete.
+          content:
+            text/html:
+              schema: { type: string }
+        "401":
+          description: Not signed in.
+          content:
+            text/html:
+              schema: { type: string }
+        "403":
+          description: The form came from another site, or is out of date.
+          content:
+            text/html:
+              schema: { type: string }
+        "404":
+          description: The code is not valid any more, or the server has no such project.
+          content:
+            text/html:
+              schema: { type: string }
+        "429":
+          description: Too many tries.
+          content:
+            text/html:
+              schema: { type: string }
+  /connect/sign-out:
+    post:
+      operationId: signOutConnect
+      tags: [join]
+      summary: End the browser session
+      security: [{ browserSession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [form]
+              properties:
+                form: { type: string, description: The form token the page carries. }
+      responses:
+        "303": { description: Signed out. The answer clears the session and goes to /connect. }
+        "401":
+          description: Not signed in.
+          content:
+            text/html:
+              schema: { type: string }
+        "403":
+          description: The form came from another site, or is out of date.
+          content:
+            text/html:
+              schema: { type: string }
   /v1/me:
     get:
       operationId: getMe
@@ -2914,6 +3115,14 @@ paths:
         "429": { $ref: "#/components/responses/TooMany" }
 components:
   securitySchemes:
+    browserSession:
+      type: apiKey
+      in: cookie
+      name: __Host-zentri
+      description: |
+        A zt_b_ browser session (ADR-0028). Only the pages under /connect
+        accept it, and they accept nothing else. Over plain http on
+        loopback the cookie is named zentri-loopback.
     bearerAuth:
       type: http
       scheme: bearer
@@ -3177,7 +3386,7 @@ components:
       enum: [viewer, requester, engineer, lead, admin]
     TokenKind:
       type: string
-      enum: [user, session, admin, integration, runner]
+      enum: [user, session, admin, integration, runner, browser]
     SessionStatus:
       type: string
       enum: [starting, running, waiting_human, idle, done, failed, abandoned]
@@ -3211,6 +3420,22 @@ components:
         user_id: { type: string, format: uuid }
         code: { type: string, description: "One-time code. Shown only once." }
         expires_at: { type: string, format: date-time }
+    JoinStarted:
+      type: object
+      required: [device_code, user_code, path, expires_in, interval]
+      properties:
+        device_code: { type: string, description: "For the terminal only. It collects the token." }
+        user_code: { type: string, description: "For the person, such as KTRW-HBXN." }
+        path: { type: string, description: "Where a person confirms the code, on the same server." }
+        expires_in: { type: integer, description: Seconds until the request ends. }
+        interval: { type: integer, description: Seconds to wait between polls. }
+    JoinPoll:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [pending, slow_down, denied, expired, approved] }
+        interval: { type: integer, description: "Seconds to wait before the next poll, while pending or slow_down." }
+        redeemed: { $ref: "#/components/schemas/Redeemed" }
     TokenInfo:
       type: object
       required: [id, kind, display_prefix, label, scopes, created_at]

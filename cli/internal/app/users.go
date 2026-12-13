@@ -62,8 +62,9 @@ func newUsersInviteCmd(d Deps) *cobra.Command {
 		Use:   "invite HANDLE",
 		Short: "Invite someone, or renew a user's login (admins only)",
 		Long: `Print a one-time invite for HANDLE, adding the user first if the org has
-none by that handle. They redeem it with zt login. The invite works once and
-runs out after 15 minutes, so send it privately, when they are ready.
+none by that handle. They run zt join and paste it on the page that opens, or
+redeem it in the terminal with zt login. The invite works once and runs out
+after 15 minutes, so send it privately, when they are ready.
 
 A login lasts 90 days. Invite the same handle again to renew it, yours
 included. Renew your own before it ends if you are the only admin.`,
@@ -121,7 +122,13 @@ func (d Deps) inviteUser(ctx context.Context, handle, role string) error {
 	}
 	fmt.Fprintf(d.Stdout, "Invite for %s: %s\n", who, client.Clean(inv.Code))
 	fmt.Fprintf(d.Stdout, "Expires: %s (in %s). It works once.\n\n", stamp(inv.ExpiresAt), span(inv.ExpiresAt.Sub(d.Now())))
-	fmt.Fprintf(d.Stdout, "Send it to %s privately. They paste it into this command, then press Enter:\n", who)
+	fmt.Fprintf(d.Stdout, "Send it to %s privately. They run this, and paste the invite on the page it opens:\n", who)
+	if c.cfg.Project != "" {
+		fmt.Fprintf(d.Stdout, "  zt join --server %s --project %s\n", c.cfg.Server, client.Clean(c.cfg.Project))
+	} else {
+		fmt.Fprintf(d.Stdout, "  zt join --server %s --project NAME\n", c.cfg.Server)
+	}
+	fmt.Fprintf(d.Stdout, "With no browser at hand, they paste it into this command instead, then press Enter:\n")
 	fmt.Fprintf(d.Stdout, "  zt login --server %s --invite -\n", c.cfg.Server)
 	return nil
 }

@@ -78,6 +78,10 @@ var envDocs = map[string]struct{ def, meaning string }{
 	"GIT_CONFIG_COUNT":           {meaning: "Git's count of `GIT_CONFIG_KEY_n` and `GIT_CONFIG_VALUE_n` pairs. Zentri keeps the pairs and adds one that points `core.hooksPath` at the session's git hooks."},
 	"ZENTRI_TMUX":                {meaning: "tmux program the local-dev launcher and `zt doctor` run."},
 	"TMUX":                       {meaning: "Set inside tmux. `zt attach` then switches the client instead of attaching."},
+	"SSH_CONNECTION":             {meaning: "Set by sshd. `zt join` then opens no browser and only prints the link and the code."},
+	"SSH_TTY":                    {meaning: "The same as `SSH_CONNECTION`."},
+	"DISPLAY":                    {meaning: "Set by X11. On Linux, `zt join` opens a browser only when this or `WAYLAND_DISPLAY` is set."},
+	"WAYLAND_DISPLAY":            {meaning: "The same as `DISPLAY`, for Wayland."},
 	"ZENTRI_OPENSHELL":           {meaning: "OpenShell program the openshell launcher and `zt doctor` run."},
 	"ZENTRI_OPENSHELL_PROVIDERS": {meaning: "Comma list of the OpenShell providers to attach to a sandbox. No other provider is attached."},
 	"ZENTRI_WORKTREE_ROOT": {

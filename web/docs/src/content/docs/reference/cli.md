@@ -627,6 +627,44 @@ Flags:
 | `--remote` | `string` | `origin` | the git remote that --push pushes to |
 | `--yes` | `bool` | `false` | discard without asking |
 
+## zt join
+
+Join a project: approve this computer in your browser.
+
+Connect this computer to a project on your team's coordinator.
+
+Run it inside the project's repository. zt join reads the server and the project from zentri/project.json when the repository has that file:
+
+```text
+  {"server": "https://zentri.example.com", "project": "web"}
+```
+
+Without it, pass --server and --project. A flag also wins over the file.
+
+zt join shows the server and the project and asks before it contacts them, because anyone who can write to a repository can change that file. Answer yes only for a server your team told you about.
+
+Then it opens a page in your browser and prints a link and a short code. Sign in on the page, check that it shows the same code, and authorize. Over SSH, or when no browser opens, open the link on any device and type the code. The code lasts 10 minutes and works once.
+
+The server must use https. Plain http is allowed only on loopback. zt keeps one login, so joining another server replaces it, and the question says so. The token is stored the way zt login stores it, and is never printed.
+
+```text
+zt join [flags]
+```
+
+Examples:
+
+```text
+  zt join
+  zt join --server https://zentri.example.com --project web
+```
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--project` | `string` |  | project name (default from zentri/project.json) |
+| `--server` | `string` |  | coordinator URL, such as https://zentri.example.com (default from zentri/project.json) |
+
 ## zt login
 
 Redeem an invite and save your user token.
@@ -1539,7 +1577,7 @@ zt users [command]
 
 Invite someone, or renew a user's login (admins only).
 
-Print a one-time invite for HANDLE, adding the user first if the org has none by that handle. They redeem it with zt login. The invite works once and runs out after 15 minutes, so send it privately, when they are ready.
+Print a one-time invite for HANDLE, adding the user first if the org has none by that handle. They run zt join and paste it on the page that opens, or redeem it in the terminal with zt login. The invite works once and runs out after 15 minutes, so send it privately, when they are ready.
 
 A login lasts 90 days. Invite the same handle again to renew it, yours included. Renew your own before it ends if you are the only admin.
 

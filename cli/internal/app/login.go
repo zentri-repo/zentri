@@ -102,43 +102,73 @@ func (d Deps) login(ctx context.Context, server, invite, label, project string) 
 	if err != nil {
 		return fmt.Errorf("redeem invite: %w", err)
 	}
-	cfg := local.Config{Server: server, Token: red.Token, Handle: red.User.Handle, Project: project, Agent: prev.Agent}
-	// The invite is spent now, so save the token before anything else can fail.
-	saved, err := tokens.Save(path, cfg)
-	if err != nil {
-		return fmt.Errorf("save your token: %w; the invite is spent, so ask for a new one", err)
-	}
-
-	api, err := client.New(server, red.Token)
+	l, err := d.saveLogin(ctx, loginTarget{server: server, project: project, path: path, tokens: tokens, prev: prev}, red)
 	if err != nil {
 		return err
 	}
-	me, err := api.Me(ctx)
-	if err != nil {
-		return fmt.Errorf("logged in and saved the token in %s, but GET /v1/me failed: %w", tokenPlace(saved, path), err)
+	fmt.Fprintf(d.Stdout, "Logged in to %s as @%s (%s).\n", server, client.Clean(l.me.Handle), client.Clean(l.me.Role))
+	if l.cfg.Project != "" {
+		fmt.Fprintf(d.Stdout, "Default project: %s\n", client.Clean(l.cfg.Project))
 	}
-	cfg.Handle = me.Handle
-	if project != "" {
-		p, err := d.project(ctx, connection{cfg: local.Login{Config: cfg}, api: api}, project)
+	fmt.Fprintf(d.Stdout, "Saved your token to %s.\n", tokenPlace(l.saved, path))
+	d.keychainNote(l.saved)
+	return nil
+}
+
+// loginTarget is where a new login goes.
+type loginTarget struct {
+	server  string
+	project string // default project, by name or ID; may be empty
+	path    string // the config file
+	tokens  local.Tokens
+	prev    local.Config // the login it replaces
+}
+
+// savedLogin is a login that is on disk and works.
+type savedLogin struct {
+	cfg     local.Config
+	saved   local.Login
+	me      client.Me
+	api     *client.Client
+	project client.Project // zero when none was asked for or found
+}
+
+// saveLogin stores the token of zt login or zt join, keeping the settings a
+// person chose before, and checks who it belongs to.
+func (d Deps) saveLogin(ctx context.Context, t loginTarget, red client.Redeemed) (savedLogin, error) {
+	out := savedLogin{cfg: local.Config{Server: t.server, Token: red.Token, Handle: red.User.Handle,
+		Project: t.project, Agent: t.prev.Agent, Launcher: t.prev.Launcher}}
+	// The invite or the approval is spent now, so save the token before
+	// anything else can fail.
+	var err error
+	if out.saved, err = t.tokens.Save(t.path, out.cfg); err != nil {
+		return out, fmt.Errorf("save your token: %w; it cannot be fetched again, so run zt join again or ask for a new invite", err)
+	}
+	if out.api, err = client.New(t.server, red.Token); err != nil {
+		return out, err
+	}
+	if out.me, err = out.api.Me(ctx); err != nil {
+		return out, fmt.Errorf("logged in and saved the token in %s, but GET /v1/me failed: %w", tokenPlace(out.saved, t.path), err)
+	}
+	out.cfg.Handle = out.me.Handle
+	if t.project != "" {
+		p, err := d.project(ctx, connection{cfg: local.Login{Config: out.cfg}, api: out.api}, t.project)
 		if err != nil {
-			fmt.Fprintf(d.Stderr, "warning: %v; keeping %q as the default project anyway\n", err, project)
+			fmt.Fprintf(d.Stderr, "warning: %v; keeping %q as the default project anyway\n", err, t.project)
 		} else {
-			cfg.Project = p.Name
+			out.project, out.cfg.Project = p, p.Name
 		}
 	}
-	if saved, err = tokens.Save(path, cfg); err != nil {
-		return fmt.Errorf("save your token: %w", err)
+	if out.saved, err = t.tokens.Save(t.path, out.cfg); err != nil {
+		return out, fmt.Errorf("save your token: %w", err)
 	}
+	return out, nil
+}
 
-	fmt.Fprintf(d.Stdout, "Logged in to %s as @%s (%s).\n", server, client.Clean(me.Handle), client.Clean(me.Role))
-	if cfg.Project != "" {
-		fmt.Fprintf(d.Stdout, "Default project: %s\n", client.Clean(cfg.Project))
+func (d Deps) keychainNote(l local.Login) {
+	if l.KeychainErr != nil {
+		fmt.Fprintf(d.Stderr, "note: the OS keychain did not take the token (%v); set ZENTRI_TOKEN_STORE=file to skip the keychain\n", l.KeychainErr)
 	}
-	fmt.Fprintf(d.Stdout, "Saved your token to %s.\n", tokenPlace(saved, path))
-	if saved.KeychainErr != nil {
-		fmt.Fprintf(d.Stderr, "note: the OS keychain did not take the token (%v); set ZENTRI_TOKEN_STORE=file to skip the keychain\n", saved.KeychainErr)
-	}
-	return nil
 }
 
 // inviteCode reads the invite from the flag, from stdin for "-", or from

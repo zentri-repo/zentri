@@ -372,7 +372,7 @@ func (w *World) DoHeader(t testing.TB, method, path, token string, header http.H
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	if rd != nil {
+	if rd != nil && header.Get("Content-Type") == "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	for k, vs := range header {

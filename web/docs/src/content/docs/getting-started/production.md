@@ -158,12 +158,14 @@ Roles rank from lowest to highest. Each role can do what the roles below it can,
 
 A user may also get a `skill_level` of `plain` or `technical`. It sets how agents' questions read for them. See [roles and skill levels](/concepts/roles-and-skill-levels/).
 
-Send each invite code to its person over a private channel. It works once and expires after 15 minutes, so create it when the person is ready. They run this, paste the code, and press Enter:
+Send each invite code to its person over a private channel. It works once and expires after 15 minutes, so create it when the person is ready. They run this in a terminal, paste the code on the page that opens, and authorize the computer:
 
 ```sh
-zt login --server https://zentri.your-tailnet.ts.net --project web --invite -
+zt join --server https://zentri.your-tailnet.ts.net --project web
 zt doctor
 ```
+
+Commit a `zentri/project.json` to the repository and the command is only `zt join`. See [Join a project](/guides/join-a-project/), which also covers joining over SSH. With no browser at all, `zt login --server https://zentri.your-tailnet.ts.net --project web --invite -` takes the code in the terminal.
 
 The user token lasts 90 days. There is no renewal, so after that the person logs in again with a new invite from `zt users invite`. Anyone can revoke their own token with `POST /v1/tokens/{token_id}/revoke`. An admin can revoke any token in the org. The [HTTP API reference](/reference/http-api/) lists every endpoint.
 

@@ -55,7 +55,7 @@ func TestUsersInviteAddsANewUser(t *testing.T) {
 			if len(made) != 1 || made[0].Body["handle"] != "bob" || made[0].Body["role"] != c.role {
 				t.Fatalf("POST /v1/users = %+v", made)
 			}
-			for _, want := range []string{"Added bob (" + c.role + ").", "Invite for bob: " + fakeInvite, "(in 15m)", "zt login --server " + h.api.srv.URL + " --invite -"} {
+			for _, want := range []string{"Added bob (" + c.role + ").", "Invite for bob: " + fakeInvite, "(in 15m)", "zt join --server " + h.api.srv.URL + " --project web", "zt login --server " + h.api.srv.URL + " --invite -"} {
 				if !strings.Contains(out, want) {
 					t.Errorf("stdout lacks %q:\n%s", want, out)
 				}

@@ -106,7 +106,7 @@ erDiagram
     tokens {
         uuid id PK
         uuid org_id FK
-        text kind "user, session, admin, integration"
+        text kind "user, session, admin, integration, runner, browser"
         bytea hash UK "SHA-256 of the token"
         text display_prefix
         text label
@@ -491,6 +491,14 @@ The same migration adds `embedding` and `embedding_model` to `prd_revisions` (`p
 ## Intent queued notice
 
 [`00028_intent_queued_notice.sql`](../../server/migrations/00028_intent_queued_notice.sql) adds `intent_queued` to the notice kinds, for the Slack Dispatch button ([ADR-0019](../adr/0019-factory-runner.md#slack-dispatch-as-built)). It changes no table.
+
+## Join requests
+
+[`00029_join_requests.sql`](../../server/migrations/00029_join_requests.sql) adds `join_requests`, what `zt join` asks for and a person decides in a browser ([ADR-0028](../adr/0028-zt-join-and-browser-sign-in.md)). A row holds the hashes of the device code and the user code, never the codes, with the project's name, the computer's name and system as the caller gave them, and the address the coordinator saw. No one has signed in when a row is made, so it has no org and no project key: the org of the person who approves decides which project the name means. `join_requests_decided_check` allows one decision, approved or denied, by a user, and only an approved request is collected (`claimed_at`). The token is made when the terminal collects it, so an approved request that nobody collects leaves none. `poll_seconds` grows when the terminal polls too early.
+
+`prune_join_requests()` deletes requests that expired more than an hour ago, and returns the count. It is built like the other prunes: `zentri_retention` owns it, and `zentri_app` has no `DELETE` on the table. The audit log keeps who approved, denied and collected.
+
+The migration also adds `browser` to the token kinds. A browser token has a user and an expiry, like a user token.
 
 ## Symbol doc embeddings
 

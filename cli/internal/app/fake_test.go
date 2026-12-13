@@ -50,7 +50,7 @@ const (
 )
 
 // leak matches the start of any Zentri secret.
-var leak = regexp.MustCompile(`zt_[usair]_|ztinv_`)
+var leak = regexp.MustCompile(`zt_[usairb]_|ztinv_|ztjoin_`)
 
 type call struct {
 	Method, Path, Query, Auth string
@@ -383,6 +383,8 @@ type harness struct {
 	// keyring is the OS keychain; nil means this machine has none.
 	keyring *keyring.Memory
 	docker  stack.Docker
+	spawned [][]string      // each Deps.Spawn
+	slept   []time.Duration // each Deps.Sleep, which moves now
 }
 
 // fakeForge records the pull requests that zt opens.
@@ -492,6 +494,12 @@ func (h *harness) run(args ...string) (stdout, stderr string, err error) {
 				return "", fmt.Errorf("run %s: %w", program, exec.ErrNotFound)
 			}
 			return t.out, t.err
+		},
+		Spawn: func(argv []string) error { h.spawned = append(h.spawned, argv); return nil },
+		Sleep: func(_ context.Context, t time.Duration) error {
+			h.slept = append(h.slept, t)
+			h.now = h.now.Add(t)
+			return nil
 		},
 		Sandbox:     h.sandbox,
 		HookTimings: h.hookTimings,

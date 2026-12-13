@@ -1,6 +1,6 @@
 # 0028. Joining a project: `zt join`, approval in the browser, and GitHub sign-in
 
-- Status: Proposed
+- Status: Accepted (first build done: rules 1 to 9 and 14 to 16; GitHub sign-in, the superadmin role and removing people are not built)
 - Date: 2026-12-13
 - Deciders: owner (asked for the design on 2026-12-13, and chose GitHub for sign-in, free in the core; after the first mockup, chose that only superadmins can see all users)
 
@@ -27,7 +27,7 @@ Facts checked on 2026-12-13:
 ### The command
 
 1. A repository may commit `zentri/project.json` with two fields, `server` and `project`. `zt join` reads it. `zt join --server URL --project NAME` works without it.
-2. `zt join` always prints the server and the project and asks. The default answer is no. It says when this computer has never used that server. With no terminal it refuses.
+2. `zt join` always prints the server and the project and asks. The default answer is no. It says when this computer has no login for that server. With no terminal it refuses.
 3. `zt join` never sends an existing token to a server named by a file. The server must use `https`, except on loopback. The CLI keeps one login (ADR-0016), so when it would replace a login to another server, the question says so.
 4. After approval, `zt` stores the token as ADR-0016 says and prints a welcome: the role, the agents at work, the items waiting for a person, the last merge, and three commands to try. Text from the server is printed with control characters removed.
 
@@ -63,7 +63,7 @@ Facts checked on 2026-12-13:
 20. A superadmin removes a person from the console or with `zt users remove HANDLE`. One transaction disables the user, revokes their user, browser and session tokens, deletes their push subscriptions and writes an audit row. History stays.
 21. A removed person cannot come back through GitHub until a superadmin restores them. The last superadmin cannot be removed or lowered.
 
-### What this amends when accepted
+### What this amends
 
 - **ADR-0003** said the device flow comes with SSO in `ee/`. The join flow and GitHub sign-in are core. OIDC, SAML and SCIM stay in `ee/`.
 - **ADR-0003** gains the `superadmin` role. `users.list` moves from lead to superadmin, and the other rights in rule 17 move from admin.

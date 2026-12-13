@@ -36,11 +36,13 @@ One way to get `https` on a tailnet is `tailscale serve`, which terminates TLS w
 tailscale serve --bg 8080
 ```
 
-HTTPS certificates must be turned on for your tailnet. Check `tailscale serve --help` for the syntax of your Tailscale version. Then log in with the tailnet name:
+HTTPS certificates must be turned on for your tailnet. Check `tailscale serve --help` for the syntax of your Tailscale version. Then join with the tailnet name:
 
 ```sh
-zt login --server https://zentri.example-tailnet.ts.net --invite -
+zt join --server https://zentri.example-tailnet.ts.net --project web
 ```
+
+The page `zt join` opens shows the address a request came from. Behind `tailscale serve` that is the proxy's address, not the engineer's. See [Join a project](/guides/join-a-project/#check-the-page).
 
 A reverse proxy with its own certificate works the same way. See [Production](/getting-started/production/) and [Hardening](/self-hosting/hardening/).
 

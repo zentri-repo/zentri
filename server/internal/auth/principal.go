@@ -128,7 +128,8 @@ func (p Principal) HasScope(scope string) bool {
 }
 
 // Human reports whether the principal acts for a person directly (a user or
-// admin token), as opposed to an agent session or an integration.
+// admin token), as opposed to an agent session or an integration. A browser
+// session is not one: it reaches only the actions that name it (ADR-0028).
 func (p Principal) Human() bool { return p.Kind == domain.TokenUser || p.Kind == domain.TokenAdmin }
 
 // Actor is how the audit log names this principal.

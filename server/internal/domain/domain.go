@@ -258,10 +258,13 @@ const (
 	TokenIntegration TokenKind = "integration"
 	// TokenRunner is a factory runner's token (ADR-0019).
 	TokenRunner TokenKind = "runner"
+	// TokenBrowser is a browser session. It travels only in a cookie, and
+	// only the pages accept it (ADR-0028).
+	TokenBrowser TokenKind = "browser"
 )
 
 // TokenKinds mirrors tokens_kind_check.
-var TokenKinds = []TokenKind{TokenUser, TokenSession, TokenAdmin, TokenIntegration, TokenRunner}
+var TokenKinds = []TokenKind{TokenUser, TokenSession, TokenAdmin, TokenIntegration, TokenRunner, TokenBrowser}
 
 // ActorKind is who made a change recorded in the audit log.
 type ActorKind string

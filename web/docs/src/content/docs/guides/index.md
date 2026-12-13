@@ -16,6 +16,7 @@ Every user brings their own agent credentials. Zentri never collects, proxies, s
 | Guide | What it covers |
 | --- | --- |
 | [Add Zentri to an existing project](/guides/existing-project/) | Connect a repository you already work in, set up its dependencies, run a first safe task, and bring in your team. |
+| [Join a project](/guides/join-a-project/) | Connect a computer with `zt join`, approve it in the browser, and let a repository name its coordinator. |
 | [An engineer's day](/guides/engineers-day/) | Log in, check your setup, start a task, detach and resume, answer questions, and ship the branch. |
 | [Two engineers on the same task](/guides/two-engineers-same-task/) | The duplicate check, the choices it offers, and what each choice does. |
 | [One engineer with two sessions](/guides/two-sessions/) | Run two sessions in parallel, with file claims and overlap notices keeping them apart. |

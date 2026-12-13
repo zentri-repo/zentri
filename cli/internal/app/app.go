@@ -62,6 +62,10 @@ type Deps struct {
 	// Command runs a program without a shell and returns its standard
 	// output. A missing program's error wraps exec.ErrNotFound.
 	Command func(ctx context.Context, program string, args ...string) (string, error)
+	// Spawn starts a program without a shell and does not wait for it.
+	Spawn func(argv []string) error
+	// Sleep waits, or returns early with an error when ctx ends.
+	Sleep func(ctx context.Context, t time.Duration) error
 	// Sandbox finds the sandbox marker; the zero value finds none.
 	Sandbox sandbox.Marker
 	// Forge returns the forge that serves a git remote URL, for zt done
@@ -93,6 +97,8 @@ func SystemDeps() Deps {
 		HeartbeatInterval: time.Minute,
 		AgentVersion:      agentVersion,
 		Command:           runCommand,
+		Spawn:             spawn,
+		Sleep:             sleep,
 		Sandbox:           sandbox.System(),
 		Forge: func(remoteURL string) (forge.Forge, error) {
 			return forge.For(remoteURL, forge.Env{Getenv: os.Getenv, LookPath: exec.LookPath})
@@ -156,6 +162,7 @@ func NewRoot(name string, d Deps) *cobra.Command {
 		newQuickstartCmd(d),
 		newDemoCmd(d),
 		newNewCmd(d),
+		newJoinCmd(d),
 		newLoginCmd(d),
 		newLogoutCmd(d),
 		newStartCmd(d),

@@ -49,18 +49,21 @@ The coordinator does not connect as the table owner. It connects as `zentri_coor
 - Most tables allow it no `DELETE`. The one exception is `slack_links`, so a person can unlink Slack.
 - Slack deliveries older than 30 days are deleted by `prune_slack_deliveries()`, a `SECURITY DEFINER` function owned by the `NOLOGIN` role `zentri_retention`. The coordinator may only call it. It takes no argument and reads the database's clock, so no caller can make it delete a younger row.
 - Claim rate buckets idle for an hour are deleted by `prune_claim_rate_buckets()`, built the same way. A bucket idle that long is full, so the prune never changes a limit.
+- Join requests that expired more than an hour ago are deleted by `prune_join_requests()`, built the same way.
 - The owner role runs migrations only. Keep its password where migrations run, not in the server's environment.
 
 See [Requirements and sizing](/self-hosting/#postgres).
 
 ## Tokens
 
-ADR-0003 defines five kinds of credential. The coordinator stores only a hash of each one, and the logs show `[REDACTED]` in place of any token.
+These are the credentials Zentri issues. The coordinator stores only a hash of each one, and the logs show `[REDACTED]` in place of any token.
 
 | Kind | Prefix | Lifetime | Held by |
 | --- | --- | --- | --- |
-| Invite | `ztinv_` | 15 minutes, single use | A new user, once, for `zt login` |
+| Invite | `ztinv_` | 15 minutes, single use | A new user, once, for `zt join` or `zt login` |
 | User | `zt_u_` | 90 days | `zt`, in a `0600` config file |
+| Browser session | `zt_b_` | 30 days, or 7 days without use | A person's browser, in an `HttpOnly` cookie |
+| Join request | `ztjoin_` | 10 minutes, single use | `zt join`, in memory, until it gets a user token |
 | Session | `zt_s_` | 8 hours, refreshed up to 24 hours | One agent session, in a `0600` file |
 | Integration | `zt_i_` | 365 days | The Slack bot, the GitHub check or Prometheus |
 | Admin | `zt_a_` | No expiry | The bootstrap admin |
@@ -174,6 +177,9 @@ Rate limits are token buckets. The claim request bucket lives in Postgres, so ev
 | --- | --- | --- | --- | --- |
 | Session token | Token | 20 a second, burst 60 | `rate_limited` | `session_token` |
 | User, admin or integration token | Token | 10 a second, burst 30 | `rate_limited` | `user_token` |
+| Join requests | Client IP | 10 a minute, burst 10 | `rate_limited` | `join` |
+| Codes typed on the join page | Browser session | 10 a minute, burst 10 | The page says to wait | `join_code` |
+| Codes typed on the join page | Client IP | 1 a second, burst 30 | The page says to wait | `join_code` |
 | Anonymous calls and failed logins | Client IP | 5 a second, burst 20 | `rate_limited` | `anonymous` |
 | Each Slack user the bot acts for | Slack team and user | 1 a second, burst 10 | `rate_limited` | `slack_user` |
 | Claim requests | Session | 60 a minute, burst 60 | `claim_rate_limited` | `claims` |

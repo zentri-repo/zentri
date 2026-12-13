@@ -295,6 +295,7 @@ func serve(ctx context.Context, stdout io.Writer, cfg serveConfig) error {
 	go decisionSvc.Run(sweepCtx, cfg.sweepInterval)
 	go licenseSvc.Run(sweepCtx, time.Hour)
 	go slackSvc.Run(sweepCtx, cfg.sweepInterval)
+	go authSvc.RunJoinPrune(sweepCtx, cfg.sweepInterval)
 	// Schedules have minute precision, so they are checked at least twice a
 	// minute.
 	go triggerSvc.Run(sweepCtx, min(cfg.sweepInterval, 30*time.Second))
