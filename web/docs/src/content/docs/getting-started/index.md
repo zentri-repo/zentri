@@ -87,7 +87,9 @@ Zentri is pre-1.0. v0.2.0 is the current release, and no team outside the projec
 
 ## Related pages
 
-- [Quickstart](/getting-started/quickstart/) runs the coordinator and catches a duplicate on one machine.
+- [Quickstart](/getting-started/quickstart/) starts Zentri with one command and catches a duplicate.
+- [Starter projects and ideas](/getting-started/starter-projects/) has templates and tasks to try.
+- [Two people, step by step](/getting-started/walkthrough/) runs each part by hand.
 - [Production setup](/getting-started/production/) covers a team deployment.
 - [Concepts](/concepts/) maps the ideas behind Zentri.
 - [Why the coordinator is not sandboxed](/concepts/coordinator-not-sandboxed/) explains the trust boundary.

@@ -314,6 +314,12 @@ Decided by the owner on 2026-12-02:
   - [ ] Not done: pull requests merged before the App reports have no merge facts; nothing backfills from GitHub's API.
   - [x] Runner pull request titles: the intent's summary, else the first line of the session's latest plan, with the ticket in front, redacted, at most 120 characters, else the branch. The LLM extractor's summary is now redacted before it is stored ([ADR-0019](../adr/0019-factory-runner.md#deviations), T113).
 
+## Easy start (built, in v0.2.0)
+
+- [x] `zt quickstart`, `zt new` and `zt demo`, with three starter projects ([ADR-0026](../adr/0026-one-command-start.md)). `scripts/e2e-quickstart.sh` runs all three against a real coordinator in Docker.
+- [x] A five-step quickstart, a page of starter projects and ideas, and the by-hand setup on its own page.
+- [ ] Follow the published quickstart with a real Claude Code session, on macOS and on Linux, before the team trial.
+
 ## Known limitations and stubs
 
 Everything below is true of `main` at `v0.2.0`. Each item links where it is tracked.

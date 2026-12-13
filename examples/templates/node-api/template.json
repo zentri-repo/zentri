@@ -1,0 +1,10 @@
+{
+  "description": "A small HTTP API for notes, with tests. Needs Node 22 or later.",
+  "run": "node server.js, then open http://127.0.0.1:3000/notes",
+  "tasks": [
+    { "prompt": "NOTES-1: add DELETE /notes/:id, with a test", "shows": "An endpoint with a test." },
+    { "prompt": "NOTES-2: add GET /notes?q= to search the notes, with a test", "shows": "Different work in the same file. Start it while NOTES-1 runs to see a file claim refused." },
+    { "prompt": "NOTES-1: let clients remove a note", "shows": "The same ticket in other words. Zentri catches it." },
+    { "prompt": "NOTES-3: refuse a note longer than 1000 characters, and ask me which status code to use", "shows": "A task with an open question. The agent can ask you, and zt questions lists what waits for an answer." }
+  ]
+}

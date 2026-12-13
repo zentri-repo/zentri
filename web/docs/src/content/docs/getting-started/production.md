@@ -38,7 +38,7 @@ The sandbox flow has run only with the coordinator on the gateway host's loopbac
 ## Before you start
 
 - A Linux host with Docker and Compose v2 for the coordinator.
-- `zt` on that host and on each engineer's machine: `curl -fsSL https://get.zentri.dev | sh`, or `brew install --cask zentri-repo/tap/zentri`. The [quickstart](/getting-started/quickstart/#1-install-zt) covers Windows.
+- `zt` on that host and on each engineer's machine: `curl -fsSL https://get.zentri.dev | sh`, or `brew install --cask zentri-repo/tap/zentri`. The [quickstart](/getting-started/walkthrough/#1-install-zt) covers Windows.
 - Tailscale on the coordinator host and on every machine that runs `zt`.
 - An [OpenShell](https://docs.nvidia.com/openshell/) v0.1.10 gateway on the same host, if your agents run in sandboxes.
 - For each engineer, their own agent account or API key. Every user brings their own agent credentials. Zentri never collects, proxies, stores, or resells model access or consumer subscription tokens. See [compliance](/compliance/).

@@ -25,6 +25,7 @@ import (
 	"zentri.dev/zentri/cli/internal/keyring"
 	"zentri.dev/zentri/cli/internal/local"
 	"zentri.dev/zentri/cli/internal/sandbox"
+	"zentri.dev/zentri/cli/internal/stack"
 	"zentri.dev/zentri/pkg/launcher"
 )
 
@@ -381,6 +382,7 @@ type harness struct {
 	forge *fakeForge
 	// keyring is the OS keychain; nil means this machine has none.
 	keyring *keyring.Memory
+	docker  stack.Docker
 }
 
 // fakeForge records the pull requests that zt opens.
@@ -500,6 +502,7 @@ func (h *harness) run(args ...string) (stdout, stderr string, err error) {
 			}
 			return h.forge, nil
 		},
+		Docker: h.docker,
 	}
 	if h.keyring != nil {
 		d.Keyring = h.keyring

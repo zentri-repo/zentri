@@ -541,6 +541,24 @@ Inherited flags:
 | --- | --- | --- | --- |
 | `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
 
+## zt demo
+
+Watch Zentri stop a duplicate task and a file conflict.
+
+Play two engineers, ana and ben, against a real coordinator that runs in Docker for the length of the demo. Ben asks for work that ana already started, then his agent tries to edit a file that hers holds.
+
+It needs Docker with Compose v2, and no agent, model, API key or login. It does not touch your config or your projects, and it deletes everything it made.
+
+```text
+zt demo [flags]
+```
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--image` | `string` |  | coordinator image (default the release that matches this zt) |
+
 ## zt dispatch
 
 Approve a queued intent for a factory runner.
@@ -681,6 +699,24 @@ mcp is an MCP server on stdin and stdout. It forwards every tool call to the coo
 zt mcp [flags]
 ```
 
+## zt new
+
+Create a small starter project with tasks ready to run.
+
+Create a starter project from TEMPLATE in FOLDER, which defaults to the template's name and must be missing or empty. Without arguments, list the templates.
+
+zt new makes FOLDER a git repository with one commit, and adds a project of the same name to your coordinator, which needs the lead or admin role. With --project it uses a project you already have. TASKS.md in the folder lists tasks to start.
+
+```text
+zt new [TEMPLATE [FOLDER]] [flags]
+```
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--project` | `string` |  | use this coordinator project, by name or ID, instead of adding one |
+
 ## zt projects
 
 List and create projects.
@@ -794,6 +830,59 @@ Inherited flags:
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--project` | `string` |  | project name or ID (default $ZENTRI_PROJECT, then the config) |
+
+## zt quickstart
+
+Start a coordinator on this machine and create a first project.
+
+Go from nothing to a first task. zt quickstart:
+
+```text
+  1. starts a coordinator and its database in Docker, on this machine only
+  2. logs you in to it as its admin
+  3. creates the hello-world project in a new folder
+```
+
+It needs Docker with Compose v2. Run it again at any time: it keeps your data and your files, and starts the coordinator if it is stopped.
+
+It stops before it changes anything if you are logged in to another coordinator. Set ZENTRI_CONFIG to another file to use both.
+
+```text
+zt quickstart [flags]
+zt quickstart [command]
+```
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--dir` | `string` | `hello-world` | folder for the hello-world project |
+| `--handle` | `string` |  | your handle (default your user name on this machine) |
+| `--image` | `string` |  | coordinator image (default the release that matches this zt) |
+
+### zt quickstart delete
+
+Delete the quickstart coordinator and all its data.
+
+Stop the quickstart coordinator, delete its database and settings, and remove your login to it. Your project folders stay. This cannot be undone.
+
+```text
+zt quickstart delete [flags]
+```
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--yes` | `bool` | `false` | confirm the deletion |
+
+### zt quickstart stop
+
+Stop the quickstart coordinator and keep its data.
+
+```text
+zt quickstart stop [flags]
+```
 
 ## zt retro
 

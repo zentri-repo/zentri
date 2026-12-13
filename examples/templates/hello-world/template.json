@@ -1,0 +1,10 @@
+{
+  "description": "One web page. Nothing to install.",
+  "run": "open index.html in a browser",
+  "tasks": [
+    { "prompt": "HELLO-1: add a button that switches the page to dark mode", "shows": "A first task. It starts an agent." },
+    { "prompt": "HELLO-1: add a dark mode switch", "shows": "The same ticket again. Zentri catches it before a second agent starts." },
+    { "prompt": "HELLO-2: greet the visitor by name, from a text box", "shows": "Different work in the same file. Start it while HELLO-1 runs, and the second agent to edit index.html is told who holds it." },
+    { "prompt": "HELLO-3: write a short CONTRIBUTING.md for this project", "shows": "Work that touches no other file. It runs next to the others." }
+  ]
+}

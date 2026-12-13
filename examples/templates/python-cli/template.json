@@ -1,0 +1,10 @@
+{
+  "description": "A to-do list on the command line, with tests. Needs Python 3.",
+  "run": "python3 todo.py add \"buy milk\" && python3 todo.py list",
+  "tasks": [
+    { "prompt": "TODO-1: add a done command that marks an item as finished, with a test", "shows": "A feature with a test." },
+    { "prompt": "TODO-2: add due dates, and sort the list by them, with a test", "shows": "Different work in the same file. Start it while TODO-1 runs to see a file claim refused." },
+    { "prompt": "TODO-1: let me mark to-dos as done", "shows": "The same ticket in other words. Zentri catches it." },
+    { "prompt": "TODO-3: explain every command in the README, with examples", "shows": "Documentation. It runs next to the others." }
+  ]
+}

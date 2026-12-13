@@ -1,222 +1,109 @@
 ---
 title: Quickstart
-description: Run the coordinator with docker compose and catch a duplicate task with zt in ten minutes on one machine.
+description: Install Zentri, start it with one command, and watch it catch a duplicate task in a hello world project.
 sidebar:
   order: 2
 ---
 
-This quickstart takes about ten minutes on one machine. You run the coordinator with Docker Compose, log in as two people, start a task with Claude Code, and watch Zentri catch the second engineer's duplicate before a second agent starts.
-
-:::danger[local-dev is not sandboxed]
-This quickstart uses the `local-dev` launcher. It runs the agent directly on your machine with your user's permissions. There is no sandbox and no egress policy, so the agent can read and change anything you can and reach any host. Use it only with repositories and agents you trust. [Production setup](/getting-started/production/) covers the `openshell` launcher, which runs each agent in a sandbox.
-:::
-
-## Before you start
-
-You need these on your machine:
-
-| Tool | Version | Used for |
-| --- | --- | --- |
-| Docker with Compose v2 | any current | running Postgres and the coordinator |
-| `git`, `curl` | `git` 2.31 or later | the install, and the worktrees `zt` makes |
-| tmux | 3.2 or later | running the agent in a detached session |
-| Claude Code (`claude`) | 2.1.295 or later | the agent, logged in with your own account |
-
-Ports 8080 and 5432 on 127.0.0.1 must be free. To use other ports, add `ZENTRI_PORT` and `POSTGRES_PORT` to `deploy/.env` in step 2.
-
-Claude Code uses your own login. Zentri never sees your credential or your model traffic. To use another agent, pass `--agent "codex"` or any command to `zt start`. `zt` passes the task as the agent's last argument.
+Two commands take you from nothing to a hello world project with a coordinator running behind it.
 
 ## 1. Install zt
 
-On macOS or Linux:
+On macOS or Linux, or on Windows inside WSL:
 
 ```sh
 curl -fsSL https://get.zentri.dev | sh
 ```
 
-On macOS you can use Homebrew instead: `brew install --cask zentri-repo/tap/zentri`. On Windows, run `irm https://get.zentri.dev/install.ps1 | iex` in PowerShell. The `local-dev` launcher needs tmux, so on Windows run this quickstart inside WSL.
+On macOS, `brew install --cask zentri-repo/tap/zentri` works too.
 
-The installer checks the release's signature and checksum, then puts `zentri` and `zt`, two names for one program, in `~/.local/bin`. Check it with `zt --version`.
+You also need [Docker](https://docs.docker.com/get-started/get-docker/) with Compose v2, and `git`. To run an agent, you need tmux 3.2 or later and [Claude Code](https://code.claude.com/docs/en/setup) 2.1.295 or later, logged in with your own account.
 
-## 2. Start the coordinator
+:::tip[Only want to look?]
+Run `zt demo`. It plays two engineers against a real coordinator, shows a duplicate task and an edit being refused, and deletes itself. It needs Docker, and no agent, account or API key.
+:::
 
-The Compose file is in the repository, so clone the release. Then point it at the published image and start it:
-
-```sh
-git clone --depth 1 --branch v0.2.0 https://github.com/zentri-repo/zentri.git
-cd zentri
-echo 'ZENTRI_IMAGE=ghcr.io/zentri-repo/zentri-server:0.2.0' > deploy/.env
-docker compose -f deploy/docker-compose.yml up -d --no-build
-```
-
-This starts Postgres 16 with pgvector, applies the schema with a one-shot `migrate` service, then starts the coordinator. Every port binds to 127.0.0.1. The database passwords are development defaults.
-
-## 3. Make yourself the admin
-
-The first start prints a bootstrap admin token once, in the `server` output. Pipe that output into `zt admin bootstrap`. In this quickstart you are `ana`:
+## 2. Start Zentri
 
 ```sh
-docker compose -f deploy/docker-compose.yml logs server |
-  zt admin bootstrap --server http://127.0.0.1:8080 --handle ana --project demo
+zt quickstart
 ```
 
 ```text
-Logged in to http://127.0.0.1:8080 as @ana (admin).
-Default project: demo
-Saved your token to ~/.config/zentri/config.json (mode 0600).
-Revoked the bootstrap token.
-Your login lasts 90 days. Invite a second admin, so that one of you can always renew the other.
+1. Starting a coordinator from ghcr.io/zentri-repo/zentri-server:0.2.0. The first run downloads it.
+   It runs at http://127.0.0.1:8080, for this machine only.
+2. Logged you in as @ana, its admin.
+3. Created the hello-world project in ~/src/hello-world.
 ```
 
-The command creates the admin `ana` and the project `demo`, logs you in, and revokes the bootstrap token. It saves your own token in the OS keychain, or in a `0600` config file where there is none. No `zt` command prints a token. Plain `http://` works only for a loopback host.
+It lists anything you still need, such as tmux. If port 8080 is taken, it picks another. Run it again whenever you like: it keeps your data and your files.
 
-If it says it found no token, the coordinator is still starting. Run it again.
-
-## 4. Check your setup
+## 3. Start your first agent
 
 ```sh
-zt doctor
+cd hello-world
+zt start "HELLO-1: add a button that switches the page to dark mode"
 ```
 
-`zt doctor` checks the config, the token file modes, the coordinator, the token, git, tmux, each agent CLI, docker, and openshell. Each line says `ok`, `warn`, or `fail`, with a hint after a warning or a failure. Part of the output looks like this:
+`zt` makes a branch and a worktree for the task, starts Claude Code there, and opens it. Claude Code asks whether you trust the folder, because each worktree is a new one. Answer it yourself, and the agent starts to work. Press `Ctrl-b`, then `d`, to leave the agent running and get your terminal back. `zt attach` takes you back to it.
+
+## 4. Ask for the same thing again
+
+In a second terminal, in the same folder, ask in other words:
+
+```sh
+zt start "HELLO-1: add a dark mode switch"
+```
 
 ```text
-ok    git          2.50.1 (want 2.31 or later)
-warn  openshell    openshell is not on PATH; install openshell 0.1.10 or later; only the openshell launcher needs it
-```
-
-A missing `codex`, `opencode`, or `openshell` only warns. `zt doctor` exits 1 when a check fails. It takes `--json` for scripts.
-
-## 5. Start a task as ana
-
-Go to any git repository with at least one commit, and start a task:
-
-```console
-$ cd ~/src/myapp
-$ zt start "ENG-101: add CSV export to the reports page"
-INSECURE: local-dev runs the agent directly on this machine with your user's permissions. There is no sandbox and no egress policy, ...
-Started session 8d918b06 for intent f4414369 (new).
-  branch    zentri/eng-101-8d918b06
-  worktree  ~/.local/share/zentri/worktrees/myapp/eng-101-8d918b06
-Attach with: zt attach 8d918b06
-```
-
-`zt` registered the task as an intent, checked it against existing work, made a worktree on a new branch, and started `claude` in a detached tmux session. It also wrote the Claude Code kit into the worktree, so the agent claims each file before it edits it.
-
-To watch the agent, run `zt attach 8d918b06`. A session ID is the full ID or its last 4 or more characters. `zt status` shows your sessions, the notices each agent has not read yet, and your own notices. `zt ls` lists the project's intents.
-
-Claude Code asks whether you trust a folder the first time it opens it, and each worktree is a new folder. Until you answer, the agent waits at that prompt and does not start the task. Run `zt attach` and accept the prompt yourself. Zentri does not answer it for you.
-
-## 6. Start the same task as ben
-
-Invite a second engineer:
-
-```console
-$ zt users invite ben
-Added ben (engineer).
-Invite for ben: ztinv_...
-Expires: Dec 12 22:18 (in 14m). It works once.
-
-Send it to ben privately. They paste it into this command, then press Enter:
-  zt login --server http://127.0.0.1:8080 --invite -
-```
-
-To play ben on the same machine, give him his own config and state with a shell function. Log him in, paste the invite code, and press Enter. Then start the same ticket:
-
-```console
-$ ben() { ZENTRI_CONFIG=~/.config/zentri-ben/config.json XDG_STATE_HOME=~/.local/state/zentri-ben "$@"; }
-$ ben zt login --server http://127.0.0.1:8080 --project demo --invite -
-$ ben zt start "ENG-101: add CSV export to the reports page" < /dev/null
 This task matches existing work (active_duplicate).
-  intent f4414369  active  @ana  score 1.00  ticket ENG-101  session 8d918b06
-    eng 101 add csv export reports page
-Choices:
-  1) join_as_watcher  watch the owner's work; the owner is told (default)
-  2) escalate         ask the project leads to decide
-error: a decision is needed; rerun with --resolution set to one of join_as_watcher, escalate, or --yes to take join_as_watcher
-$ echo $?
-2
-```
-
-This is the first catch. No second agent started. Because the work belongs to another user, ben can watch it or escalate to the project's leads.
-
-`< /dev/null` takes away the terminal. On a terminal, `zt start` asks instead, and Enter takes the default. Without one it exits 2, so a script passes `--resolution` or `--yes`. Take the default:
-
-```console
-$ ben zt start --yes "ENG-101: add CSV export to the reports page"
-You now watch @ana's work on intent f4414369. @ana was notified.
-```
-
-## 7. See the choices for your own work
-
-When ana repeats her own task, she gets four choices and no default:
-
-```console
-$ zt start "ENG-101: add CSV export to the reports page" < /dev/null
-This task matches existing work (active_duplicate).
-  intent f4414369  active  @ana (you)  score 1.00  ticket ENG-101  session 8d918b06
-    eng 101 add csv export reports page
 Choices:
   1) merge            join the matching work instead of starting new work
   2) queue            wait until the matching work ends
   3) run_anyway       start a separate session anyway
   4) fork             start a competing attempt next to it
-error: a decision is needed; rerun with --resolution set to one of merge, queue, run_anyway, fork
 ```
 
-In the first 5 seconds after a task starts, only `merge` and `queue` are offered, so a double press of Enter cannot start a second agent. [Intents and dedup](/concepts/intents-and-dedup/) explains each choice.
+That is Zentri's first catch. No second agent started. A teammate who asks for the same ticket is stopped the same way, and can watch your work or ask a lead.
 
-## 8. Finish the session
+## 5. Finish
 
-When the agent is done, end the session:
+`zt status` shows your sessions. When the agent is done and its work is committed, end the session with the ID that `zt status` shows:
 
 ```sh
 zt done 8d918b06
 ```
 
-`zt done` stops the agent, deletes the session token, and keeps the worktree and the branch. It refuses while the worktree holds modified, staged, or untracked files. It lists them, changes nothing, and exits 3. Commit or remove them, then run it again.
+The branch stays, for you to merge. `TASKS.md` in the project has more to try, such as two agents that want the same file.
 
-`zt done --push` also pushes the branch to `origin` with your own git. `zt done --pr` pushes and opens a pull request on github.com. Without either flag, you push and open the pull request yourself.
-
-A third start of ENG-101 after this matches the finished work as `already_done`.
-
-## Exit codes
-
-| Code | Meaning |
-| --- | --- |
-| 0 | Success |
-| 1 | Error, or a failed `zt doctor` check |
-| 2 | A decision is needed, such as a match that `zt start` could not resolve without a terminal |
-| 3 | `zt done` refused because the session holds uncommitted work |
-
-## Clean up
-
-Stop the stack and keep its data:
+When you are finished with Zentri itself:
 
 ```sh
-docker compose -f deploy/docker-compose.yml down
+zt quickstart stop           # keeps your data
+zt quickstart delete --yes   # deletes the coordinator, its data and your login to it
 ```
 
-To delete the database as well, add `-v`.
+Neither touches your project folders.
 
-## Build from source
+## Use your own repository
 
-With Go 1.27 or later and `make`, you can build everything from a clone instead. `make build-go` builds `bin/zentri`, `bin/zt`, and `bin/zentri-server`. `make dev` builds the image and runs the stack in the foreground. Leave `ZENTRI_IMAGE` out of `deploy/.env` for that.
+Add a project for it, then start a task in any git repository that has a commit:
+
+```sh
+zt projects create my-app
+cd ~/src/my-app
+zt start --project my-app "APP-1: describe the work here"
+```
 
 ## Limitations
 
-- `local-dev` is not sandboxed. See the warning at the top of this page.
-- Matching runs offline by default. It catches the same ticket and near-identical wording, but no paraphrase. A reworded task starts a second agent. [Intents and dedup](/concepts/intents-and-dedup/) covers the optional LLM judge that catches some rewording.
-- File claims work through the kits for `claude`, `codex`, and `opencode`. Any other agent command gets only the git hooks, which warn at commit time.
-- This quickstart does not set up the merge check. See [the GitHub check](/integrations/github-check/).
-- The Compose defaults are for local development only. Do not expose this stack to a network as it is.
+- **Agents are not sandboxed here.** They run on your machine with your permissions, and can read, change and reach anything you can. Use repositories and agents you trust. [Production setup](/getting-started/production/) covers sandboxes.
+- Matching runs offline by default. It catches the same ticket and near-identical wording, but no paraphrase, so name the ticket. [Intents and dedup](/concepts/intents-and-dedup/) covers the optional LLM judge, which catches some rewording.
+- The coordinator listens on this machine only. To share one with a team, follow [production setup](/getting-started/production/).
 
-## Related pages
+## Next
 
-- [What Zentri is](/getting-started/) describes the parts you just ran.
-- [Production setup](/getting-started/production/) runs Zentri for a team.
-- [The three catches](/concepts/three-catches/) explains what each catch stops.
-- [Two engineers, same task](/guides/two-engineers-same-task/) goes further with the duplicate catch.
-- [Two sessions](/guides/two-sessions/) shows a refused edit between two sessions.
-- [CLI reference](/reference/cli/) lists every `zt` command and flag.
-- [Troubleshooting](/self-hosting/troubleshooting/) helps when a step fails.
+- [Starter projects and ideas](/getting-started/starter-projects/) has more templates and things to try.
+- [Two people, step by step](/getting-started/walkthrough/) adds a second person and runs each part by hand.
+- [The three catches](/concepts/three-catches/) explains what Zentri stops, and when.
+- [Troubleshooting](/self-hosting/troubleshooting/) helps when a step fails. `zt doctor` checks your setup.

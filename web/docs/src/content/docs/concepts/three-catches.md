@@ -100,7 +100,7 @@ You meet the first catch each time you run `zt start`. When a task matches someo
 zt start --resolution join_as_watcher "ENG-101: add CSV export to the reports page"
 ```
 
-The [quickstart](/getting-started/quickstart/#6-start-the-same-task-as-ben) shows this with two users.
+The [step-by-step page](/getting-started/walkthrough/#6-start-the-same-task-as-ben) shows this with two users.
 
 The second catch needs no command. The kit claims files as the agent works. `zt status` shows your sessions and their notices.
 
