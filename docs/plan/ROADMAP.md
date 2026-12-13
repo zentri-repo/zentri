@@ -328,9 +328,9 @@ Three proposed designs: [ADR-0028](../adr/0028-zt-join-and-browser-sign-in.md), 
 
 - [ ] `zt join` with the Authorize page and the welcome, signing in with an invite code.
 - [ ] A trial on a small real project, joined with `zt join`.
-- [ ] GitHub sign-in limited to the organization, removing a person, and renewing by signing in again.
-- [ ] Console: live overview, task timeline, activity log, people, and pull requests from developer sessions.
-- [ ] Phone app: inbox, answers, approvals with a passkey, requests, and notifications.
+- [ ] GitHub sign-in limited to the organization, the superadmin role, removing a person, and renewing by signing in again.
+- [ ] Console with a left sidebar: live overview, task timeline, line charts of interactions, My work, people and the activity log for superadmins, and pull requests from developer sessions.
+- [ ] Phone app: what waits for you, answers, approvals with a passkey, requests, My work, and notifications.
 - [ ] A one-command demo of all of it, with its sample data labelled.
 - [ ] A trial with a team.
 - [ ] Token usage from Claude Code, then Codex, and joining from Slack.
