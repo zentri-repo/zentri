@@ -514,6 +514,12 @@ func TestLaunchRejectsBadInput(t *testing.T) {
 		{"env key with an equals sign", func(s *Spec, _ string) { s.Env = map[string]string{"A=B": "x"} }, ErrInvalidSpec},
 		{"repo dir outside git", func(s *Spec, notRepo string) { s.RepoDir = notRepo }, ErrNotGitRepo},
 		{"repo dir missing", func(s *Spec, notRepo string) { s.RepoDir = filepath.Join(notRepo, "missing") }, ErrNotGitRepo},
+		{"repo without a commit", func(s *Spec, notRepo string) {
+			if out, err := exec.Command("git", "init", "-q", notRepo).CombinedOutput(); err != nil {
+				t.Fatalf("git init: %v: %s", err, out)
+			}
+			s.RepoDir = notRepo
+		}, ErrNoCommits},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
