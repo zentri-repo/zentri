@@ -3,8 +3,13 @@
 package app
 
 import (
+	"errors"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -250,5 +255,51 @@ func TestBootstrapWithARevokedToken(t *testing.T) {
 	_, _, err := h.run("admin", "bootstrap", "--server", srv.URL, "--handle", "alice")
 	if err == nil || !strings.Contains(err.Error(), "does not accept this bootstrap token") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestIntegrationTokenGoesToANewPrivateFile(t *testing.T) {
+	fake := "zt_i_" + strings.Repeat("FAKE", 10) + "new"
+	out := filepath.Join(t.TempDir(), "check-token")
+	args := []string{"admin", "integration-token", "merge-check", "--scope", "checks:read", "--out", out}
+
+	// A refusal leaves no file behind.
+	h := newHarness(t)
+	h.login()
+	h.api.handle("POST /v1/integration-tokens", forbidden)
+	if _, _, err := h.run(args...); err == nil || !strings.Contains(err.Error(), "only an admin may issue an integration token") {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := os.Stat(out); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("stat after a refusal: %v", err)
+	}
+
+	h = newHarness(t)
+	h.login()
+	h.api.handle("POST /v1/integration-tokens", reply(201, map[string]any{"token": fake}))
+	if _, _, err := h.run(args...); err != nil {
+		t.Fatal(err)
+	}
+	b := h.api.find("POST", "/v1/integration-tokens")[0].Body
+	if b["label"] != "merge-check" || b["scope"] != "checks:read" {
+		t.Fatalf("body = %v", b)
+	}
+	got, err := os.ReadFile(out)
+	if err != nil || string(got) != fake+"\n" {
+		t.Fatalf("file = %q, %v", got, err)
+	}
+	if fi, _ := os.Stat(out); runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
+		t.Fatalf("mode = %v", fi.Mode())
+	}
+
+	// An existing file is neither replaced nor removed, and no token is issued.
+	if _, _, err := h.run(args...); err == nil {
+		t.Fatal("zt replaced a token file")
+	}
+	if n := len(h.api.find("POST", "/v1/integration-tokens")); n != 1 {
+		t.Fatalf("%d tokens issued, want 1", n)
+	}
+	if again, _ := os.ReadFile(out); string(again) != fake+"\n" {
+		t.Fatal("the first token is gone")
 	}
 }

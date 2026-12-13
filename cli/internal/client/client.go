@@ -317,6 +317,19 @@ func (c *Client) CreateInvite(ctx context.Context, userID string) (Invite, error
 	return out, err
 }
 
+// CreateIntegrationToken issues a token for a service and returns it. The
+// coordinator shows it only in this answer. It needs an admin token.
+func (c *Client) CreateIntegrationToken(ctx context.Context, label, scope string) (string, error) {
+	var out struct {
+		Token string `json:"token"`
+	}
+	err := c.do(ctx, http.MethodPost, "/v1/integration-tokens", nil, map[string]string{"label": label, "scope": scope}, &out)
+	if err == nil && out.Token == "" {
+		err = errors.New("the answer holds no token")
+	}
+	return out.Token, err
+}
+
 // RevokeToken ends a token for good. Its owner or an admin may.
 func (c *Client) RevokeToken(ctx context.Context, tokenID string) error {
 	return c.do(ctx, http.MethodPost, "/v1/tokens/"+url.PathEscape(tokenID)+"/revoke", nil, nil, nil)
