@@ -320,7 +320,7 @@ Decided by the owner on 2026-12-02:
 - [x] A five-step quickstart, a page of starter projects and ideas, and the by-hand setup on its own page.
 - [x] A guide for [adding Zentri to an existing project](../../web/docs/src/content/docs/guides/existing-project.md). Its solo steps ran on a copy of a real JavaScript project on macOS (2026-12-13), with a shell in place of the agent.
 - [ ] Follow the published quickstart with a real Claude Code session, on macOS and on Linux, before the team trial.
-- [ ] A setup step that installs dependencies in each new worktree ([ADR-0027](../adr/0027-worktree-setup-step.md), proposed). It waits for the owner's answer on the design.
+- [ ] A setup step that installs dependencies in each new worktree ([ADR-0027](../adr/0027-worktree-setup-step.md)). Designed, not built.
 
 ## Known limitations and stubs
 
