@@ -159,22 +159,25 @@ func TestOpenPullRequestCreates(t *testing.T) {
 	}
 }
 
-// A run with no title gets its pull request titled after its one commit,
-// as GitHub would title it; with more commits, the branch stays the title.
+// A run with no title, for which the coordinator sends the branch, gets its
+// pull request titled after its one commit, as GitHub would title it; with
+// more commits, the branch stays the title.
 func TestOpenPullRequestUntitled(t *testing.T) {
 	for name, c := range map[string]struct {
+		title   string
 		commits []string
 		want    any
 	}{
-		"one commit":  {[]string{"docs: add\tCONTRIBUTING.md\n\nExplain how.\n\nSigned-off-by: R <r@example.com>"}, "docs: add CONTRIBUTING.md"},
-		"two commits": {[]string{"one", "two"}, nil},
-		"no subject":  {[]string{"\n\nbody only"}, nil},
-		"no commits":  {nil, nil},
+		"one commit":  {testBranch, []string{"docs: add\tCONTRIBUTING.md\n\nExplain how.\n\nSigned-off-by: R <r@example.com>"}, "docs: add CONTRIBUTING.md"},
+		"blank title": {" \n", []string{"docs: add CONTRIBUTING.md"}, "docs: add CONTRIBUTING.md"},
+		"two commits": {testBranch, []string{"one", "two"}, nil},
+		"no subject":  {testBranch, []string{"\n\nbody only"}, nil},
+		"no commits":  {testBranch, nil, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, srv := newFakeGitHub(t)
 			f.prs.commits = c.commits
-			got, err := newClient(t, srv).OpenPullRequest(context.Background(), acmeAPI, app.NewPullRequest{Head: testBranch, Title: " \n"})
+			got, err := newClient(t, srv).OpenPullRequest(context.Background(), acmeAPI, app.NewPullRequest{Head: testBranch, Title: c.title})
 			if err != nil || got.Number != 12 {
 				t.Fatalf("open = %+v, %v", got, err)
 			}

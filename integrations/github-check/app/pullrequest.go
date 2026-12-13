@@ -85,9 +85,9 @@ func (c *GitHubClient) OpenPullRequest(ctx context.Context, repo Repo, pr NewPul
 	if meta.DefaultBranch == "" || meta.DefaultBranch != cleanLine(meta.DefaultBranch, 255) {
 		return OpenedPullRequest{}, errors.New("github: read repository: no usable default branch")
 	}
-	title := cleanTitle(pr.Title, maxPRTitleBytes)
+	title := cmp.Or(cleanTitle(pr.Title, maxPRTitleBytes), pr.Head)
 	body := map[string]any{
-		"title":                 cmp.Or(title, pr.Head),
+		"title":                 title,
 		"head":                  pr.Head,
 		"base":                  meta.DefaultBranch,
 		"body":                  truncateBytes(cleanText(pr.Body), maxPRBodyBytes),
@@ -105,7 +105,8 @@ func (c *GitHubClient) OpenPullRequest(ctx context.Context, repo Repo, pr NewPul
 		return OpenedPullRequest{}, fmt.Errorf("github: create pull request: %w", err)
 	}
 	opened, err := created.opened()
-	if err == nil && title == "" {
+	if err == nil && title == pr.Head {
+		// The coordinator sends the branch for a run it has no title for.
 		// The pull request is open whether or not this works, and its
 		// title is the branch until it does.
 		c.titleFromCommit(ctx, repo, bearer, opened.Number)
