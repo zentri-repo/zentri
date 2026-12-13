@@ -72,6 +72,12 @@ type User struct {
 // SkillLevels are the levels PUT /v1/users/{user_id}/skill-level takes.
 var SkillLevels = []string{"plain", "technical"}
 
+// Invite is a one-time code its user exchanges for a user token.
+type Invite struct {
+	Code      string    `json:"code"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
 // Redeemed is the answer to an invite redemption.
 type Redeemed struct {
 	Token     string    `json:"token"`
@@ -108,12 +114,21 @@ type ServerInfo struct {
 type Project struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// CaseInsensitivePaths makes README.md and readme.md one path in claims.
+	CaseInsensitivePaths bool `json:"case_insensitive_paths"`
 	// EditsFailOpen lets an agent edit while the coordinator cannot be
 	// reached. By default such an edit is denied.
 	EditsFailOpen bool `json:"edits_fail_open"`
 	// ContextBudgetBytes is how many bytes of knowledge-base results each
 	// of the project's sessions may receive (ADR-0024, F2).
 	ContextBudgetBytes int64 `json:"context_budget_bytes"`
+}
+
+// ProjectInput is a new project.
+type ProjectInput struct {
+	Name                 string `json:"name"`
+	CaseInsensitivePaths bool   `json:"case_insensitive_paths"`
+	EditsFailOpen        bool   `json:"edits_fail_open"`
 }
 
 // ProjectUpdate changes a project's settings. A nil field keeps its value.

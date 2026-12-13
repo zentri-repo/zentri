@@ -365,6 +365,7 @@ type harness struct {
 	stdin  string
 	in     io.Reader // when set, replaces stdin
 	tap    io.Writer // when set, also sees stdout as it is written
+	shown  string    // the one secret the command may print
 	now    time.Time
 	// version and versionErr are what the agent's --version gives;
 	// versions records each program zt asked.
@@ -509,6 +510,9 @@ func (h *harness) run(args ...string) (stdout, stderr string, err error) {
 	printed := out.String() + errOut.String()
 	if err != nil {
 		printed += err.Error()
+	}
+	if h.shown != "" {
+		printed = strings.ReplaceAll(printed, h.shown, "")
 	}
 	if leak.MatchString(printed) {
 		h.t.Fatalf("zt %s printed something shaped like a secret:\n%s", strings.Join(args, " "), printed)

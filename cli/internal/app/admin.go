@@ -33,7 +33,7 @@ replaces it. Only an admin can install or read it.`,
 		Args: cobra.NoArgs,
 	}
 	license.AddCommand(newLicenseInstallCmd(d), newLicenseShowCmd(d))
-	cmd.AddCommand(license)
+	cmd.AddCommand(newBootstrapCmd(d), license)
 	return cmd
 }
 

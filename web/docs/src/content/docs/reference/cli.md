@@ -46,6 +46,35 @@ Administer the coordinator.
 zt admin [command]
 ```
 
+### zt admin bootstrap
+
+Become the first admin of a new coordinator.
+
+Turn a new coordinator's bootstrap token into your own admin login.
+
+A coordinator prints its bootstrap token once, on its first start. Pipe its log, or a file that holds the token, to this command:
+
+```text
+  docker compose logs server | zt admin bootstrap --server URL --handle HANDLE
+```
+
+It adds HANDLE as an admin, logs you in as zt login does, creates the project --project names if it is missing, and then revokes the bootstrap token, because the log still holds it. The token is never printed. If a step fails, fix the cause and run the same command again.
+
+Your login lasts 90 days. Once it ends, only another admin can renew it, and the coordinator makes no second bootstrap token. Invite a second admin, or run zt users invite with your own handle before then.
+
+```text
+zt admin bootstrap --server URL --handle HANDLE [flags]
+```
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--handle` | `string` |  | your handle, such as ana |
+| `--keep-token` | `bool` | `false` | do not revoke the bootstrap token |
+| `--project` | `string` |  | create this project if it is missing, and make it your default |
+| `--server` | `string` |  | coordinator URL, such as https://zentri.example.com |
+
 ### zt admin license
 
 Install or show the license that turns on ee/ features.
@@ -624,6 +653,49 @@ mcp is an MCP server on stdin and stdout. It forwards every tool call to the coo
 ```text
 zt mcp [flags]
 ```
+
+## zt projects
+
+List and create projects.
+
+A project is one repository's shared space: its tasks, file claims, questions and decisions. Make one per repository.
+
+```text
+zt projects [command]
+```
+
+Aliases: `project`.
+
+### zt projects create
+
+Create a project (leads and admins).
+
+```text
+zt projects create NAME [flags]
+```
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--case-insensitive-paths` | `bool` | `false` | treat README.md and readme.md as one path in claims (cannot be changed later) |
+| `--edits-fail-open` | `bool` | `false` | let agents edit while the coordinator cannot be reached (default: such edits are denied) |
+
+### zt projects ls
+
+List the org's projects.
+
+```text
+zt projects ls [flags]
+```
+
+Aliases: `list`.
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--json` | `bool` | `false` | print the projects as JSON |
 
 ## zt questions
 
@@ -1346,6 +1418,40 @@ Manage the org's users.
 ```text
 zt users [command]
 ```
+
+### zt users invite
+
+Invite someone, or renew a user's login (admins only).
+
+Print a one-time invite for HANDLE, adding the user first if the org has none by that handle. They redeem it with zt login. The invite works once and runs out after 15 minutes, so send it privately, when they are ready.
+
+A login lasts 90 days. Invite the same handle again to renew it, yours included. Renew your own before it ends if you are the only admin.
+
+```text
+zt users invite HANDLE [flags]
+```
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--role` | `string` |  | ROLE of a new user: viewer, requester, engineer, lead or admin (default engineer) |
+
+### zt users ls
+
+List the org's users (leads and admins).
+
+```text
+zt users ls [flags]
+```
+
+Aliases: `list`.
+
+Flags:
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--json` | `bool` | `false` | print the users as JSON |
 
 ### zt users set-skill
 
