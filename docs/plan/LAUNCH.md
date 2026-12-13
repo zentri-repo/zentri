@@ -1,6 +1,6 @@
 # Launch checklist
 
-The owner's ordered list of what is left before `v0.1.0-rc.1` and the public launch. Written 2026-11-30, at the end of M7 slice B. Agents act only on the owner's approval in chat. The owner makes every secret, environment approval, and Cloudflare project. State as of 2026-12-12: `v0.1.2` is the latest release, and `v0.2.0` is ready to tag (section 9). The open boxes are optional or wait on the owner.
+The owner's ordered list of what is left before `v0.1.0-rc.1` and the public launch. Written 2026-11-30, at the end of M7 slice B. Agents act only on the owner's approval in chat. The owner makes every secret, environment approval, and Cloudflare project. State as of 2026-12-13: `v0.2.0` is the latest release (section 9). The open boxes are optional or wait on the owner.
 
 Do the steps in order. A later step needs the ones before it. Each step names the runbook section in [DEPLOY.md](DEPLOY.md) or the row in [NEEDS.md](NEEDS.md) that has the details. Tick a box when its check passes.
 
@@ -65,8 +65,6 @@ Optional. The automated tests use a fake Slack.
 - [x] Run the release workflow's dry run on `main`, then set `ZENTRI_RELEASE_ENABLED`, tag `v0.1.0-rc.1`, approve the `release` environment, check the draft, and publish it ([DEPLOY.md step 11](DEPLOY.md#11-first-release)).
 - [x] Install it by name, as a user would: `curl -fsSL https://get.zentri.dev | ZENTRI_VERSION=v0.1.0-rc.1 sh`, and `docker run --rm ghcr.io/zentri-repo/zentri-server:0.1.0-rc.1 --version`. A candidate does not update the Homebrew tap. Both passed on 2026-12-04, after the checksum signature and `cosign verify` passed on the draft.
 - [x] Tag the first stable release and run [DEPLOY.md step 11](DEPLOY.md#11-first-release). Done as `v0.1.2` on `71151bd` (2026-12-05). `v0.1.0` on `f355b71` released the candidate by mistake and has no GitHub release. `v0.1.1` on `b20dc40` is published without a cask. Both tags stay, because the Go module proxy has cached them. Checked on the `v0.1.2` draft: the checksum signature, every checksum, `cosign verify`, no personal email in any archive, and the cask's checksums. Then `curl -fsSL https://get.zentri.dev | sh`, `brew install --cask zentri-repo/tap/zentri`, and `docker run --rm ghcr.io/zentri-repo/zentri-server:latest --version` each gave `0.1.2`.
-- [ ] Tag `v0.2.0`. The docs on `main` name `v0.2.0` from the moment the release pull request merges, so tag the same day.
-  1. Set the date of `[0.2.0]` in [CHANGELOG.md](../../CHANGELOG.md) to the day of the tag, and merge with green CI.
-  2. Run [DEPLOY.md step 11](DEPLOY.md#11-first-release) with `v0.2.0`.
-  3. Deploy `docs` and `site` ([DEPLOY.md step 8](DEPLOY.md#8-deploy-the-pages-sites)), after the release is published, so the docs never name an image that cannot be pulled.
-  4. Follow the published [quickstart](https://docs.zentri.dev/getting-started/quickstart/) on a clean folder.
+- [x] Tag `v0.2.0`. Done on `5435056` (2026-12-12) and published on 2026-12-13 with [its notes](../release/v0.2.0.md) above the generated commit list. Checked on the draft: the checksum signature, every checksum, `cosign verify`, no personal email in any archive, the cask's checksums, and `zt demo` and `zt quickstart` from the darwin/arm64 archive with the published image. Then `curl -fsSL https://get.zentri.dev | sh` gave `0.2.0` on macOS, and its `zt quickstart` started a coordinator. The Homebrew cask was downloaded and dry-run, not installed. `docs` and `site` are deployed.
+- [ ] Deploy `get` after the installer names the right shell file for `PATH` ([DEPLOY.md step 8](DEPLOY.md#8-deploy-the-pages-sites)).
+- [ ] Follow the published [quickstart](https://docs.zentri.dev/getting-started/quickstart/) with a real Claude Code session.

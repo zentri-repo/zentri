@@ -207,7 +207,8 @@ function Install-Zentri {
         }
         Say ''
         Say 'Next steps:'
-        Say '  zt doctor     check git, tmux and your coding agent'
+        Say '  zt quickstart   try Zentri on this machine, with Docker'
+        Say '  zt doctor       check git, tmux and your coding agent'
         Say '  zt login --server <url> --project <name> --invite -   join your team (ask your admin for an invite)'
         Say '  Docs: https://docs.zentri.dev'
     } finally {

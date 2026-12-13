@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- `install.sh` names the file your shell reads when it asks you to add `zt` to your `PATH`. It named `~/.profile`, which zsh never reads. Both installers now also point to `zt quickstart`.
+
 ## [0.2.0] - 2026-12-12
 
 Factory runners, triggers, a curated knowledge base, workflow skills, an auto-merge check, and a setup with no curl. Install it with `curl -fsSL https://get.zentri.dev | sh`, `brew install --cask zentri-repo/tap/zentri`, or the image `ghcr.io/zentri-repo/zentri-server:0.2.0`. The [release notes](docs/release/v0.2.0.md) cover the upgrade from 0.1.2, verification, and known limitations.
